@@ -1,17 +1,19 @@
-import { ANIM, COURSE, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, COURSE, cosmetic, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import { sfx } from './audio.ts';
+import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { banner, get, set, toast } from './store.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
-export interface Body { x: number; y: number; z: number; yaw: number; anim: number; emote: EmoteId | 0; emoteUntil: number; kickAt: number; riding: boolean }
+export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
+  emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as EmoteId | 0, emoteUntil: 0, kickAt: 0, riding: false, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as Body['emote'], emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
 /** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
-const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, riding, snaps: [] });
+const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, snaps: [] });
 export const ball = remote(0, 0, 0);
 
 const INTERP_DELAY = 110;
@@ -31,7 +33,7 @@ export function connect(profile: Profile) {
   ws = socket;
   const wanted = new URLSearchParams(location.search).get('room') ?? '';
   const room = /^[a-z0-9-]{1,24}$/.test(wanted) ? wanted : 'campus';
-  socket.onopen = () => send({ t: 'join', ...profile, room });
+  socket.onopen = () => send({ t: 'join', ...profile, room, token: myToken() });
   socket.onmessage = (e) => handle(JSON.parse(e.data as string) as ServerMessage);
   socket.onclose = () => {
     remotes.clear();
@@ -67,7 +69,7 @@ function handle(m: ServerMessage) {
       me.seq = 0;
       me.riding = false;
       return set({
-        riding: false, lap: null, record: m.record, race: timed(m.race),
+        riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
     }
@@ -124,13 +126,31 @@ function handle(m: ServerMessage) {
     case 'futsal:goal':
       sfx.goal();
       banner(m.own ? `Own goal! ${TEAMS[m.team].name} score` : `GOAL! ${m.name}`, TEAMS[m.team].color);
-      if (!m.own) playEmote(m.id === s.myId ? me : remotes.get(m.id), 2);
+      if (!m.own) playEmote(bodyOf(m.id), Number(cosmetic(s.players.find((p) => p.id === m.id)?.look ?? {}, 'celebration')?.value ?? 2) as Body['emote']);
       return;
     case 'futsal:kick':
       if (m.id === s.myId) return; // already shown when the key was released
       swing(remotes.get(m.id));
       if (Math.hypot(ball.x - me.x, ball.z - me.z) < 30) sfx.kick();
       return;
+    case 'board':
+      return set({ board: m.board });
+    case 'progress': {
+      const done = m.progress.today.find((c, i) => c.done >= c.need && (s.progress?.today[i]?.done ?? 0) < c.need);
+      if (done) toast(`Challenge done: ${done.text}`);
+      return set({ progress: m.progress });
+    }
+    case 'level': {
+      const b = bodyOf(m.id);
+      if (b) b.levelAt = performance.now();
+      if (m.id === s.myId) {
+        sfx.level();
+        banner(`Level ${m.level}!`);
+      }
+      return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, level: m.level } : p)) });
+    }
+    case 'look':
+      return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, look: m.look } : p)) });
     case 'ride':
       Object.assign(me, { riding: m.on, speed: 0 });
       return set({ riding: m.on, lap: m.on ? s.lap : null });
@@ -149,7 +169,7 @@ function handle(m: ServerMessage) {
       return set({ race: timed(m.race) });
     }
     case 'error':
-      if (m.code === 'full') {
+      if (m.code === 'full' || m.code === 'replaced') {
         ws!.onclose = null;
         ws!.close();
         set({ status: 'offline', profile: null });
@@ -183,7 +203,8 @@ function lapEvent(m: Extract<ServerMessage, { t: 'lap' }>) {
   set({ lap: null, best: mine });
 }
 
-function playEmote(b: Body | undefined, id: EmoteId) {
+const bodyOf = (id: number): Body | undefined => (id === get().myId ? me : remotes.get(id));
+function playEmote(b: Body | undefined, id: Body['emote']) {
   if (b) Object.assign(b, { emote: id, emoteUntil: performance.now() + EMOTE_MS });
 }
 export function emote(id: EmoteId) {

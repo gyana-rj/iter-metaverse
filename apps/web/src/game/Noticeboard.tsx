@@ -1,5 +1,6 @@
 import { NOTICEBOARD } from '@iter/shared';
 import { useEffect, useMemo } from 'react';
+import type * as THREE from 'three';
 import { useStore } from '../store.ts';
 import { Sign } from '../world/Buildings.tsx';
 import { box, merge } from '../world/geo.ts';
@@ -7,10 +8,27 @@ import { canvasTexture } from '../world/labels.ts';
 
 const PAPER = ['#fffaf0', '#ffe9a8', '#d7ecd9', '#f7d5cb'];
 
-/** Kiosk whose board shows the four newest notices. */
-export function Noticeboard() {
-  const notices = useStore((s) => s.notices), evening = useStore((s) => s.evening);
+/** Two-sided stand with a roof. Shared by the noticeboard and the leaderboard. */
+export function Kiosk({ at, title, bg, map }: { at: { x: number; z: number }; title: string; bg: string; map: THREE.Texture }) {
+  const evening = useStore((s) => s.evening);
   const frame = useMemo(() => merge([box(0.16, 2.6, 0.16, -1.45, 1.3), box(0.16, 2.6, 0.16, 1.45, 1.3), box(3.4, 0.14, 1, 0, 2.68), box(3, 1.6, 0.1, 0, 1.5)]), []);
+  return (
+    <group position={[at.x, 0, at.z]}>
+      <mesh geometry={frame} castShadow><meshStandardMaterial color="#5a4030" roughness={0.9} /></mesh>
+      {[0, Math.PI].map((yaw) => (
+        <mesh key={yaw} rotation-y={yaw} position={[0, 1.5, yaw ? -0.06 : 0.06]}>
+          <planeGeometry args={[2.8, 1.46]} />
+          <meshStandardMaterial key={map.uuid} map={map} emissiveMap={map} emissive="#fff" emissiveIntensity={evening ? 0.5 : 0.1} />
+        </mesh>
+      ))}
+      {[0, Math.PI].map((yaw) => <Sign key={yaw} text={title} x={0} y={3} z={yaw ? -0.2 : 0.2} yaw={yaw} width={3} height={0.42} bg={bg} />)}
+    </group>
+  );
+}
+
+/** Stand whose board shows the four newest notices. */
+export function Noticeboard() {
+  const notices = useStore((s) => s.notices);
   const board = useMemo(() => canvasTexture(768, 400, (c) => {
     c.fillStyle = '#a8784d';
     c.fillRect(0, 0, 768, 400);
@@ -35,16 +53,5 @@ export function Noticeboard() {
     });
   }), [notices]);
   useEffect(() => () => board.dispose(), [board]);
-  return (
-    <group position={[NOTICEBOARD.x, 0, NOTICEBOARD.z]}>
-      <mesh geometry={frame} castShadow><meshStandardMaterial color="#5a4030" roughness={0.9} /></mesh>
-      {[0, Math.PI].map((yaw) => (
-        <mesh key={yaw} rotation-y={yaw} position={[0, 1.5, yaw ? -0.06 : 0.06]}>
-          <planeGeometry args={[2.8, 1.46]} />
-          <meshStandardMaterial key={board.uuid} map={board} emissiveMap={board} emissive="#fff" emissiveIntensity={evening ? 0.5 : 0.1} />
-        </mesh>
-      ))}
-      {[0, Math.PI].map((yaw) => <Sign key={yaw} text="CAMPUS NOTICEBOARD" x={0} y={3} z={yaw ? -0.2 : 0.2} yaw={yaw} width={3} height={0.42} bg="#b4492f" />)}
-    </group>
-  );
+  return <Kiosk at={NOTICEBOARD} title="CAMPUS NOTICEBOARD" bg="#b4492f" map={board} />;
 }

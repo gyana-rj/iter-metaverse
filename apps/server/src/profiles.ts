@@ -1,0 +1,145 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import {
+  HOSTELS, LEAGUE_TOP, XP, canWear, challengesFor, istDay, istWeek, levelOf,
+  type Board, type Feat, type LapRecord, type Look, type Profile, type Progress,
+} from '@iter/shared';
+
+type Hostel = Profile['hostel'];
+interface Career {
+  name: string; hostel: Hostel; xp: number; goals: number; wins: number; relics: number; bestLap: number | null; look: Look;
+  /** League points earned in `week`. Older weeks count as zero. */
+  week: number; points: number;
+  day: number; today: Partial<Record<Feat, number>>;
+}
+export const SAVE_EVERY = 5_000;
+const TOP = 10;
+
+/** The server only ever keeps this, never the token itself. */
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+function isCareer(c: Partial<Career> | null): c is Career {
+  return !!c && typeof c === 'object' && typeof c.name === 'string' && HOSTELS.includes(c.hostel as Hostel)
+    && [c.xp, c.goals, c.wins, c.relics, c.week, c.points, c.day].every(count) && (c.bestLap === null || count(c.bestLap))
+    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object';
+}
+const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
+
+/** Everyone's progress, by hashed token. Wall-clock time is passed in, because days and weeks matter here. */
+export class Profiles {
+  record: LapRecord | null = null;
+  /** The leaderboard changed since someone last looked. */
+  boardDirty = false;
+  private careers = new Map<string, Career>();
+  private timer: NodeJS.Timeout | undefined;
+  private file: string | undefined;
+
+  constructor(file?: string) {
+    this.file = file;
+    if (!file || !existsSync(file)) return;
+    try {
+      const data = JSON.parse(readFileSync(file, 'utf8')) as { record?: LapRecord; players?: Record<string, Career> } | null;
+      for (const [key, c] of Object.entries(data!.players!)) if (isCareer(c)) this.careers.set(key, c);
+      if (isRecord(data!.record)) this.record = data!.record;
+    } catch (e) {
+      // Start empty, but keep the damaged file: the next save would overwrite what might be repaired by hand.
+      console.warn(`Setting aside damaged ${file}:`, e);
+      try { renameSync(file, `${file}.bad`); } catch { /* read-only disk: nothing can be overwritten either */ }
+    }
+  }
+
+  /** Looks a player up when they join. A hostel that already has points from them this week stays theirs until Monday. */
+  join(key: string, p: { name: string; hostel: Hostel }, now: number): { level: number; look: Look; hostel: Hostel } {
+    const c = this.careers.get(key);
+    if (!c) return { level: 1, look: {}, hostel: p.hostel };
+    const hostel = this.points(c, now) > 0 ? c.hostel : p.hostel, level = levelOf(c.xp);
+    if (c.name !== p.name || c.hostel !== hostel) {
+      Object.assign(c, { name: p.name, hostel });
+      this.touch();
+    }
+    return { level, look: canWear(c.look, level) ? c.look : {}, hostel };
+  }
+
+  /** Adds XP for something the server saw happen. `lapMs` goes with a lap, which may also be a personal best. */
+  award(key: string, p: { name: string; hostel: Hostel }, feat: Feat, now: number, lapMs?: number) {
+    const c = this.careers.get(key) ?? this.create(key, p), before = levelOf(c.xp), week = istWeek(now), day = istDay(now);
+    if (c.week !== week) Object.assign(c, { week, points: 0, hostel: p.hostel });
+    if (c.day !== day) Object.assign(c, { day, today: {} });
+    let xp: number = XP[feat];
+    if (feat === 'goal') c.goals++;
+    if (feat === 'win') c.wins++;
+    if (feat === 'relic') c.relics++;
+    if (lapMs !== undefined && (c.bestLap === null || lapMs < c.bestLap)) {
+      c.bestLap = lapMs;
+      xp += XP.best;
+    }
+    c.today[feat] = (c.today[feat] ?? 0) + 1;
+    c.xp += xp;
+    c.points += xp;
+    this.touch();
+    const level = levelOf(c.xp);
+    return { level, levelUp: level > before };
+  }
+
+  wear(key: string, look: Look) {
+    const c = this.careers.get(key);
+    if (!c) return;
+    c.look = look;
+    this.touch();
+  }
+
+  setRecord(record: LapRecord) {
+    this.record = record;
+    this.touch();
+  }
+
+  progress(key: string, now: number): Progress {
+    const c = this.careers.get(key), today = c?.day === istDay(now) ? c.today : {};
+    return {
+      xp: c?.xp ?? 0, level: levelOf(c?.xp ?? 0), goals: c?.goals ?? 0, wins: c?.wins ?? 0, relics: c?.relics ?? 0, bestLap: c?.bestLap ?? null, look: c?.look ?? {},
+      today: challengesFor(istDay(now)).map(({ feat, need, text }) => ({ text, need, done: Math.min(need, today[feat] ?? 0) })),
+    };
+  }
+
+  board(now: number): Board {
+    const all = [...this.careers.values()];
+    const hostels = HOSTELS.map((hostel) => {
+      const scores = all.filter((c) => c.hostel === hostel).map((c) => this.points(c, now)).filter((n) => n > 0).sort((a, b) => b - a);
+      return { hostel, players: scores.length, points: Math.round((scores.slice(0, LEAGUE_TOP).reduce((s, n) => s + n, 0) / LEAGUE_TOP) * 10) / 10 };
+    });
+    return {
+      laps: all.filter((c) => c.bestLap !== null).sort((a, b) => a.bestLap! - b.bestLap!).slice(0, TOP).map((c) => ({ name: c.name, hostel: c.hostel, ms: c.bestLap! })),
+      scorers: all.filter((c) => c.goals > 0).sort((a, b) => b.goals - a.goals).slice(0, TOP).map((c) => ({ name: c.name, hostel: c.hostel, goals: c.goals })),
+      hostels: hostels.filter((h) => h.points > 0).sort((a, b) => b.points - a.points),
+    };
+  }
+
+  /** Written beside the real file and swapped in, like the notices. */
+  flush() {
+    if (!this.timer) return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.file) return;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      // shortcut: one file, rewritten whole. Move to SQLite past roughly ten thousand players.
+      writeFileSync(`${this.file}.tmp`, JSON.stringify({ record: this.record, players: Object.fromEntries(this.careers) }));
+      renameSync(`${this.file}.tmp`, this.file);
+    } catch (e) {
+      console.warn(`Could not save ${this.file}:`, e);
+    }
+  }
+
+  private points(c: Career, now: number) { return c.week === istWeek(now) ? c.points : 0; }
+  private create(key: string, { name, hostel }: { name: string; hostel: Hostel }): Career {
+    const c: Career = { name, hostel, xp: 0, goals: 0, wins: 0, relics: 0, bestLap: null, look: {}, week: 0, points: 0, day: 0, today: {} };
+    this.careers.set(key, c);
+    return c;
+  }
+  private touch() {
+    this.boardDirty = true;
+    this.timer ??= setTimeout(() => this.flush(), SAVE_EVERY);
+  }
+}

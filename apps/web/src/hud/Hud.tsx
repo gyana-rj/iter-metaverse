@@ -102,13 +102,25 @@ function Prompts() {
   );
 }
 
+function Emotes({ onPick }: { onPick: () => void }) {
+  const touch = useStore((s) => s.touch);
+  return Object.entries(EMOTES).map(([id, name]) => <button key={id} className="btn !px-2 sm:!px-2.5" onClick={() => { emote(Number(id) as EmoteId); onPick(); }}>{!touch && <kbd className="mr-1 opacity-70">{id}</kbd>}{name}</button>);
+}
+
 function BottomBar() {
   const idle = useStore((s) => s.rush.phase === 'idle'), touch = useStore((s) => s.touch);
+  const [open, setOpen] = useState(false);
+  // Phones swap the whole row for the emotes, so nothing ever pops up over the stick. On desktop the row keeps clear of the chat box.
+  const emotes = touch && open;
   return (
-    <div className={`glass absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-xl p-1.5 text-sm whitespace-nowrap ${touch ? 'short:max-w-[calc(100%-18rem)]' : ''}`}>
-      {Object.entries(EMOTES).map(([id, name]) => <button key={id} className="btn !px-2 sm:!px-2.5" onClick={() => emote(Number(id) as EmoteId)}>{!touch && <kbd className="mr-1 opacity-70">{id}</kbd>}{name}</button>)}
-      <button className="btn-main !px-2.5 !py-1.5 sm:!px-3" disabled={!idle} onClick={() => send({ t: 'rush:start' })}>{touch ? 'Relic Rush' : 'Start Relic Rush'}</button>
-      <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'help' })}>{touch ? 'Help' : 'Controls'}</button>
+    <div className={`glass absolute bottom-3 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl p-1.5 text-sm whitespace-nowrap ${touch ? 'left-1/2 short:max-w-[calc(100%-18rem)]' : 'left-[max(50%,36rem)]'}`}>
+      {touch && <button className="btn !px-2.5" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Back' : 'Emotes'}</button>}
+      {(!touch || open) && <Emotes onPick={() => setOpen(false)} />}
+      {!emotes && <>
+        <button className="btn-main !px-2.5 !py-1.5 sm:!px-3" disabled={!idle} onClick={() => send({ t: 'rush:start' })}>{touch ? 'Relic Rush' : 'Start Relic Rush'}</button>
+        <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'ranks' })}>{!touch && <kbd className="mr-1 opacity-70">L</kbd>}Ranks</button>
+        <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'help' })}>{touch ? 'Help' : 'Controls'}</button>
+      </>}
     </div>
   );
 }
@@ -132,7 +144,7 @@ export function Hud() {
         </div>
       )}
       {joined && <Modals />}
-      {message && <p role="alert" className="glass absolute bottom-32 left-1/2 z-40 -translate-x-1/2 rounded-xl px-4 py-2 text-sm">{message}</p>}
+      {message && <p role="alert" className={`glass pointer-events-none absolute left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm short:max-w-80 ${touch ? 'bottom-56 short:bottom-32' : 'bottom-44'}`}>{message}</p>}
     </>
   );
 }

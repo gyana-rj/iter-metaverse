@@ -1,4 +1,4 @@
-import { KICK_CHARGE, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { KICK_CHARGE, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { emote, kick, me, send } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
@@ -47,6 +47,7 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   // The label says which ghost you have now; pressing swaps it.
   'ghost-mine': { key: 'G', label: 'Ghost: my best', run: () => set({ ghost: 'record' }) },
   'ghost-record': { key: 'G', label: 'Ghost: record', run: () => set({ ghost: 'mine' }) },
+  ranks: { key: 'E', label: 'Leaderboard', run: () => set({ modal: 'ranks' }) },
   board: { key: 'E', label: 'Read notices', run: () => set({ modal: 'notices' }) },
 };
 /** Called every frame; only touches the store when something changed. */
@@ -55,9 +56,10 @@ export function updateActions() {
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
   const list: Action[] = [];
   const racing = s.race.racers.some((r) => r.id === s.myId);
+  const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');
   else if (pitch && !inMatch()) list.push('futsal');
-  else if (Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z) < 4.5) list.push('board');
+  else if (Math.min(toBoard, toRanks) < 4.5) list.push(toRanks < toBoard ? 'ranks' : 'board');
   else if (canMount(me.x, me.z)) list.push('ride');
   if (start && !racing && (s.race.phase === 'idle' || s.race.phase === 'lobby')) list.push('race');
   if (start && me.riding && s.best && s.record) list.push(`ghost-${s.ghost}`);
@@ -89,6 +91,7 @@ export function listenKeyboard() {
     if (n) emote(Number(n) as EmoteId);
     if (e.code === 'Space') pressKick();
     act(e.code);
+    if (e.code === 'KeyL') set({ modal: 'ranks' });
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);

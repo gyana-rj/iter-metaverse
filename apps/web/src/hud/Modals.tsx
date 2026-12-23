@@ -2,13 +2,14 @@ import { MAX_TEXT, cleanText } from '@iter/shared';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { send } from '../net.ts';
 import { set, useStore } from '../store.ts';
+import { Ranks } from './Ranks.tsx';
 
-function Dialog({ title, children }: { title: string; children: ReactNode }) {
+export function Dialog({ title, children }: { title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current!.showModal(), []);
   return (
     <dialog ref={ref} onClose={() => set({ modal: 'none' })} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}
-      className="glass m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-0 backdrop:bg-black/40">
+      className="glass !bg-ink/95 m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-0 backdrop:bg-black/40">
       <div className="p-5">
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">{title}</h2><button className="btn text-sm" onClick={() => ref.current!.close()}>Close</button></div>
         {children}
@@ -47,7 +48,7 @@ function Notices() {
 
 const CONTROLS = [
   ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'],
-  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
+  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);
@@ -67,5 +68,5 @@ function Help() {
 
 export function Modals() {
   const modal = useStore((s) => s.modal);
-  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : null;
+  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : null;
 }

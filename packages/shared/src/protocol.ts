@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 
 export const WALK_SPEED = 5.5;
 export const SPRINT_SPEED = 11;
@@ -32,7 +33,7 @@ export const ProfileSchema = z.object({
 export type Profile = z.infer<typeof ProfileSchema>;
 
 export const ClientMessage = z.discriminatedUnion('t', [
-  ProfileSchema.extend({ t: z.literal('join'), room: z.string().regex(/^[a-z0-9-]{1,24}$/).default('campus') }),
+  ProfileSchema.extend({ t: z.literal('join'), room: z.string().regex(/^[a-z0-9-]{1,24}$/).default('campus'), token: z.string().regex(/^[0-9a-f]{32}$/).optional() }),
   // `seq` echoes the last `correct` we applied, so the server can ignore moves sent before it.
   z.object({ t: z.literal('move'), seq: z.int(), x: num, y: num, z: num, yaw: num, anim: z.int().min(0).max(3) }),
   z.object({ t: z.literal('emote'), id: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
@@ -44,11 +45,12 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
   z.object({ t: z.literal('ride'), on: z.boolean() }),
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
+  z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look }
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
@@ -76,7 +78,7 @@ export interface Racer { id: number; name: string; next: number; ms: number | nu
 export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' | 'podium'; remainMs: number; /** Best placed first. */ racers: Racer[] }
 
 export type ServerMessage =
-  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null }
+  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null }
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }
@@ -94,5 +96,9 @@ export type ServerMessage =
   | { t: 'lap'; event: 'start' | 'gate' | 'finish' | 'void'; next: number; ms: number; message?: string }
   | { t: 'race'; race: RaceState }
   | { t: 'record'; record: LapRecord }
-  | { t: 'error'; code: 'rate' | 'full' | 'invalid'; message: string }
+  | { t: 'progress'; progress: Progress }
+  | { t: 'board'; board: Board }
+  | { t: 'level'; id: number; level: number }
+  | { t: 'look'; id: number; look: Look }
+  | { t: 'error'; code: 'rate' | 'full' | 'invalid' | 'locked' | 'replaced'; message: string }
   | { t: 'pong'; ts: number };

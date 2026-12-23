@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import { Futsal } from './game/Futsal.tsx';
+import { Leaderboard } from './game/Leaderboard.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
 import { Pointer } from './game/Pointer.tsx';
 import { Racing } from './game/Racing.tsx';
@@ -67,6 +68,7 @@ export function App() {
         <Foliage />
         <Markers />
         <Noticeboard />
+        <Leaderboard />
         <Relics />
         <Futsal />
         <Racing />

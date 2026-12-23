@@ -1,4 +1,4 @@
-import type { FutsalState, LapRecord, Notice, PlayerInfo, Profile, RaceState, RushState } from '@iter/shared';
+import type { Board, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -6,8 +6,8 @@ import { type BestLap, loadBest } from './laps.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
-export type Modal = 'none' | 'notices' | 'help';
+export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -30,6 +30,8 @@ interface State {
   record: LapRecord | null;
   ghost: 'mine' | 'record';
   race: RaceState & { endsAt: number };
+  board: Board;
+  progress: Progress | null;
   banner: { text: string; color: string } | null;
   evening: boolean;
   touch: boolean;
@@ -61,6 +63,8 @@ export const useStore = create<State>(() => ({
   record: null,
   ghost: 'mine',
   race: { phase: 'idle', remainMs: 0, racers: [], endsAt: 0 },
+  board: { laps: [], scorers: [], hostels: [] },
+  progress: null,
   banner: null,
   evening: false,
   touch,

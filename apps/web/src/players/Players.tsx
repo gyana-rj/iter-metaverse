@@ -89,7 +89,7 @@ function stepLocal(dt: number) {
 
 export function LocalPlayer() {
   useOrbit();
-  const profile = useStore((s) => s.profile), id = useStore((s) => s.myId), online = useStore((s) => s.status === 'online');
+  const mine = useStore((s) => s.players.find((p) => p.id === s.myId)), online = useStore((s) => s.status === 'online');
   const since = useRef(0), look = useRef(new THREE.Vector3());
 
   useFrame(({ camera, clock }, dtRaw) => {
@@ -125,7 +125,7 @@ export function LocalPlayer() {
     camera.lookAt(look.current.set(me.x, ty, me.z));
   }, -1);
 
-  return online && profile ? <Avatar id={id} color={profile.color} name={profile.name} tag={`${profile.badge} · ${profile.hostel}`} body={me} /> : null;
+  return online && mine ? <Avatar info={mine} body={me} /> : null;
 }
 
 export function RemotePlayers() {
@@ -133,6 +133,6 @@ export function RemotePlayers() {
   useFrame(interpolateRemotes, -1);
   return players.map((p) => {
     const body = remotes.get(p.id);
-    return p.id === myId || !body ? null : <Avatar key={p.id} id={p.id} color={p.color} name={p.name} tag={`${p.badge} · ${p.hostel}`} body={body} />;
+    return p.id === myId || !body ? null : <Avatar key={p.id} info={p} body={body} />;
   });
 }

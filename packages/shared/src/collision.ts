@@ -1,6 +1,9 @@
 import { BOUNDS, COLLIDERS, OVERHANGS, type Solid } from './campusLayout.ts';
 
 export const PLAYER_RADIUS = 0.45;
+/** Leaderboard stand beside the noticeboard. It is ours, not the map's, so its collider lives here. */
+export const LEADERBOARD = { x: 91.4, z: 81.6 } as const;
+const SOLIDS: readonly Solid[] = [...COLLIDERS, [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
 /** Anything this much higher than your feet is a step, not a wall. */
 export const STEP_HEIGHT = 0.5;
 const CELL = 8;
@@ -9,7 +12,7 @@ const REACH = 1;
 const grid = new Map<number, Solid[]>();
 const cellKey = (i: number, j: number) => i * 4096 + j;
 const NONE: Solid[] = [];
-for (const s of COLLIDERS)
+for (const s of SOLIDS)
   for (let i = Math.floor((s[0] - REACH) / CELL); i <= Math.floor((s[2] + REACH) / CELL); i++)
     for (let j = Math.floor((s[1] - REACH) / CELL); j <= Math.floor((s[3] + REACH) / CELL); j++) {
       const list = grid.get(cellKey(i, j));

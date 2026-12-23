@@ -2,13 +2,14 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ClientMessage, FUTSAL_RANGE, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TRAVEL, ZONES,
-  atStart, canMount, gridSpot, isBlocked, onPitch, onRoad,
-  type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
+  ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TRAVEL, ZONES,
+  atStart, canMount, canWear, gridSpot, isBlocked, istWeek, onPitch, onRoad,
+  type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { FutsalMatch } from './futsal.ts';
 import { loadNotices, saveNotices } from './notices.ts';
+import { Profiles, hashToken } from './profiles.ts';
 import { GroupRace } from './race.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
@@ -19,6 +20,7 @@ const MAX_PLAYERS = 60;
 const MAIN_ROOM = 'campus';
 const MAX_NOTICES = 30;
 const HEARTBEAT_MS = 15_000;
+const BOARD_EVERY = 5_000;
 
 /** Token bucket: `burst` actions at once, refilled over `perMs`. */
 class Limiter {
@@ -47,6 +49,8 @@ interface Player extends PlayerInfo {
   limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; kick: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
+  /** Hashed identity. Private: publicInfo must never copy it. */
+  key: string | undefined;
 }
 
 class Room {
@@ -59,8 +63,12 @@ class Room {
   trials = new Trials();
   race = new GroupRace();
   name: string;
-  constructor(name: string, timings: typeof RUSH_TIMINGS) {
+  /** Only the main room has these, so nothing done elsewhere earns or saves progress. */
+  private profiles: Profiles | undefined;
+  constructor(name: string, timings: typeof RUSH_TIMINGS, profiles?: Profiles) {
     this.name = name;
+    this.profiles = profiles;
+    this.trials.record = profiles?.record ?? null;
     this.rush = new RelicRush(timings);
   }
   broadcast(msg: ServerMessage, to: (p: Player) => boolean = () => true) {
@@ -70,12 +78,28 @@ class Room {
   tick(now: number) {
     if (this.rush.tick(now)) this.broadcast({ t: 'rush', rush: this.rush.state(now) });
     for (const p of this.players.values())
-      for (const { taken, relic } of this.rush.collect(p))
+      for (const { taken, relic } of this.rush.collect(p)) {
         this.broadcast({ t: 'rush:pickup', relicId: taken.id, playerId: p.id, relic, scores: this.rush.ranking() });
+        this.award(p, 'relic');
+      }
     this.tickFutsal(now);
     this.tickRace(now);
     const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
     this.broadcast({ t: 'snap', time: Math.round(now), rows });
+  }
+  /** The only way to earn XP: the server saw it happen. */
+  award(p: Player, feat: Feat, lapMs?: number) {
+    if (!this.profiles || !p.key) return;
+    const now = Date.now(), { level, levelUp } = this.profiles.award(p.key, p, feat, now, lapMs);
+    send(p.ws, { t: 'progress', progress: this.profiles.progress(p.key, now) });
+    if (!levelUp) return;
+    p.level = level;
+    this.broadcast({ t: 'level', id: p.id, level });
+  }
+  wear(p: Player, look: Player['look']) {
+    p.look = look;
+    if (p.key) this.profiles?.wear(p.key, look);
+    this.broadcast({ t: 'look', id: p.id, look });
   }
   private tickRace(now: number) {
     const was = this.race.phase;
@@ -106,9 +130,12 @@ class Room {
       this.race.reached(p.id, ev.next);
       return send(p.ws, { t: 'lap', event: 'gate', next: ev.next, ms: ev.ms });
     }
-    this.race.finish(p.id, ev.ms, now);
+    if (this.race.finish(p.id, ev.ms, now)) this.award(p, 'race');
+    this.award(p, 'lap', ev.ms);
     send(p.ws, { t: 'lap', event: 'finish', next: 0, ms: ev.ms });
-    if (ev.record) this.broadcast({ t: 'record', record: this.trials.record! });
+    if (!ev.record) return;
+    this.profiles?.setRecord(this.trials.record!);
+    this.broadcast({ t: 'record', record: this.trials.record! });
   }
   voidLap(p: Player, message: string) {
     this.race.quit(p.id);
@@ -136,7 +163,17 @@ class Room {
     if (changed) this.broadcast(state(), near);
     for (const ev of events) {
       if (ev.e === 'kick') this.broadcast({ t: 'futsal:kick', id: ev.id }, near);
-      if (ev.e === 'goal') this.broadcast({ t: 'futsal:goal', id: ev.id, name: ev.name, team: ev.team, own: ev.own }, near);
+      if (ev.e === 'goal') {
+        this.broadcast({ t: 'futsal:goal', id: ev.id, name: ev.name, team: ev.team, own: ev.own }, near);
+        const scorer = this.players.get(ev.id); // bots are not players
+        if (scorer && !ev.own) this.award(scorer, 'goal');
+      }
+      if (ev.e === 'end') for (const { id, team, ms } of ev.players) {
+        const p = this.players.get(id);
+        if (!p || ms < MATCH_MIN_MS) continue;
+        this.award(p, 'match');
+        if (team === ev.winner) this.award(p, 'win');
+      }
     }
     if (!this.futsal.humans.length) return;
     const [x, y, z] = this.futsal.ballAt();
@@ -147,7 +184,7 @@ class Room {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding });
+const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding, level, look }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding, level, look });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -174,17 +211,28 @@ interface Options {
   webDir?: string;
   /** Where the main room's noticeboard is kept between restarts. */
   noticesFile?: string;
+  /** Where the main room's player progress is kept. */
+  profilesFile?: string;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile, profilesFile }: Options = {}) {
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
   let nextId = Math.max(0, ...saved.map((n) => n.id)) + 1;
-  if (saved.length) {
-    const main = new Room(MAIN_ROOM, timings);
-    main.notices = saved;
-    rooms.set(MAIN_ROOM, main);
-  }
+  const profiles = new Profiles(profilesFile);
+  const main = new Room(MAIN_ROOM, timings, profiles);
+  if (saved.length) main.notices = saved;
+  rooms.set(MAIN_ROOM, main);
+  /** Takes a player out of their room. Safe to call twice. */
+  const drop = ({ room, id }: Player) => {
+    if (!room.players.delete(id)) return;
+    room.futsal.leave(id);
+    room.trials.cancel(id);
+    room.race.quit(id);
+    room.broadcast({ t: 'left', id });
+    // The default room keeps its notices while the server runs.
+    if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
+  };
   const http = createServer(serveFolder(webDir));
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096 });
   const alive = new WeakSet<WebSocket>();
@@ -198,6 +246,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
 
     ws.on('message', (raw) => {
       if (!messages.take()) return;
+      if (player && !player.room.players.has(player.id)) return; // replaced by a newer connection
       let json: unknown;
       try {
         json = JSON.parse(raw.toString());
@@ -213,10 +262,19 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         if (m.t !== 'join') return;
         let room = rooms.get(m.room);
         if (!room) rooms.set(m.room, (room = new Room(m.room, timings)));
+        const key = m.token && hashToken(m.token), now = Date.now();
+        // Same person twice: the newest connection wins.
+        for (const old of room.players.values()) if (key && old.key === key) {
+          send(old.ws, { t: 'error', code: 'replaced', message: 'You joined from another tab or device' });
+          drop(old);
+          old.ws.close();
+        }
+        rooms.set(room.name, room); // in case that emptied it
         if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', code: 'full', message: 'This room is full' });
+        const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel };
         const gate = ZONES.find((z) => z.id === 'main-gate')!;
         player = {
-          id: nextId++, name: m.name, badge: m.badge, hostel: m.hostel, color: m.color, ws, room, seq: 0,
+          id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, level: known.level, look: known.look, key, ws, room, seq: 0,
           x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
@@ -227,11 +285,14 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         };
         room.broadcast({ t: 'joined', player: publicInfo(player) });
         room.players.set(player.id, player);
-        return send(ws, {
+        send(ws, {
           t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map(publicInfo),
           notices: room.notices, rush: room.rush.state(performance.now()),
           race: room.race.state(performance.now()), record: room.trials.record,
+          board: profiles.board(now), progress: key ? profiles.progress(key, now) : null,
         });
+        if (known.hostel !== m.hostel) send(ws, { t: 'error', code: 'locked', message: `You have points for ${known.hostel} this week, so you stay there until Monday` });
+        return;
       }
 
       const p = player, room = p.room;
@@ -277,6 +338,10 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         case 'ride':
           if (p.limits.action.take() && (!m.on || canMount(p.x, p.z))) room.ride(p, m.on);
           return;
+        case 'look':
+          if (!p.limits.action.take()) return tooFast('Slow down a little');
+          if (!canWear(m.look, p.level)) return send(ws, { t: 'error', code: 'invalid', message: 'You have not unlocked that yet' });
+          return room.wear(p, m.look);
         case 'race':
           if (!p.limits.action.take() || !atStart(p.x, p.z)) return;
           if (room.race.enter(p, performance.now())) room.ride(p, true);
@@ -288,22 +353,21 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
       }
     });
 
-    ws.on('close', () => {
-      if (!player) return;
-      const { room, id } = player;
-      room.players.delete(id);
-      room.futsal.leave(id);
-      room.trials.cancel(id);
-      room.race.quit(id);
-      room.broadcast({ t: 'left', id });
-      // The default room keeps its notices while the server runs.
-      if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
-    });
+    ws.on('close', () => { if (player) drop(player); });
   });
 
+  let nextBoard = 0, boardWeek = istWeek(Date.now());
   const loop = setInterval(() => {
     const now = performance.now();
     for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle' || room.race.phase !== 'idle') room.tick(now);
+    // Rankings go out in batches, and once more when a new league week begins.
+    const week = istWeek(Date.now());
+    if (now < nextBoard || (!profiles.boardDirty && week === boardWeek)) return;
+    nextBoard = now + BOARD_EVERY;
+    boardWeek = week;
+    profiles.boardDirty = false;
+    const board = profiles.board(Date.now());
+    for (const room of rooms.values()) room.broadcast({ t: 'board', board });
   }, 1000 / TICK_HZ);
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
@@ -323,6 +387,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
       close: () => {
         clearInterval(loop);
         clearInterval(heartbeat);
+        profiles.flush();
         for (const ws of wss.clients) ws.terminate();
         wss.close();
         http.close();
@@ -332,10 +397,13 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
 }
 
 if (import.meta.main) {
-  const { port } = await startServer({
+  const { port, close } = await startServer({
     port: Number(process.env.PORT) || 8787,
     webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     noticesFile: process.env.NOTICES_FILE || fileURLToPath(new URL('../data/notices.json', import.meta.url)),
+    profilesFile: process.env.PROFILES_FILE || fileURLToPath(new URL('../data/profiles.json', import.meta.url)),
   });
+  // Hosts send SIGTERM before a restart; save what the last few seconds earned.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { close(); process.exit(0); });
   console.log(`Campus server on http://localhost:${port} (game socket at /ws)`);
 }

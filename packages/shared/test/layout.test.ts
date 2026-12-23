@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, COLLIDERS, FENCES, GATE, NOTICEBOARD, PROPS, RELIC_SPAWNS, ROADS, ZONES, groundAt, isBlocked, moveWithCollision } from '../src/index.ts';
+import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, COLLIDERS, FENCES, GARDEN, GATE, LEADERBOARD, NOTICEBOARD, PROPS, RELIC_SPAWNS, ROADS, TRAVEL, ZONES, groundAt, isBlocked, lineDistance, moveWithCollision } from '../src/index.ts';
 
 test('all 17 OSM features and ten hostels exist', () => {
   assert.equal([...BUILDINGS, ...AREAS].filter((b) => b.id.startsWith('way/')).length, 17);
@@ -29,12 +29,17 @@ function walkable() {
 
 test('zones, relics and the noticeboard can be walked to from the gate', () => {
   const seen = walkable();
-  const spots: (readonly [number, number])[] = [...ZONES.map((z) => [z.x, z.z] as const), ...RELIC_SPAWNS, [NOTICEBOARD.x, NOTICEBOARD.z + 2]];
+  const spots: (readonly [number, number])[] = [...ZONES.map((z) => [z.x, z.z] as const), ...TRAVEL.map((z) => [z.x, z.z] as const), ...RELIC_SPAWNS, [NOTICEBOARD.x, NOTICEBOARD.z + 2], [LEADERBOARD.x, LEADERBOARD.z + 2]];
   for (const [x, z] of spots) {
     assert.ok(!isBlocked(x, z, 0), `blocked ${x},${z}`);
     assert.ok(seen.has(`${Math.round(x)},${Math.round(z)}`), `unreachable ${x},${z}`);
   }
   assert.ok(RELIC_SPAWNS.length >= 24);
+});
+
+test('the leaderboard stand blocks no road or garden path', () => {
+  for (const line of [...ROADS.map((r) => ({ points: r.points, half: r.width / 2 })), { points: GARDEN.walkway, half: 1.05 }])
+    for (const dx of [-1.7, 0, 1.7]) assert.ok(lineDistance(LEADERBOARD.x + dx, LEADERBOARD.z, line.points) > line.half + 0.3);
 });
 
 test('players can walk up to both Cafeteria counters', () => {
