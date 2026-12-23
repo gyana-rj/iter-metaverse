@@ -1,0 +1,38 @@
+import { type PointerEvent, useEffect, useRef } from 'react';
+import { input, interact, stick } from '../input.ts';
+import { useStore } from '../store.ts';
+
+const R = 52;
+export function MobileControls() {
+  const near = useStore((s) => s.nearBoard);
+  const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);
+  const put = (x: number, y: number) => {
+    Object.assign(stick, { x: x / R, y: -y / R });
+    knob.current!.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  useEffect(() => () => void Object.assign(stick, { x: 0, y: 0 }), []);
+  const track = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerId !== finger.current) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, k = Math.min(1, R / (Math.hypot(x, y) || 1));
+    put(x * k, y * k);
+  };
+  const release = (e: PointerEvent) => {
+    if (e.pointerId !== finger.current) return;
+    finger.current = -1;
+    put(0, 0);
+  };
+  return (
+    <>
+      <div className="glass absolute bottom-20 left-5 short:bottom-3 short:left-3 z-10 grid size-32 touch-none place-items-center rounded-full" aria-label="Movement stick" role="application"
+        onPointerDown={(e) => { finger.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); track(e); }}
+        onPointerMove={track} onPointerUp={release} onPointerCancel={release}>
+        <div ref={knob} className="size-14 rounded-full bg-stone/70" />
+      </div>
+      <div className="absolute pointer-events-none right-5 bottom-20 short:right-3 short:bottom-3 z-10 flex flex-col short:flex-row-reverse items-end gap-3 *:pointer-events-auto">
+        {near && <button className="btn-main touch-none" onPointerDown={interact}>Interact</button>}
+        <button className="glass size-20 touch-none rounded-full font-semibold active:bg-stone/40" onPointerDown={() => { input.jump = true; }}>Jump</button>
+      </div>
+    </>
+  );
+}

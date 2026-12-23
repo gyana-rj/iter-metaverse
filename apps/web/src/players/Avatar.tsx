@@ -1,0 +1,111 @@
+import { ANIM } from '@iter/shared';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useStore } from '../store.ts';
+import { type Body, angleDelta } from '../net.ts';
+import { box, merge, tint } from '../world/geo.ts';
+import { makeLabel } from '../world/labels.ts';
+
+const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
+const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+
+/** Five meshes per avatar (body, two arms, two legs), colours baked in, joints at the origin. */
+function bodyParts(color: string, id: number) {
+  const skin = SKIN[id % SKIN.length]!, pants = PANTS[id % PANTS.length]!, dark = `#${new THREE.Color(color).multiplyScalar(0.72).getHexString()}`;
+  const limb = (r: number, len: number, c: string) => tint(new THREE.CapsuleGeometry(r, len, 3, 8).translate(0, -len / 2 - r * 0.5, 0), c);
+  return {
+    torso: merge([
+      tint(new THREE.CapsuleGeometry(0.24, 0.36, 4, 10).scale(1, 1, 0.78).translate(0, 1.12, 0), color),
+      tint(new THREE.TorusGeometry(0.15, 0.07, 6, 12).rotateX(Math.PI / 2).translate(0, 1.42, -0.02), dark),
+      tint(box(0.34, 0.16, 0.05, 0, 0.98, 0.18), dark),
+      tint(box(0.36, 0.46, 0.18, 0, 1.16, -0.27), '#2a3040'),
+      tint(new THREE.SphereGeometry(0.2, 14, 10).translate(0, 1.64, 0), skin),
+      tint(new THREE.SphereGeometry(0.215, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(-0.35).translate(0, 1.67, -0.015), '#1c1613'),
+      tint(box(0.04, 0.05, 0.02, -0.07, 1.66, 0.19), '#111111'),
+      tint(box(0.04, 0.05, 0.02, 0.07, 1.66, 0.19), '#111111'),
+    ]),
+    arm: merge([limb(0.075, 0.42, color), tint(new THREE.SphereGeometry(0.075, 8, 6).translate(0, -0.56, 0), skin)]),
+    leg: merge([limb(0.1, 0.56, pants), tint(box(0.17, 0.11, 0.3, 0, -0.74, 0.05), '#f1efe9')]),
+  };
+}
+
+export interface AvatarProps { id: number; color: string; name: string; tag: string; body: Body }
+
+export function Avatar({ id, color, name, tag, body }: AvatarProps) {
+  const root = useRef<THREE.Group>(null), hips = useRef<THREE.Group>(null);
+  const armL = useRef<THREE.Mesh>(null), armR = useRef<THREE.Mesh>(null), legL = useRef<THREE.Mesh>(null), legR = useRef<THREE.Mesh>(null);
+  const phase = useRef(0);
+  const parts = useMemo(() => bodyParts(color, id), [color, id]);
+  useEffect(() => () => Object.values(parts).forEach((g) => g.dispose()), [parts]);
+
+  useFrame((_, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.1), k = 1 - Math.exp(-14 * dt), now = performance.now(), t = now / 1000;
+    const r = root.current!, h = hips.current!;
+    r.position.set(body.x, body.y, body.z);
+    r.rotation.y += angleDelta(r.rotation.y, body.yaw) * k;
+    const moving = body.anim === ANIM.walk || body.anim === ANIM.run, run = body.anim === ANIM.run;
+    if (moving) phase.current += dt * (run ? 13 : 8.5);
+    const swing = moving ? Math.sin(phase.current) * (run ? 1.05 : 0.6) : 0;
+    // Target pose: arm swing (x) and lift (z), legs, bounce, lean, twist.
+    let alx = -swing, arx = swing, alz = 0.1, arz = -0.1, llx = swing, lrx = -swing, bounce = moving ? Math.abs(Math.cos(phase.current)) * 0.06 : Math.sin(t * 2 + id) * 0.008, twist = 0;
+    if (body.anim === ANIM.jump) [alx, arx, alz, arz, llx, lrx] = [-0.6, -0.6, 0.9, -0.9, 0.5, -0.3];
+    else if (body.emote && now < body.emoteUntil) {
+      if (body.emote === 1) { arx = 0; arz = -2.6 + Math.sin(t * 11) * 0.35; }
+      if (body.emote === 2) { alz = 2.7; arz = -2.7; alx = arx = Math.sin(t * 13) * 0.25; bounce = Math.abs(Math.sin(t * 7)) * 0.32; }
+      if (body.emote === 3) {
+        const b = t * 7;
+        alx = Math.sin(b) * 1.3 - 0.8; arx = -Math.sin(b) * 1.3 - 0.8; alz = 0.5; arz = -0.5;
+        llx = Math.sin(b) * 0.45; lrx = -llx; bounce = Math.abs(Math.sin(b)) * 0.12; twist = Math.sin(b / 2) * 0.9;
+      }
+    }
+    const ease = (o: THREE.Object3D, x: number, z: number) => {
+      o.rotation.x += (x - o.rotation.x) * k;
+      o.rotation.z += (z - o.rotation.z) * k;
+    };
+    ease(armL.current!, alx, alz);
+    ease(armR.current!, arx, arz);
+    ease(legL.current!, llx, 0);
+    ease(legR.current!, lrx, 0);
+    h.position.y += (bounce - h.position.y) * k;
+    h.rotation.y += (twist - h.rotation.y) * k;
+    h.rotation.x += ((run ? 0.16 : moving ? 0.05 : 0) - h.rotation.x) * k;
+  });
+
+  return (
+    <group ref={root}>
+      <group ref={hips}>
+        <mesh geometry={parts.torso} material={paint} castShadow />
+        <mesh ref={armL} geometry={parts.arm} material={paint} position={[0.3, 1.36, 0]} castShadow />
+        <mesh ref={armR} geometry={parts.arm} material={paint} position={[-0.3, 1.36, 0]} castShadow />
+        <mesh ref={legL} geometry={parts.leg} material={paint} position={[0.12, 0.8, 0]} castShadow />
+        <mesh ref={legR} geometry={parts.leg} material={paint} position={[-0.12, 0.8, 0]} castShadow />
+      </group>
+      <Nameplate name={name} tag={tag} />
+      <Bubble id={id} />
+    </group>
+  );
+}
+
+function Nameplate({ name, tag }: { name: string; tag: string }) {
+  const label = useMemo(() => makeLabel(name, { sub: tag, bg: 'rgba(20,33,58,0.72)' }), [name, tag]);
+  useEffect(() => () => label.texture.dispose(), [label]);
+  return (
+    <sprite position={[0, 2.2, 0]} scale={[0.42 * label.aspect, 0.42, 1]}>
+      <spriteMaterial map={label.texture} toneMapped={false} depthWrite={false} />
+    </sprite>
+  );
+}
+
+function Bubble({ id }: { id: number }) {
+  const text = useStore((s) => s.bubbles[id]?.text);
+  const label = useMemo(() => (text ? makeLabel(text, { bg: '#fffaf0', fg: '#14213a', border: '#14213a', maxWidth: 640, radius: 30, size: 44 }) : null), [text]);
+  useEffect(() => () => label?.texture.dispose(), [label]);
+  if (!label) return null;
+  const h = 0.36 * label.lines + 0.16;
+  return (
+    <sprite position={[0, 2.5 + h / 2, 0]} scale={[h * label.aspect, h, 1]} renderOrder={2}>
+      <spriteMaterial key={label.texture.uuid} map={label.texture} toneMapped={false} depthWrite={false} depthTest={false} />
+    </sprite>
+  );
+}

@@ -1,0 +1,70 @@
+import { MAX_TEXT, cleanText } from '@iter/shared';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { send } from '../net.ts';
+import { set, useStore } from '../store.ts';
+
+function Dialog({ title, children }: { title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current!.showModal(), []);
+  return (
+    <dialog ref={ref} onClose={() => set({ modal: 'none' })} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}
+      className="glass m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-0 backdrop:bg-black/40">
+      <div className="p-5">
+        <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">{title}</h2><button className="btn text-sm" onClick={() => ref.current!.close()}>Close</button></div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+function Notices() {
+  const notices = useStore((s) => s.notices), message = useStore((s) => s.toast);
+  const [text, setText] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send({ t: 'notice', text });
+  };
+  // Clear only once the server has accepted it, so a rate limit never eats the text.
+  useEffect(() => setText((t) => (cleanText(t) === notices[0]?.text ? '' : t)), [notices]);
+  return (
+    <Dialog title="Campus noticeboard">
+      <form onSubmit={submit}>
+        <label className="text-sm">Post a notice<textarea className="field mt-1 resize-none" rows={2} maxLength={MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <div className="mt-2 flex items-center justify-between text-sm"><span>{text.length}/{MAX_TEXT}</span><button className="btn-main" disabled={!text.trim()}>Post notice</button></div>
+        <p role="status" className="min-h-5 text-sm text-marigold">{message}</p>
+      </form>
+      <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto break-words select-text">
+        {notices.map((n) => (
+          <li key={n.id} className="rounded-lg bg-stone p-3 text-ink">
+            <p>{n.text}</p>
+            <p className="mt-1 text-xs opacity-75">{n.author}, {n.badge}, {new Date(n.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  );
+}
+
+const CONTROLS = [
+  ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'],
+  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Use noticeboard', 'E'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
+];
+function Help() {
+  const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);
+  return (
+    <Dialog title="Controls">
+      <dl className="grid grid-cols-[8.5rem_1fr] gap-y-1.5 text-sm">{CONTROLS.map(([k, v]) => <div key={k} className="contents"><dt className="opacity-75">{k}</dt><dd>{v}</dd></div>)}</dl>
+      <p className="mt-3 text-sm opacity-90">On a phone, push the stick to its edge to sprint.</p>
+      <p className="mt-3 text-sm opacity-90">Relic Rush: collect as many glowing items as you can in 60 seconds. They show as yellow dots on the map.</p>
+      <div className="mt-4 space-y-2 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={touch} onChange={(e) => set({ touch: e.target.checked })} />Show touch controls</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!muted} onChange={(e) => set({ muted: !e.target.checked })} />Sound</label>
+      </div>
+    </Dialog>
+  );
+}
+
+export function Modals() {
+  const modal = useStore((s) => s.modal);
+  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : null;
+}

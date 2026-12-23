@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+export const WALK_SPEED = 5.5;
+export const SPRINT_SPEED = 11;
+/** Highest legal feet position: top garden terrace plus a jump. */
+export const MAX_Y = 3.2;
+export const TICK_HZ = 20;
+export const PICKUP_RADIUS = 2;
+export const RELICS_LIVE = 12;
+export const MAX_TEXT = 140;
+
+export const HOODIE_COLORS = ['#e4572e', '#2e86ab', '#f2b134', '#3a7d44', '#7b4fa3', '#d1495b', '#1f2a44', '#e8e4da'] as const;
+export const HOSTELS = ['Day Scholar', 'BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6', 'BH-7', 'BH-8', 'BH-9', 'BH-10', 'LH-1', 'LH-2'] as const;
+export const BRANCHES = ['CSE', 'CSIT', 'CS-AI', 'CS-DS', 'ECE', 'EEE', 'EE', 'ME', 'CE', 'MCA', 'MBA'] as const;
+export const YEARS = ['26', '27', '28', '29', '30'] as const;
+export const RELIC_KINDS = ['Chai Cup', 'Lab Record', 'ID Card', 'Attendance Sheet', 'Canteen Token'] as const;
+export const ANIM = { idle: 0, walk: 1, run: 2, jump: 3 } as const;
+export const EMOTES = { 1: 'Wave', 2: 'Cheer', 3: 'Dance' } as const;
+export type EmoteId = keyof typeof EMOTES;
+
+/** Drops control and invisible direction-changing characters, and collapses whitespace. */
+export const cleanText = (s: string) => s.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+const text = (max: number) => z.string().max(max * 4).transform(cleanText).pipe(z.string().min(1).max(max));
+const num = z.number(); // zod 4 rejects NaN and Infinity here
+
+export const ProfileSchema = z.object({
+  name: text(20),
+  badge: z.string().regex(/^[A-Z-]{2,6} '\d\d$/),
+  hostel: z.enum(HOSTELS),
+  color: z.enum(HOODIE_COLORS),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+export const ClientMessage = z.discriminatedUnion('t', [
+  ProfileSchema.extend({ t: z.literal('join'), room: z.string().regex(/^[a-z0-9-]{1,24}$/).default('campus') }),
+  // `seq` echoes the last `correct` we applied, so the server can ignore moves sent before it.
+  z.object({ t: z.literal('move'), seq: z.int(), x: num, y: num, z: num, yaw: num, anim: z.int().min(0).max(3) }),
+  z.object({ t: z.literal('emote'), id: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
+  z.object({ t: z.literal('chat'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
+  z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('rush:start') }),
+  z.object({ t: z.literal('ping'), ts: num }),
+]);
+export type ClientMessage = z.input<typeof ClientMessage>;
+
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number }
+export interface Notice { id: number; author: string; badge: string; text: string; at: number }
+export interface Relic { id: number; kind: number; x: number; z: number }
+export interface Score { id: number; name: string; score: number }
+export interface RushState {
+  phase: 'idle' | 'countdown' | 'running' | 'podium';
+  /** Time left in this phase. Relative, so client clocks do not matter. */
+  remainMs: number;
+  relics: Relic[];
+  /** Sorted best first. During `podium` this is the final top 5. */
+  scores: Score[];
+}
+export type SnapRow = [id: number, x: number, y: number, z: number, yaw: number, anim: number];
+
+export type ServerMessage =
+  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState }
+  | { t: 'joined'; player: PlayerInfo }
+  | { t: 'left'; id: number }
+  | { t: 'snap'; time: number; rows: SnapRow[] }
+  | { t: 'correct'; seq: number; x: number; y: number; z: number; yaw: number }
+  | { t: 'emote'; id: number; emote: EmoteId }
+  | { t: 'chat'; id: number; name: string; text: string }
+  | { t: 'notices'; notices: Notice[] }
+  | { t: 'rush'; rush: RushState }
+  | { t: 'rush:pickup'; relicId: number; playerId: number; relic: Relic; scores: Score[] }
+  | { t: 'error'; code: 'rate' | 'full' | 'invalid'; message: string }
+  | { t: 'pong'; ts: number };

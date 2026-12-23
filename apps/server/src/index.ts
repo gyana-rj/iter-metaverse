@@ -1,0 +1,238 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import {
+  ClientMessage, MAX_Y, SPRINT_SPEED, TICK_HZ, ZONES, isBlocked,
+  type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
+} from '@iter/shared';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { loadNotices, saveNotices } from './notices.ts';
+import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
+import { serveFolder } from './static.ts';
+
+const MAX_PLAYERS = 60;
+/** The one permanent room; only its notices are saved to disk. */
+const MAIN_ROOM = 'campus';
+const MAX_NOTICES = 30;
+const HEARTBEAT_MS = 15_000;
+
+/** Token bucket: `burst` actions at once, refilled over `perMs`. */
+class Limiter {
+  private tokens: number;
+  private last = performance.now();
+  private burst: number;
+  private perMs: number;
+  constructor(burst: number, perMs: number) {
+    this.tokens = this.burst = burst;
+    this.perMs = perMs;
+  }
+  take(cost = 1): boolean {
+    const now = performance.now();
+    this.tokens = Math.min(this.burst, this.tokens + ((now - this.last) * this.burst) / this.perMs);
+    this.last = now;
+    if (this.tokens < cost) return false;
+    this.tokens -= cost;
+    return true;
+  }
+}
+
+interface Player extends PlayerInfo {
+  ws: WebSocket;
+  room: Room;
+  seq: number;
+  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; distance: Limiter };
+}
+
+class Room {
+  players = new Map<number, Player>();
+  notices: Notice[] = [
+    { id: 0, author: 'Campus Bot', badge: 'NOTICE', text: 'Welcome to the ITER campus! Post fest updates, lost-and-found and study groups here.', at: Date.now() },
+  ];
+  rush: RelicRush;
+  name: string;
+  constructor(name: string, timings: typeof RUSH_TIMINGS) {
+    this.name = name;
+    this.rush = new RelicRush(timings);
+  }
+  broadcast(msg: ServerMessage) {
+    const data = JSON.stringify(msg);
+    for (const p of this.players.values()) if (p.ws.readyState === p.ws.OPEN) p.ws.send(data);
+  }
+  tick(now: number) {
+    if (this.rush.tick(now)) this.broadcast({ t: 'rush', rush: this.rush.state(now) });
+    for (const p of this.players.values())
+      for (const { taken, relic } of this.rush.collect(p))
+        this.broadcast({ t: 'rush:pickup', relicId: taken.id, playerId: p.id, relic, scores: this.rush.ranking() });
+    const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim]);
+    this.broadcast({ t: 'snap', time: Math.round(now), rows });
+  }
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
+const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim });
+
+/** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
+function legalMove(p: Player, x: number, y: number, z: number): boolean {
+  if (y < 0 || y > MAX_Y) return false;
+  const dist = Math.hypot(x - p.x, z - p.z);
+  if (!p.limits.distance.take(dist)) return false;
+  const steps = Math.max(1, Math.ceil(dist / 0.3));
+  for (let i = 1; i <= steps; i++)
+    if (isBlocked(p.x + ((x - p.x) * i) / steps, p.z + ((z - p.z) * i) / steps, Math.max(y, p.y), 0.15)) return false;
+  return true;
+}
+
+function place(p: Player, x: number, y: number, z: number, yaw: number) {
+  Object.assign(p, { x, y, z, yaw, seq: p.seq + 1 });
+  send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
+}
+
+interface Options {
+  port?: number;
+  timings?: typeof RUSH_TIMINGS;
+  /** Built web app to serve next to the game, so one address is enough. */
+  webDir?: string;
+  /** Where the main room's noticeboard is kept between restarts. */
+  noticesFile?: string;
+}
+
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile }: Options = {}) {
+  const rooms = new Map<string, Room>();
+  const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
+  let nextId = Math.max(0, ...saved.map((n) => n.id)) + 1;
+  if (saved.length) {
+    const main = new Room(MAIN_ROOM, timings);
+    main.notices = saved;
+    rooms.set(MAIN_ROOM, main);
+  }
+  const http = createServer(serveFolder(webDir));
+  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096 });
+  const alive = new WeakSet<WebSocket>();
+
+  wss.on('connection', (ws) => {
+    let player: Player | undefined;
+    const messages = new Limiter(80, 1000);
+    alive.add(ws);
+    ws.on('pong', () => alive.add(ws));
+    ws.on('error', () => ws.terminate());
+
+    ws.on('message', (raw) => {
+      if (!messages.take()) return;
+      let json: unknown;
+      try {
+        json = JSON.parse(raw.toString());
+      } catch {
+        return send(ws, { t: 'error', code: 'invalid', message: 'Not valid JSON' });
+      }
+      const parsed = ClientMessage.safeParse(json);
+      if (!parsed.success) return send(ws, { t: 'error', code: 'invalid', message: 'Message not accepted' });
+      const m = parsed.data;
+
+      if (m.t === 'ping') return send(ws, { t: 'pong', ts: m.ts });
+      if (!player) {
+        if (m.t !== 'join') return;
+        let room = rooms.get(m.room);
+        if (!room) rooms.set(m.room, (room = new Room(m.room, timings)));
+        if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', code: 'full', message: 'This room is full' });
+        const gate = ZONES.find((z) => z.id === 'main-gate')!;
+        player = {
+          id: nextId++, name: m.name, badge: m.badge, hostel: m.hostel, color: m.color, ws, room, seq: 0,
+          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0,
+          limits: {
+            chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
+            // Metres: 20% over sprint speed, with a second of slack for network bursts.
+            distance: new Limiter(SPRINT_SPEED * 1.2, 1000),
+          },
+        };
+        room.broadcast({ t: 'joined', player: publicInfo(player) });
+        room.players.set(player.id, player);
+        return send(ws, {
+          t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map(publicInfo),
+          notices: room.notices, rush: room.rush.state(performance.now()),
+        });
+      }
+
+      const p = player, room = p.room;
+      const tooFast = (message: string) => send(ws, { t: 'error', code: 'rate', message });
+      switch (m.t) {
+        case 'move':
+          if (m.seq !== p.seq) return;
+          if (!legalMove(p, m.x, m.y, m.z)) return place(p, p.x, p.y, p.z, p.yaw);
+          Object.assign(p, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: m.anim });
+          return;
+        case 'emote':
+          if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
+          return;
+        case 'chat':
+          if (!p.limits.chat.take()) return tooFast('Slow down a little before the next message');
+          return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text });
+        case 'teleport': {
+          const zone = ZONES.find((z) => z.id === m.zoneId && z.travel);
+          if (!zone || !p.limits.teleport.take()) return;
+          // Spread arrivals out so a group does not land in one stack.
+          const x = zone.x + (Math.random() - 0.5) * 3, z = zone.z + (Math.random() - 0.5) * 3;
+          const free = !isBlocked(x, z, 0);
+          place(p, free ? x : zone.x, 0, free ? z : zone.z, zone.yaw + Math.PI);
+          return;
+        }
+        case 'notice':
+          if (!p.limits.notice.take()) return tooFast('You can post one notice every 15 seconds');
+          room.notices = [{ id: nextId++, author: p.name, badge: p.badge, text: m.text, at: Date.now() }, ...room.notices].slice(0, MAX_NOTICES);
+          if (noticesFile && room.name === MAIN_ROOM) saveNotices(noticesFile, room.notices);
+          return room.broadcast({ t: 'notices', notices: room.notices });
+        case 'rush:start': {
+          const now = performance.now();
+          if (room.rush.start(now)) room.broadcast({ t: 'rush', rush: room.rush.state(now) });
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      if (!player) return;
+      const { room, id } = player;
+      room.players.delete(id);
+      room.broadcast({ t: 'left', id });
+      // The default room keeps its notices while the server runs.
+      if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
+    });
+  });
+
+  const loop = setInterval(() => {
+    const now = performance.now();
+    for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle') room.tick(now);
+  }, 1000 / TICK_HZ);
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!alive.has(ws)) ws.terminate();
+      else {
+        alive.delete(ws);
+        ws.ping();
+      }
+    }
+  }, HEARTBEAT_MS);
+
+  return new Promise<{ port: number; close: () => void }>((resolve, reject) => {
+    http.on('error', reject);
+    wss.on('error', reject);
+    http.listen(port, () => resolve({
+      port: (http.address() as AddressInfo).port,
+      close: () => {
+        clearInterval(loop);
+        clearInterval(heartbeat);
+        for (const ws of wss.clients) ws.terminate();
+        wss.close();
+        http.close();
+      },
+    }));
+  });
+}
+
+if (import.meta.main) {
+  const { port } = await startServer({
+    port: Number(process.env.PORT) || 8787,
+    webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
+    noticesFile: process.env.NOTICES_FILE || fileURLToPath(new URL('../data/notices.json', import.meta.url)),
+  });
+  console.log(`Campus server on http://localhost:${port} (game socket at /ws)`);
+}

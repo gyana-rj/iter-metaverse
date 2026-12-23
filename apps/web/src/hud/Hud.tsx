@@ -1,0 +1,115 @@
+import { EMOTES, type EmoteId } from '@iter/shared';
+import { useEffect, useState } from 'react';
+import { emote, send } from '../net.ts';
+import { set, useStore, type Quality } from '../store.ts';
+import { Chat } from './Chat.tsx';
+import { Minimap } from './Minimap.tsx';
+import { MobileControls } from './MobileControls.tsx';
+import { Modals } from './Modals.tsx';
+
+/** Two-way switch: [value, label] pairs. */
+function Switch<T>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+  return (
+    <div className="mt-1.5 flex overflow-hidden rounded-lg text-xs" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={text} aria-pressed={value === v} onClick={() => onPick(v)}
+          className={`cursor-pointer px-3 py-1 ${value === v ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+function TopLeft() {
+  const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
+  // Phones start with just the name and head count; the settings unfold on tap.
+  const [open, setOpen] = useState(!touch);
+  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening);
+  return (
+    <header className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
+      <h1 className="font-semibold">ITER Campus</h1>
+      <p className="flex items-center gap-1.5 text-xs" role="status">
+        <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
+        {status === 'online' ? `${count} online` : 'Reconnecting'}
+      </p>
+      {touch && <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>}
+      {open && <>
+        <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />
+        <p className="mt-2 text-xs">Graphics</p>
+        <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced (Mobile)']]} onPick={(v) => set({ quality: v })} />
+      </>}
+    </header>
+  );
+}
+
+function useSeconds(endsAt: number, active: boolean) {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => setLeft(Math.max(0, Math.ceil((endsAt - performance.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 200);
+    return () => clearInterval(t);
+  }, [endsAt, active]);
+  return left;
+}
+
+function Rush() {
+  const rush = useStore((s) => s.rush), myId = useStore((s) => s.myId), touch = useStore((s) => s.touch);
+  const left = useSeconds(rush.endsAt, rush.phase !== 'idle');
+  if (rush.phase === 'idle') return null;
+  const mine = rush.scores.find((s) => s.id === myId)?.score ?? 0;
+  if (rush.phase === 'countdown') return <div className="pointer-events-none absolute inset-x-0 top-1/4 z-10 text-center text-7xl font-bold text-stone drop-shadow-lg" role="status">{left || 'Go'}</div>;
+  if (rush.phase === 'running')
+    return (
+      <div className={`glass pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-xl px-4 py-2 text-center ${touch ? 'top-44 short:top-3' : 'top-3'}`}>
+        <p className="text-2xl font-semibold tabular-nums">{left}s</p>
+        <p className="text-sm">You have {mine}</p>
+        {rush.scores[0] && !touch && <p className="text-xs opacity-80">{rush.scores[0].name} leads with {rush.scores[0].score}</p>}
+      </div>
+    );
+  return (
+    <div className="glass pointer-events-none absolute top-1/4 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5" role="status">
+      <h2 className="text-center text-xl font-semibold">Relic Rush results</h2>
+      {!rush.scores.length && <p className="mt-3 text-center text-sm">Nobody found a relic this time.</p>}
+      <ol className="mt-3 space-y-1">
+        {rush.scores.map((s, i) => (
+          <li key={s.id} className={`flex justify-between rounded-lg px-3 py-1.5 ${i === 0 ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`}>
+            <span>{i + 1}. {s.name}{s.id === myId && ' (you)'}</span><span className="tabular-nums">{s.score}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function BottomBar() {
+  const idle = useStore((s) => s.rush.phase === 'idle'), touch = useStore((s) => s.touch);
+  return (
+    <div className={`glass absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-xl p-1.5 text-sm whitespace-nowrap ${touch ? 'short:max-w-[calc(100%-18rem)]' : ''}`}>
+      {Object.entries(EMOTES).map(([id, name]) => <button key={id} className="btn !px-2 sm:!px-2.5" onClick={() => emote(Number(id) as EmoteId)}>{!touch && <kbd className="mr-1 opacity-70">{id}</kbd>}{name}</button>)}
+      <button className="btn-main !px-2.5 !py-1.5 sm:!px-3" disabled={!idle} onClick={() => send({ t: 'rush:start' })}>{touch ? 'Relic Rush' : 'Start Relic Rush'}</button>
+      <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'help' })}>{touch ? 'Help' : 'Controls'}</button>
+    </div>
+  );
+}
+
+export function Hud() {
+  const joined = useStore((s) => s.profile !== null), touch = useStore((s) => s.touch), near = useStore((s) => s.nearBoard), message = useStore((s) => s.toast);
+  return (
+    <>
+      {joined && (
+        <div className="hud">
+          <TopLeft />
+          <Minimap />
+          <Chat />
+          <Rush />
+          <BottomBar />
+          {touch && <MobileControls />}
+          {near && !touch && <p className="glass absolute bottom-20 left-1/2 z-10 -translate-x-1/2 rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">E</kbd> to read the noticeboard</p>}
+        </div>
+      )}
+      {joined && <Modals />}
+      {message && <p role="alert" className="glass absolute bottom-32 left-1/2 z-40 -translate-x-1/2 rounded-xl px-4 py-2 text-sm">{message}</p>}
+    </>
+  );
+}

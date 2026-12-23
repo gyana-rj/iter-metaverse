@@ -1,0 +1,31 @@
+import { get } from './store.ts';
+
+let ctx: AudioContext | undefined;
+/** Must first be called from a click or tap, or browsers keep it silent. */
+export function unlockAudio() {
+  ctx ??= new AudioContext();
+  void ctx.resume();
+}
+
+function notes(freqs: number[], gap: number, length: number, type: OscillatorType = 'triangle', volume = 0.12) {
+  if (!ctx || get().muted) return;
+  freqs.forEach((f, i) => {
+    const at = ctx!.currentTime + i * gap;
+    const osc = ctx!.createOscillator(), gain = ctx!.createGain();
+    osc.type = type;
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(volume, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(gain).connect(ctx!.destination);
+    osc.start(at);
+    osc.stop(at + length);
+  });
+}
+export const sfx = {
+  pickup: () => notes([784, 1047, 1319], 0.07, 0.35),
+  countdown: () => notes([440, 440, 440], 1, 0.2, 'square', 0.05),
+  start: () => notes([523, 659, 784, 1047], 0.08, 0.4),
+  finish: () => notes([1047, 784, 988, 1319], 0.16, 0.7),
+  message: () => notes([660], 0, 0.12, 'sine', 0.05),
+};

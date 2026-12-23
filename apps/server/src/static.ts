@@ -1,0 +1,35 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname, join, relative, sep } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2',
+};
+
+/** Reads a built folder into memory once. Only those exact paths are served, so a request can never reach another file. */
+export function serveFolder(dir?: string) {
+  const files = new Map<string, { body: Buffer; zip: Buffer; type: string }>();
+  if (dir && existsSync(join(dir, 'index.html')))
+    for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!f.isFile()) continue;
+      const path = join(f.parentPath, f.name), body = readFileSync(path);
+      files.set(`/${relative(dir, path).split(sep).join('/')}`, { body, zip: gzipSync(body), type: TYPES[extname(path)] ?? 'application/octet-stream' });
+    }
+
+  return (req: IncomingMessage, res: ServerResponse) => {
+    if (!files.size) return void res.end('ITER campus server is running. Run "pnpm build" to serve the web app here too.\n');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
+    const path = (req.url ?? '/').split('?')[0]!, file = files.get(path === '/' ? '/index.html' : path);
+    if (!file) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found\n');
+    const zip = /\bgzip\b/.test(String(req.headers['accept-encoding'])), body = zip ? file.zip : file.body;
+    res.writeHead(200, {
+      'content-type': file.type, 'content-length': body.length, vary: 'accept-encoding', 'x-content-type-options': 'nosniff',
+      // Vite puts a hash in every asset name, so those never go stale.
+      'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...(zip && { 'content-encoding': 'gzip' }),
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  };
+}

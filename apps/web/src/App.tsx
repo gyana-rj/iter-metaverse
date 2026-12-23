@@ -1,0 +1,77 @@
+import { PerformanceMonitor } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import { Noticeboard } from './game/Noticeboard.tsx';
+import { Relics } from './game/Relics.tsx';
+import { Hud } from './hud/Hud.tsx';
+import { JoinModal } from './hud/JoinModal.tsx';
+import { listenKeyboard } from './input.ts';
+import { me } from './net.ts';
+import { LocalPlayer, RemotePlayers } from './players/Players.tsx';
+import { useStore } from './store.ts';
+import { Buildings } from './world/Buildings.tsx';
+import { CafeteriaBuilding } from './world/Cafeteria.tsx';
+import { Courts } from './world/Courts.tsx';
+import { Foliage } from './world/Foliage.tsx';
+import { Ground } from './world/Ground.tsx';
+import { LandmarkDetails } from './world/LandmarkDetails.tsx';
+import { BackGate, Garden, Gate } from './world/Landmarks.tsx';
+import { Lighting } from './world/Lighting.tsx';
+import { Markers } from './world/Markers.tsx';
+import { Props } from './world/Props.tsx';
+
+const Effects = lazy(() => import('./world/Effects.tsx'));
+
+/** Dev only: lets the browser console (and tests) read draw calls and player position, or pin the camera with `view = [x, y, z, lookX, lookY, lookZ]`. */
+const debug: { gl?: unknown; me: typeof me; view?: [number, number, number, number, number, number] } = { me };
+function Debug() {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => { Object.assign(window, { __iter: Object.assign(debug, { gl }) }); }, [gl]);
+  useFrame(({ camera }) => {
+    if (!debug.view) return;
+    const [x, y, z, lx, ly, lz] = debug.view;
+    camera.position.set(x, y, z);
+    camera.lookAt(lx, ly, lz);
+  }, -0.5);
+  return null;
+}
+
+export function App() {
+  const high = useStore((s) => s.quality === 'high');
+  const [msaa, setMsaa] = useState(true);
+  // A machine that had to give up multisampling cannot hold more than one pixel per point either.
+  const max = Math.min(devicePixelRatio, high && !msaa ? 1 : 1.5);
+  const [dpr, setDpr] = useState(max);
+  useEffect(listenKeyboard, []);
+  return (
+    <main className="relative h-full">
+      <Canvas shadows="percentage" dpr={Math.min(dpr, max)} camera={{ fov: 55, near: 0.3, far: 900 }} gl={{ powerPreference: 'high-performance', toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace }}>
+        {/* Too slow: first trade multisampling for cheaper edge smoothing, then lower the resolution. */}
+        <PerformanceMonitor key={String(high && msaa)} factor={1} step={0.2} iterations={6} bounds={(hz) => (hz > 100 ? [55, 90] : [47, 58])}
+          onDecline={() => high && setMsaa(false)}
+          onChange={({ factor }) => { if (!high || !msaa) setDpr(Math.round((0.75 + (max - 0.75) * factor) * 4) / 4); }} />
+        <Lighting />
+        <Ground />
+        <Buildings />
+        <CafeteriaBuilding />
+        <LandmarkDetails />
+        <Courts />
+        <Gate />
+        <BackGate />
+        <Garden />
+        <Props />
+        <Foliage />
+        <Markers />
+        <Noticeboard />
+        <Relics />
+        <LocalPlayer />
+        <RemotePlayers />
+        {high && <Suspense><Effects msaa={msaa} /></Suspense>}
+        {import.meta.env.DEV && <Debug />}
+      </Canvas>
+      <Hud />
+      <JoinModal />
+    </main>
+  );
+}

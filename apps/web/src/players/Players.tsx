@@ -1,0 +1,127 @@
+import { ANIM, NOTICEBOARD, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { readInput } from '../input.ts';
+import { interpolateRemotes, me, remotes, send } from '../net.ts';
+import { get, set, useStore } from '../store.ts';
+import { Avatar } from './Avatar.tsx';
+
+const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
+const cam = { dist: 8, shown: 8 };
+
+/** Drag to orbit, wheel or pinch to zoom. */
+function useOrbit() {
+  const el = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    const active = new Map<number, { x: number; y: number }>();
+    const gap = () => { const [a, b] = [...active.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+    const zoom = (f: number) => { cam.dist = Math.max(2.5, Math.min(22, cam.dist * f)); };
+    const down = (e: PointerEvent) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      el.setPointerCapture(e.pointerId);
+      active.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    const move = (e: PointerEvent) => {
+      const p = active.get(e.pointerId);
+      if (!p) return;
+      const before = gap(), dx = e.clientX - p.x, dy = e.clientY - p.y;
+      Object.assign(p, { x: e.clientX, y: e.clientY });
+      if (active.size > 1) return zoom(before / (gap() || before));
+      me.camYaw -= dx * 0.006;
+      me.camPitch = Math.max(-0.12, Math.min(1.35, me.camPitch + dy * 0.005));
+    };
+    const up = (e: PointerEvent) => active.delete(e.pointerId);
+    const wheel = (e: WheelEvent) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, [el]);
+}
+
+function stepLocal(dt: number) {
+  const inp = readInput();
+  const mag = Math.min(1, Math.hypot(inp.x, inp.y));
+  const ground = groundAt(me.x, me.z, me.y);
+  let grounded = me.y <= ground + 0.001 && me.vy <= 0;
+  if (inp.jump && grounded) {
+    me.vy = JUMP;
+    grounded = false;
+  }
+  inp.jump = false;
+  if (mag > 0.1) {
+    const speed = (inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
+    const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
+    const dx = (-s * inp.y + c * inp.x) / len, dz = (-c * inp.y - s * inp.x) / len;
+    moveWithCollision(me, dx * speed * dt, dz * speed * dt);
+    me.yaw = Math.atan2(dx, dz);
+    me.emote = 0;
+  }
+  const floor = groundAt(me.x, me.z, me.y);
+  if (grounded && Math.abs(me.y - floor) <= STEP_HEIGHT) me.y = floor;
+  else {
+    me.vy -= GRAVITY * dt;
+    me.y += me.vy * dt;
+    if (me.y <= floor) {
+      me.y = floor;
+      me.vy = 0;
+    }
+  }
+  const air = me.y > floor + 0.05;
+  me.anim = air ? ANIM.jump : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
+}
+
+export function LocalPlayer() {
+  useOrbit();
+  const profile = useStore((s) => s.profile), id = useStore((s) => s.myId), online = useStore((s) => s.status === 'online');
+  const since = useRef(0), look = useRef(new THREE.Vector3());
+
+  useFrame(({ camera, clock }, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.1);
+    if (!online) {
+      // Slow flyover behind the join screen.
+      const a = clock.elapsedTime * 0.05 + 2.4;
+      camera.position.set(25 + Math.sin(a) * 105, 48, 5 + Math.cos(a) * 105);
+      camera.lookAt(25, 0, 5);
+      return;
+    }
+    stepLocal(dt);
+    since.current += dt;
+    if (since.current >= SEND_EVERY) {
+      since.current %= SEND_EVERY;
+      send({ t: 'move', seq: me.seq, x: me.x, y: Math.max(0, me.y), z: me.z, yaw: me.yaw, anim: me.anim });
+    }
+    const near = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z) < 4.5;
+    if (near !== get().nearBoard) set({ nearBoard: near });
+
+    // Pull the camera in when a wall is between it and the player.
+    const hx = Math.sin(me.camYaw) * Math.cos(me.camPitch), hy = Math.sin(me.camPitch), hz = Math.cos(me.camYaw) * Math.cos(me.camPitch);
+    const ty = me.y + 1.6;
+    let free = 1.2;
+    while (free < cam.dist && !isBlocked(me.x + hx * free, me.z + hz * free, ty + hy * free - STEP_HEIGHT, 0.25) && !hitsCeiling(me.x + hx * free, me.z + hz * free, ty + hy * free)) free += 0.3;
+    free = Math.min(free, cam.dist);
+    cam.shown = free < cam.shown ? free : cam.shown + (free - cam.shown) * (1 - Math.exp(-6 * dt));
+    camera.position.set(me.x + hx * cam.shown, Math.max(0.3, ty + hy * cam.shown), me.z + hz * cam.shown);
+    camera.lookAt(look.current.set(me.x, ty, me.z));
+  }, -1);
+
+  return online && profile ? <Avatar id={id} color={profile.color} name={profile.name} tag={`${profile.badge} · ${profile.hostel}`} body={me} /> : null;
+}
+
+export function RemotePlayers() {
+  const players = useStore((s) => s.players), myId = useStore((s) => s.myId);
+  useFrame(interpolateRemotes, -1);
+  return players.map((p) => {
+    const body = remotes.get(p.id);
+    return p.id === myId || !body ? null : <Avatar key={p.id} id={p.id} color={p.color} name={p.name} tag={`${p.badge} · ${p.hostel}`} body={body} />;
+  });
+}
