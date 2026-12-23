@@ -147,7 +147,7 @@ export function Hud() {
         </div>
       )}
       {joined && <Modals />}
-      {message && <p role="alert" className={`glass pointer-events-none absolute left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm short:max-w-80 ${touch ? 'bottom-56 short:bottom-32' : 'bottom-44'}`}>{message}</p>}
+      {message && <p role="alert" className={`glass pointer-events-none absolute left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm short:max-w-80 ${touch ? 'bottom-[21rem] short:bottom-40' : 'bottom-44'}`}>{message}</p>}
     </>
   );
 }

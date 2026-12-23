@@ -216,9 +216,11 @@ interface Options {
   noticesFile?: string;
   /** Where the main room's player progress is kept. */
   profilesFile?: string;
+  /** Told how long each tick took, in ms. Used by test/load.ts. */
+  onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile, profilesFile }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile, profilesFile, onTick }: Options = {}) {
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
   let nextId = Math.max(0, ...saved.map((n) => n.id)) + 1;
@@ -363,6 +365,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
   const loop = setInterval(() => {
     const now = performance.now();
     for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle' || room.race.phase !== 'idle') room.tick(now);
+    onTick?.(performance.now() - now);
     // Rankings go out in batches, and once more when a new league week begins.
     const week = istWeek(Date.now());
     if (now < nextBoard || (!profiles.boardDirty && week === boardWeek)) return;

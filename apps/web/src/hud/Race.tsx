@@ -66,7 +66,7 @@ export function BigNumber({ left }: { left: number }) {
 export function Results({ title, empty, rows }: { title: string; empty: string; rows: { id: number; name: string; value: string | number }[] }) {
   const myId = useStore((s) => s.myId);
   return (
-    <div className="glass pointer-events-none absolute top-1/4 short:top-3 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5 short:p-3" role="status">
+    <div data-results className="glass pointer-events-none absolute top-1/4 short:top-3 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5 short:p-3" role="status">
       <h2 className="text-center text-xl font-semibold">{title}</h2>
       {!rows.length && <p className="mt-3 text-center text-sm">{empty}</p>}
       <ol className="mt-3 space-y-1">

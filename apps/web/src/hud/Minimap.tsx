@@ -117,7 +117,7 @@ export function Minimap() {
   const counts: Partial<Record<string, number>> = useStore((s) => s.counts);
   const travel = TRAVEL, groups = ['BH', 'LH'].map((name) => ({ name, list: travel.filter((z) => z.label.startsWith(`${name}-`)) }));
   return (
-    <section aria-label="Campus map" className={`glass absolute top-3 right-3 max-h-[calc(100%-1.5rem)] overflow-y-auto rounded-xl p-2 text-xs ${touch && (open || full) ? 'z-20' : 'z-10'}`} style={{ width: W + 18 }}>
+    <section aria-label="Campus map" className={`glass absolute top-3 right-3 ${touch ? 'max-h-[calc(100%-11.75rem)] short:max-h-[calc(100%-1.5rem)]' : 'max-h-[calc(100%-1.5rem)]'} overflow-y-auto rounded-xl p-2 text-xs ${touch && (open || full) ? 'z-20' : 'z-10'}`} style={{ width: W + 18 }}>
       <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
         <canvas ref={canvas} className="rounded-lg" style={{ width: W, height: H }} />
       </button>

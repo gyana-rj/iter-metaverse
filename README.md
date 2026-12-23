@@ -8,11 +8,57 @@ Needs Node 24 or newer (it runs TypeScript directly) and pnpm.
 pnpm install
 pnpm dev          # game server on :8787, web app on http://localhost:5173
 pnpm map:convert  # rebuild packages/shared/src/campusLayout.ts from the GeoJSON
-pnpm test         # layout, collision and server tests
+pnpm test         # layout, collision, game and server tests
 pnpm build        # typecheck everything, then build apps/web/dist
 ```
 
 `pnpm dev` also prints a network address, so phones on the same Wi-Fi can join. Add `?room=name` to the URL for a separate room.
+
+## Things to do
+
+- **Futsal**: walk onto the court (or fast travel there) and join. Bots fill each side to two and leave as people arrive. Matches last 3 minutes or 5 goals, then a golden goal if tied, then a rematch.
+- **EV scooters**: ride from any parked scooter, the EV bay or the race start line. 16 m/s on roads, 7 m/s on grass.
+- **Time trial**: the Gate to Library Loop, 415 m, starts beside the Main Gate. Ride through the glowing gates in order. You can chase your own ghost or the course record.
+- **Group race**: up to 8 riders. Anyone on the start line can open a 15 second lobby.
+- **Relic Rush**: a 60 second hunt across campus.
+- **Progress**: goals, matches, laps and relics earn XP, levels and cosmetics. Three daily challenges, and a weekly hostel league that ranks each hostel's best five players. Only the main room counts; `?room=` rooms save nothing.
+
+There are no logins. Each browser keeps a random secret that identifies the player, so clearing site data starts again from zero.
+
+## Controls
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Move, steer a scooter | W A S D or arrows (S brakes) | Stick |
+| Sprint | Shift | Stick at its edge |
+| Jump | Space | Jump |
+| Kick (on the pitch) | Space, hold up to 0.8 s for power | Kick, hold |
+| Join match, ride, get off, read a board | E | The button that appears |
+| Group race | R at the start line | Group race |
+| Swap ghost | G at the start line | Ghost |
+| Leaderboard and unlocks | L | Ranks |
+| Emotes | 1, 2, 3 | Emotes |
+| Chat | Enter | Chat |
+| Look, zoom | Drag, scroll | Drag, pinch |
+
+## Tuning
+
+| What | Constant | Where |
+| --- | --- | --- |
+| Match, golden goal and leave timers | `FUTSAL_TIMINGS`, `TARGET_GOALS` | `apps/server/src/futsal.ts` |
+| Ball speed, friction, bounce | `BALL` | `apps/server/src/futsal.ts` |
+| Bot speed, reaction, aim | `BOT`, `TEAM_MIN` | `apps/server/src/futsal.ts` |
+| Kick reach, cooldown, charge time | `KICK_REACH`, `KICK_COOLDOWN`, `KICK_CHARGE` | `packages/shared/src/pitch.ts` |
+| Scooter speeds, grip, reach | `SCOOTER` | `packages/shared/src/ride.ts` |
+| Checkpoints and their size | `GATES`, `GATE_RADIUS` | `packages/shared/src/course.ts` |
+| Lap anti-cheat allowance | `SPEED_SLACK`, `SLACK_METRES` | `apps/server/src/trial.ts` |
+| Race lobby and finish timers | `RACE_TIMINGS` | `apps/server/src/race.ts` |
+| XP, unlock levels, challenges, league | `XP`, `COSMETICS`, `CHALLENGES`, `LEAGUE_TOP` | `packages/shared/src/progress.ts` |
+| How often progress is saved | `SAVE_EVERY` | `apps/server/src/profiles.ts` |
+
+Bots play in every match with fewer than two people a side. Keep `GATES` odd: one checkpoint must sit on the hairpin at half way, or riders can cut it.
+
+`node apps/server/test/load.ts 30 60` runs 30 simulated players for 60 seconds and prints tick times and bandwidth.
 
 ## Graphics presets
 
@@ -49,6 +95,13 @@ PORT=8787 pnpm start   # web app and game together on http://localhost:8787
 
 Any host that runs Node 24 and allows WebSockets works (Render, Railway, Fly, a VPS). Build command: `pnpm install && pnpm build`; start command: `pnpm start`. Run a single instance, because players and rooms live in its memory.
 
-The main room's notices are saved to `apps/server/data/notices.json`, or to `NOTICES_FILE` if set. On hosts with a temporary disk, point that at a persistent one or notices reset on each deploy. Rush scores and `?room=` rooms are not saved.
+The main room is saved in two files, both written beside the real file and then swapped in:
+
+| File | Setting | Holds |
+| --- | --- | --- |
+| `apps/server/data/notices.json` | `NOTICES_FILE` | Noticeboard posts |
+| `apps/server/data/profiles.json` | `PROFILES_FILE` | Player progress under a SHA-256 hash of their secret, and the course record with its ghost |
+
+Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point both settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser.
 
 Map data © OpenStreetMap contributors, ODbL.

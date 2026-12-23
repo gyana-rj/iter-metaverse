@@ -68,18 +68,18 @@ const CAGE: Record<string, { height: number; post: string; net: string; gap: num
 };
 
 function build() {
-  const frames: THREE.BufferGeometry[] = [], nets: THREE.BufferGeometry[] = [], lamps: THREE.BufferGeometry[] = [];
+  const frames: THREE.BufferGeometry[] = [], cage: THREE.BufferGeometry[] = [], nets: THREE.BufferGeometry[] = [], lamps: THREE.BufferGeometry[] = [];
   const pitches = AREAS.filter((a) => a.kind !== 'garden').map((a) => ({ kind: a.kind, o: orient(a) }));
   for (const { kind, runs } of FENCES) {
     const { height, post, net, gap } = CAGE[kind]!;
     for (const [[ax, az], [bx, bz]] of runs) {
       const len = Math.hypot(bx - ax, bz - az), f = { x: (ax + bx) / 2, z: (az + bz) / 2, yaw: -Math.atan2(bz - az, bx - ax) };
-      const put = (color: string, w: number, h: number, d: number, s: number, y: number) => frames.push(tint(onWall(box(w, h, d, s, y, 0), f), color));
+      const put = (color: string, w: number, h: number, d: number, s: number, y: number, to = kind === 'futsal' ? cage : frames) => to.push(tint(onWall(box(w, h, d, s, y, 0), f), color));
       nets.push(tint(onWall(tiledPlane(len, height, 0, height / 2, 0, 1, 1), f), net));
       for (const y of kind === 'futsal' ? [height, 4.2] : [height]) put(post, len, 0.09, 0.09, 0, y);
       if (kind === 'futsal') {
-        put('#8f9396', len, 0.7, 0.3, 0, 0.35);
-        put('#195cc4', len, 0.22, 0.26, 0, 0.85);
+        put('#8f9396', len, 0.7, 0.3, 0, 0.35, frames);
+        put('#195cc4', len, 0.22, 0.26, 0, 0.85, frames);
       }
       const n = Math.max(1, Math.round(len / gap));
       for (let i = 0; i <= n; i++) {
@@ -123,7 +123,7 @@ function build() {
       add('#7b848e', new THREE.TubeGeometry(arc, 14, 0.1, 5));
     }
   }
-  return { pitches: pitches.map((p) => ({ ...p, map: surface(p.kind, p.o) })), frames: merge(frames), nets: merge(nets), lamps: merge(lamps), net: netting() };
+  return { pitches: pitches.map((p) => ({ ...p, map: surface(p.kind, p.o) })), frames: merge(frames), cage: merge(cage), nets: merge(nets), lamps: merge(lamps), net: netting() };
 }
 
 export function Courts() {
@@ -139,7 +139,8 @@ export function Courts() {
         </mesh>
       ))}
       <mesh geometry={g.frames} castShadow><meshStandardMaterial vertexColors roughness={0.7} /></mesh>
-      {/* The camera is often outside the cage, so the netting steps aside while you play. */}
+      {/* The camera is often outside the cage, so its posts and netting step aside while you play. The low boards stay. */}
+      <mesh geometry={g.cage} visible={!playing} castShadow><meshStandardMaterial vertexColors roughness={0.7} /></mesh>
       <mesh geometry={g.nets} visible={!playing}><meshStandardMaterial map={g.net} vertexColors transparent depthWrite={false} side={THREE.DoubleSide} roughness={1} /></mesh>
       <mesh geometry={g.lamps}><meshStandardMaterial color="#eef4ff" emissive="#dfeaff" emissiveIntensity={evening ? LAMP_GLOW : 0.1} /></mesh>
       {futsal && <Sign text="FUTSAL  5 VERSUS 5" bg="#1a55a8" x={futsal.x - Math.sin(futsal.yaw) * (futsal.d / 2 + 1.2) + Math.cos(futsal.yaw) * 6} y={3} z={futsal.z - Math.cos(futsal.yaw) * (futsal.d / 2 + 1.2) - Math.sin(futsal.yaw) * 6} yaw={futsal.yaw + Math.PI} width={4} height={0.8} />}
