@@ -1,10 +1,11 @@
 import { type PointerEvent, useEffect, useRef } from 'react';
-import { input, interact, stick } from '../input.ts';
+import { ACTIONS, input, pressKick, releaseKick, stick } from '../input.ts';
 import { useStore } from '../store.ts';
 
 const R = 52;
+const BIG = 'glass size-20 touch-none rounded-full font-semibold active:bg-stone/40';
 export function MobileControls() {
-  const near = useStore((s) => s.nearBoard);
+  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch);
   const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);
   const put = (x: number, y: number) => {
     Object.assign(stick, { x: x / R, y: -y / R });
@@ -30,8 +31,10 @@ export function MobileControls() {
         <div ref={knob} className="size-14 rounded-full bg-stone/70" />
       </div>
       <div className="absolute pointer-events-none right-5 bottom-20 short:right-3 short:bottom-3 z-10 flex flex-col short:flex-row-reverse items-end gap-3 *:pointer-events-auto">
-        {near && <button className="btn-main touch-none" onPointerDown={interact}>Interact</button>}
-        <button className="glass size-20 touch-none rounded-full font-semibold active:bg-stone/40" onPointerDown={() => { input.jump = true; }}>Jump</button>
+        {actions.map((a) => <button key={a} className="btn-main touch-none" onPointerDown={ACTIONS[a].run}>{ACTIONS[a].label}</button>)}
+        {pitch
+          ? <button className={BIG} onPointerDown={pressKick} onPointerUp={releaseKick} onPointerCancel={releaseKick}>Kick</button>
+          : <button className={BIG} onPointerDown={() => { input.jump = true; }}>Jump</button>}
       </div>
     </>
   );

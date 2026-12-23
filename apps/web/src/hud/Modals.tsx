@@ -46,8 +46,8 @@ function Notices() {
 }
 
 const CONTROLS = [
-  ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'],
-  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Use noticeboard', 'E'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
+  ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'],
+  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, read, use', 'E'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);

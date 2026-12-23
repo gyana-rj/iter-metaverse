@@ -1,14 +1,14 @@
-import { ANIM, NOTICEBOARD, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
+import { ANIM, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { readInput } from '../input.ts';
-import { interpolateRemotes, me, remotes, send } from '../net.ts';
+import { readInput, updateActions } from '../input.ts';
+import { interpolateRemotes, me, remotes, sendMove } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
 const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
-const cam = { dist: 8, shown: 8 };
+const cam = { dist: 8, shown: 8, lift: 0 };
 
 /** Drag to orbit, wheel or pinch to zoom. */
 function useOrbit() {
@@ -98,17 +98,21 @@ export function LocalPlayer() {
     since.current += dt;
     if (since.current >= SEND_EVERY) {
       since.current %= SEND_EVERY;
-      send({ t: 'move', seq: me.seq, x: me.x, y: Math.max(0, me.y), z: me.z, yaw: me.yaw, anim: me.anim });
+      sendMove();
     }
-    const near = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z) < 4.5;
-    if (near !== get().nearBoard) set({ nearBoard: near });
+    updateActions();
+    const near = Math.hypot(me.x - PITCH.x, me.z - PITCH.z) < 24;
+    if (near !== get().nearMatch) set({ nearMatch: near });
+    // On the pitch the camera sits higher and further back, so the ball at your feet stays in view.
+    cam.lift += (Number(get().onPitch) - cam.lift) * (1 - Math.exp(-3 * dt));
+    const pitch = Math.min(1.35, me.camPitch + 0.24 * cam.lift), dist = cam.dist + 2 * cam.lift;
 
     // Pull the camera in when a wall is between it and the player.
-    const hx = Math.sin(me.camYaw) * Math.cos(me.camPitch), hy = Math.sin(me.camPitch), hz = Math.cos(me.camYaw) * Math.cos(me.camPitch);
+    const hx = Math.sin(me.camYaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = Math.cos(me.camYaw) * Math.cos(pitch);
     const ty = me.y + 1.6;
     let free = 1.2;
-    while (free < cam.dist && !isBlocked(me.x + hx * free, me.z + hz * free, ty + hy * free - STEP_HEIGHT, 0.25) && !hitsCeiling(me.x + hx * free, me.z + hz * free, ty + hy * free)) free += 0.3;
-    free = Math.min(free, cam.dist);
+    while (free < dist && !isBlocked(me.x + hx * free, me.z + hz * free, ty + hy * free - STEP_HEIGHT, 0.25) && !hitsCeiling(me.x + hx * free, me.z + hz * free, ty + hy * free)) free += 0.3;
+    free = Math.min(free, dist);
     cam.shown = free < cam.shown ? free : cam.shown + (free - cam.shown) * (1 - Math.exp(-6 * dt));
     camera.position.set(me.x + hx * cam.shown, Math.max(0.3, ty + hy * cam.shown), me.z + hz * cam.shown);
     camera.lookAt(look.current.set(me.x, ty, me.z));

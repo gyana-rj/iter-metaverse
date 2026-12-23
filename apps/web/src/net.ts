@@ -1,14 +1,17 @@
-import { ANIM, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage } from '@iter/shared';
+import { ANIM, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import { sfx } from './audio.ts';
-import { get, set, toast } from './store.ts';
+import { banner, get, set, toast } from './store.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
-export interface Body { x: number; y: number; z: number; yaw: number; anim: number; emote: EmoteId | 0; emoteUntil: number }
+export interface Body { x: number; y: number; z: number; yaw: number; anim: number; emote: EmoteId | 0; emoteUntil: number; kickAt: number }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as EmoteId | 0, emoteUntil: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as EmoteId | 0, emoteUntil: 0, kickAt: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+/** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
+const remote = (x: number, y: number, z: number, yaw = 0, anim = 0): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, snaps: [] });
+export const ball = remote(0, 0, 0);
 
 const INTERP_DELAY = 110;
 const EMOTE_MS = 3200;
@@ -41,7 +44,12 @@ function teleport(p: { x: number; y: number; z: number; yaw: number }) {
   Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, vy: 0 });
   if (far) me.camYaw = p.yaw + Math.PI;
 }
-const addRemote = (p: PlayerInfo) => remotes.set(p.id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, anim: p.anim, emote: 0, emoteUntil: 0, snaps: [] });
+const addRemote = (p: PlayerInfo) => remotes.set(p.id, remote(p.x, p.y, p.z, p.yaw, p.anim));
+function pushSnap(r: Remote | undefined, t: number, [, x, y, z, yaw, anim]: SnapRow) {
+  if (!r) return;
+  r.snaps.push({ t, x, y, z, yaw, anim });
+  if (r.snaps.length > 20) r.snaps.shift();
+}
 
 function handle(m: ServerMessage) {
   const s = get();
@@ -64,12 +72,7 @@ function handle(m: ServerMessage) {
     case 'snap': {
       // The smallest delay seen is the best estimate of the clock difference.
       clockOffset = Math.min(clockOffset + 0.05, performance.now() - m.time);
-      for (const [id, x, y, z, yaw, anim] of m.rows) {
-        const r = remotes.get(id);
-        if (!r) continue;
-        r.snaps.push({ t: m.time, x, y, z, yaw, anim });
-        if (r.snaps.length > 20) r.snaps.shift();
-      }
+      for (const row of m.rows) pushSnap(remotes.get(row[0]), m.time, row);
       return;
     }
     case 'correct':
@@ -98,6 +101,28 @@ function handle(m: ServerMessage) {
     case 'rush:pickup':
       if (m.playerId === s.myId) sfx.pickup();
       return set({ rush: { ...s.rush, scores: m.scores, relics: s.rush.relics.map((r) => (r.id === m.relicId ? m.relic : r)) } });
+    case 'futsal': {
+      const { futsal } = m, was = s.futsal.phase;
+      if (futsal.phase !== was && ['countdown', 'golden', 'result'].includes(futsal.phase)) sfx.whistle();
+      for (const id of remotes.keys()) if (id < 0 && !futsal.slots.some((b) => b.id === id)) remotes.delete(id);
+      for (const { id } of futsal.slots) if (id < 0 && !remotes.has(id)) remotes.set(id, remote(...futsal.ball));
+      if (!futsal.slots.length) Object.assign(ball, { x: futsal.ball[0], y: futsal.ball[1], z: futsal.ball[2], snaps: [] });
+      return set({ futsal: { ...futsal, endsAt: performance.now() + futsal.remainMs } });
+    }
+    case 'futsal:snap':
+      pushSnap(ball, m.time, [0, ...m.ball, 0, 0]);
+      for (const row of m.bots) pushSnap(remotes.get(row[0]), m.time, row);
+      return;
+    case 'futsal:goal':
+      sfx.goal();
+      banner(m.own ? `Own goal! ${TEAMS[m.team].name} score` : `GOAL! ${m.name}`, TEAMS[m.team].color);
+      if (!m.own) playEmote(m.id === s.myId ? me : remotes.get(m.id), 2);
+      return;
+    case 'futsal:kick':
+      if (m.id === s.myId) return; // already shown when the key was released
+      swing(remotes.get(m.id));
+      if (Math.hypot(ball.x - me.x, ball.z - me.z) < 30) sfx.kick();
+      return;
     case 'error':
       if (m.code === 'full') {
         ws!.onclose = null;
@@ -116,10 +141,22 @@ export function emote(id: EmoteId) {
   send({ t: 'emote', id });
 }
 
+function swing(b: Body | undefined) {
+  if (b) b.kickAt = performance.now();
+}
+/** The leg and the thump come at once; the ball moves when the server says so. */
+export function kick(power: number) {
+  swing(me);
+  if (Math.hypot(ball.x - me.x, ball.z - me.z) < KICK_REACH + 0.3) sfx.kick();
+  sendMove(); // the server aims along the newest facing it knows
+  send({ t: 'kick', power });
+}
+export const sendMove = () => send({ t: 'move', seq: me.seq, x: me.x, y: Math.max(0, me.y), z: me.z, yaw: me.yaw, anim: me.anim });
+
 /** Moves every remote body to where it was INTERP_DELAY ago, between two real snapshots. */
 export function interpolateRemotes() {
   const t = performance.now() - clockOffset - INTERP_DELAY;
-  for (const r of remotes.values()) {
+  for (const r of [ball, ...remotes.values()]) {
     while (r.snaps.length > 2 && r.snaps[1]!.t <= t) r.snaps.shift();
     const [a, b] = r.snaps;
     if (!a) continue;

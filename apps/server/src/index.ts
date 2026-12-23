@@ -2,10 +2,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ClientMessage, MAX_Y, SPRINT_SPEED, TICK_HZ, ZONES, isBlocked,
+  ClientMessage, FUTSAL_RANGE, MAX_Y, PITCH, SPRINT_SPEED, TICK_HZ, TRAVEL, ZONES, isBlocked,
   type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { FutsalMatch } from './futsal.ts';
 import { loadNotices, saveNotices } from './notices.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
@@ -40,7 +41,9 @@ interface Player extends PlayerInfo {
   ws: WebSocket;
   room: Room;
   seq: number;
-  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; distance: Limiter };
+  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; distance: Limiter; action: Limiter; kick: Limiter };
+  /** Close enough to the pitch to be sent the match. */
+  nearPitch: boolean;
 }
 
 class Room {
@@ -49,22 +52,42 @@ class Room {
     { id: 0, author: 'Campus Bot', badge: 'NOTICE', text: 'Welcome to the ITER campus! Post fest updates, lost-and-found and study groups here.', at: Date.now() },
   ];
   rush: RelicRush;
+  futsal = new FutsalMatch();
   name: string;
   constructor(name: string, timings: typeof RUSH_TIMINGS) {
     this.name = name;
     this.rush = new RelicRush(timings);
   }
-  broadcast(msg: ServerMessage) {
+  broadcast(msg: ServerMessage, to: (p: Player) => boolean = () => true) {
     const data = JSON.stringify(msg);
-    for (const p of this.players.values()) if (p.ws.readyState === p.ws.OPEN) p.ws.send(data);
+    for (const p of this.players.values()) if (to(p) && p.ws.readyState === p.ws.OPEN) p.ws.send(data);
   }
   tick(now: number) {
     if (this.rush.tick(now)) this.broadcast({ t: 'rush', rush: this.rush.state(now) });
     for (const p of this.players.values())
       for (const { taken, relic } of this.rush.collect(p))
         this.broadcast({ t: 'rush:pickup', relicId: taken.id, playerId: p.id, relic, scores: this.rush.ranking() });
+    this.tickFutsal(now);
     const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim]);
     this.broadcast({ t: 'snap', time: Math.round(now), rows });
+  }
+  private tickFutsal(now: number) {
+    const { changed, events } = this.futsal.tick(now, this.players), near = (p: Player) => p.nearPitch;
+    const state = (): ServerMessage => ({ t: 'futsal', futsal: this.futsal.state(now) });
+    for (const p of this.players.values()) {
+      const was = p.nearPitch;
+      p.nearPitch = Math.hypot(p.x - PITCH.x, p.z - PITCH.z) < FUTSAL_RANGE;
+      if (p.nearPitch && !was && !changed) send(p.ws, state());
+    }
+    if (changed) this.broadcast(state(), near);
+    for (const ev of events) {
+      if (ev.e === 'kick') this.broadcast({ t: 'futsal:kick', id: ev.id }, near);
+      if (ev.e === 'goal') this.broadcast({ t: 'futsal:goal', id: ev.id, name: ev.name, team: ev.team, own: ev.own }, near);
+    }
+    if (!this.futsal.humans.length) return;
+    const [x, y, z] = this.futsal.ballAt();
+    const bots = this.futsal.bots().map(([id, ...r]) => [id, ...r.map(round)] as SnapRow);
+    this.broadcast({ t: 'futsal:snap', time: Math.round(now), ball: [round(x), round(y), round(z)], bots }, near);
   }
 }
 
@@ -138,9 +161,10 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         const gate = ZONES.find((z) => z.id === 'main-gate')!;
         player = {
           id: nextId++, name: m.name, badge: m.badge, hostel: m.hostel, color: m.color, ws, room, seq: 0,
-          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0,
+          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, nearPitch: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
+            action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000),
             // Metres: 20% over sprint speed, with a second of slack for network bursts.
             distance: new Limiter(SPRINT_SPEED * 1.2, 1000),
           },
@@ -168,11 +192,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
           if (!p.limits.chat.take()) return tooFast('Slow down a little before the next message');
           return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text });
         case 'teleport': {
-          const zone = ZONES.find((z) => z.id === m.zoneId && z.travel);
+          const zone = TRAVEL.find((z) => z.id === m.zoneId);
           if (!zone || !p.limits.teleport.take()) return;
           // Spread arrivals out so a group does not land in one stack.
           const x = zone.x + (Math.random() - 0.5) * 3, z = zone.z + (Math.random() - 0.5) * 3;
           const free = !isBlocked(x, z, 0);
+          room.futsal.leave(p.id);
           place(p, free ? x : zone.x, 0, free ? z : zone.z, zone.yaw + Math.PI);
           return;
         }
@@ -181,6 +206,13 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
           room.notices = [{ id: nextId++, author: p.name, badge: p.badge, text: m.text, at: Date.now() }, ...room.notices].slice(0, MAX_NOTICES);
           if (noticesFile && room.name === MAIN_ROOM) saveNotices(noticesFile, room.notices);
           return room.broadcast({ t: 'notices', notices: room.notices });
+        case 'futsal:join':
+          if (!p.limits.action.take()) return;
+          if (!room.futsal.join(p, performance.now())) tooFast('Both teams are full right now');
+          return;
+        case 'kick':
+          if (p.limits.kick.take()) room.futsal.kick(p.id, m.power, performance.now());
+          return;
         case 'rush:start': {
           const now = performance.now();
           if (room.rush.start(now)) room.broadcast({ t: 'rush', rush: room.rush.state(now) });
@@ -192,6 +224,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
       if (!player) return;
       const { room, id } = player;
       room.players.delete(id);
+      room.futsal.leave(id);
       room.broadcast({ t: 'left', id });
       // The default room keeps its notices while the server runs.
       if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);

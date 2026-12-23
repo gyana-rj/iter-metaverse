@@ -8,10 +8,10 @@ import { box, merge, tint } from '../world/geo.ts';
 import { makeLabel } from '../world/labels.ts';
 
 const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
-const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+export const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
 
 /** Five meshes per avatar (body, two arms, two legs), colours baked in, joints at the origin. */
-function bodyParts(color: string, id: number) {
+export function bodyParts(color: string, id: number) {
   const skin = SKIN[id % SKIN.length]!, pants = PANTS[id % PANTS.length]!, dark = `#${new THREE.Color(color).multiplyScalar(0.72).getHexString()}`;
   const limb = (r: number, len: number, c: string) => tint(new THREE.CapsuleGeometry(r, len, 3, 8).translate(0, -len / 2 - r * 0.5, 0), c);
   return {
@@ -59,6 +59,8 @@ export function Avatar({ id, color, name, tag, body }: AvatarProps) {
         llx = Math.sin(b) * 0.45; lrx = -llx; bounce = Math.abs(Math.sin(b)) * 0.12; twist = Math.sin(b / 2) * 0.9;
       }
     }
+    const kicked = (now - body.kickAt) / 260;
+    if (kicked < 1) { lrx = -1.7 * Math.sin(kicked * Math.PI); alx = -0.7; }
     const ease = (o: THREE.Object3D, x: number, z: number) => {
       o.rotation.x += (x - o.rotation.x) * k;
       o.rotation.z += (z - o.rotation.z) * k;

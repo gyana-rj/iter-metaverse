@@ -40,6 +40,8 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('rush:start') }),
+  z.object({ t: z.literal('futsal:join') }),
+  z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
@@ -56,6 +58,12 @@ export interface RushState {
   /** Sorted best first. During `podium` this is the final top 5. */
   scores: Score[];
 }
+export type Team = 0 | 1;
+export type FutsalPhase = 'warmup' | 'countdown' | 'playing' | 'golden' | 'goal' | 'result';
+/** Bots have negative ids. */
+export interface FutsalSlot { id: number; name: string; team: Team }
+export interface FutsalState { phase: FutsalPhase; remainMs: number; score: [number, number]; slots: FutsalSlot[]; ball: Vec3 }
+export type Vec3 = [x: number, y: number, z: number];
 export type SnapRow = [id: number, x: number, y: number, z: number, yaw: number, anim: number];
 
 export type ServerMessage =
@@ -69,5 +77,9 @@ export type ServerMessage =
   | { t: 'notices'; notices: Notice[] }
   | { t: 'rush'; rush: RushState }
   | { t: 'rush:pickup'; relicId: number; playerId: number; relic: Relic; scores: Score[] }
+  | { t: 'futsal'; futsal: FutsalState }
+  | { t: 'futsal:snap'; time: number; ball: Vec3; bots: SnapRow[] }
+  | { t: 'futsal:goal'; id: number; name: string; team: Team; own: boolean }
+  | { t: 'futsal:kick'; id: number }
   | { t: 'error'; code: 'rate' | 'full' | 'invalid'; message: string }
   | { t: 'pong'; ts: number };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { ClientMessage, ServerMessage } from '@iter/shared';
-import { RELIC_SPAWNS, SPRINT_SPEED } from '@iter/shared';
+import { PITCH, RELIC_SPAWNS, SPRINT_SPEED } from '@iter/shared';
 import { WebSocket } from 'ws';
 import { startServer } from '../src/index.ts';
 import { RelicRush } from '../src/relicRush.ts';
@@ -111,4 +111,24 @@ test('relics score, respawn elsewhere, and only count while running', () => {
   rush.tick(110);
   assert.deepEqual(rush.state(110).scores, [{ id: 1, name: 'A', score: got }]);
   assert.equal(all().length, 0);
+});
+
+test('fast travel to the pitch, join, kick, and leave by teleporting', async () => {
+  const a = await join('Striker', 'futsal'), far = await join('Far', 'futsal');
+  a.send({ t: 'kick', power: 2 });
+  assert.equal((await a.wait('error')).code, 'invalid');
+  a.send({ t: 'futsal:join' }); // still at the gate, so refused
+  a.send({ t: 'teleport', zoneId: 'futsal' });
+  const at = await a.wait('correct');
+  a.send({ t: 'futsal:join' });
+  const joined = await a.wait('futsal', (m) => m.futsal.slots.length === 4);
+  assert.equal(joined.futsal.slots.filter((s) => s.id < 0).length, 3);
+  await a.wait('futsal', (m) => m.futsal.phase === 'countdown');
+  const snap = await a.wait('futsal:snap');
+  assert.ok(Math.hypot(snap.ball[0] - PITCH.x, snap.ball[2] - PITCH.z) < 0.1 && snap.bots.length === 3 && at.seq === 1);
+  a.send({ t: 'teleport', zoneId: 'main-gate' });
+  await far.wait('snap', (m) => m.rows.some((r) => r[0] === a.me.id && r[3] < -100));
+  assert.ok(!far.log.some((m) => m.t.startsWith('futsal')), 'players far away are not sent the match');
+  a.ws.close();
+  far.ws.close();
 });

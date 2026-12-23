@@ -1,4 +1,4 @@
-import { AREAS, FENCES, type Area } from '@iter/shared';
+import { AREAS, FENCES, GOAL, TEAMS, orient, type Area, type Oriented } from '@iter/shared';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
@@ -6,23 +6,6 @@ import { Sign } from './Buildings.tsx';
 import { LAMP_GLOW, netting } from './facades.ts';
 import { box, merge, onWall, tiledPlane, tint } from './geo.ts';
 import { canvasTexture } from './labels.ts';
-
-/** Centre, size and rotation of a pitch, taken from its longest side. */
-function orient(a: Area) {
-  let best = { len: 0, ang: 0 };
-  a.polygon.forEach((p, i) => {
-    const q = a.polygon[(i + 1) % a.polygon.length]!, len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (len > best.len) best = { len, ang: Math.atan2(q[1] - p[1], q[0] - p[0]) };
-  });
-  const cos = Math.cos(best.ang), sin = Math.sin(best.ang);
-  const u = a.polygon.map(([x, z]) => x * cos + z * sin), v = a.polygon.map(([x, z]) => -x * sin + z * cos);
-  const w = Math.max(...u) - Math.min(...u), d = Math.max(...v) - Math.min(...v);
-  const cu = (Math.max(...u) + Math.min(...u)) / 2, cv = (Math.max(...v) + Math.min(...v)) / 2;
-  // Play along the longer axis.
-  const turn = d > w ? Math.PI / 2 : 0;
-  return { x: cu * cos - cv * sin, z: cu * sin + cv * cos, yaw: -best.ang - turn, w: Math.max(w, d) - 2, d: Math.min(w, d) - 2 };
-}
-type Oriented = ReturnType<typeof orient>;
 
 /** The painted surface. `k` is pixels per metre. */
 function surface(kind: Area['kind'], o: Oriented) {
@@ -132,6 +115,8 @@ function build() {
       } else for (const g of [box(0.12, 2, 0.12, x - s * 0.7, 1, -1.6), box(0.12, 2, 0.12, x - s * 0.7, 1, 1.6), box(0.12, 0.12, 3.3, x - s * 0.7, 2, 0)]) add('#f5f3ee', g);
       for (const z of [-1, 1]) mast(o, x * 0.55, z * (o.d / 2 + 0.75), kind === 'futsal' ? 7.4 : 8, '#8b9298');
     }
+    // Each goal mouth is painted in the colour of the team that defends it.
+    if (kind === 'futsal') TEAMS.forEach((t, i) => add(t.color, box(0.5, 0.02, GOAL.width, (i ? 1 : -1) * (GOAL.line + 0.3), 0.08)));
     if (kind === 'futsal') for (const k of [-0.5, 0, 0.5]) {
       // Open steel bows across the cage; there is no roof.
       const arc = new THREE.QuadraticBezierCurve3(new THREE.Vector3(k * o.w, 7, -o.d / 2 - 0.9), new THREE.Vector3(k * o.w, 11.5, 0), new THREE.Vector3(k * o.w, 7, o.d / 2 + 0.9));
@@ -142,7 +127,7 @@ function build() {
 }
 
 export function Courts() {
-  const evening = useStore((s) => s.evening);
+  const evening = useStore((s) => s.evening), playing = useStore((s) => s.onPitch);
   const g = useMemo(build, []);
   const futsal = g.pitches.find((p) => p.kind === 'futsal')?.o;
   return (
@@ -154,7 +139,8 @@ export function Courts() {
         </mesh>
       ))}
       <mesh geometry={g.frames} castShadow><meshStandardMaterial vertexColors roughness={0.7} /></mesh>
-      <mesh geometry={g.nets}><meshStandardMaterial map={g.net} vertexColors transparent depthWrite={false} side={THREE.DoubleSide} roughness={1} /></mesh>
+      {/* The camera is often outside the cage, so the netting steps aside while you play. */}
+      <mesh geometry={g.nets} visible={!playing}><meshStandardMaterial map={g.net} vertexColors transparent depthWrite={false} side={THREE.DoubleSide} roughness={1} /></mesh>
       <mesh geometry={g.lamps}><meshStandardMaterial color="#eef4ff" emissive="#dfeaff" emissiveIntensity={evening ? LAMP_GLOW : 0.1} /></mesh>
       {futsal && <Sign text="FUTSAL  5 VERSUS 5" bg="#1a55a8" x={futsal.x - Math.sin(futsal.yaw) * (futsal.d / 2 + 1.2) + Math.cos(futsal.yaw) * 6} y={3} z={futsal.z - Math.cos(futsal.yaw) * (futsal.d / 2 + 1.2) - Math.sin(futsal.yaw) * 6} yaw={futsal.yaw + Math.PI} width={4} height={0.8} />}
     </group>

@@ -1,9 +1,11 @@
-import type { Notice, PlayerInfo, Profile, RushState } from '@iter/shared';
+import type { FutsalState, Notice, PlayerInfo, Profile, RushState } from '@iter/shared';
 import { create } from 'zustand';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced';
+/** Things you can do right here; see ACTIONS in input.ts. */
+export type Action = 'board' | 'futsal';
 export type Modal = 'none' | 'notices' | 'help';
 
 interface State {
@@ -15,12 +17,17 @@ interface State {
   bubbles: Record<number, { text: string; key: number }>;
   notices: Notice[];
   rush: RushState & { endsAt: number };
+  futsal: FutsalState & { endsAt: number };
+  /** Close enough to the pitch to want the score. */
+  nearMatch: boolean;
+  onPitch: boolean;
+  banner: { text: string; color: string } | null;
   evening: boolean;
   touch: boolean;
   quality: Quality;
   muted: boolean;
   modal: Modal;
-  nearBoard: boolean;
+  actions: Action[];
   toast: string;
 }
 
@@ -35,12 +42,16 @@ export const useStore = create<State>(() => ({
   bubbles: {},
   notices: [],
   rush: { phase: 'idle', remainMs: 0, relics: [], scores: [], endsAt: 0 },
+  futsal: { phase: 'warmup', remainMs: 0, score: [0, 0], slots: [], ball: [0, 0, 0], endsAt: 0 },
+  nearMatch: false,
+  onPitch: false,
+  banner: null,
   evening: false,
   touch,
   quality: touch ? 'balanced' : 'high',
   muted: false,
   modal: 'none',
-  nearBoard: false,
+  actions: [],
   toast: '',
 }));
 
@@ -52,4 +63,12 @@ export function toast(message: string) {
   set({ toast: message });
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => set({ toast: '' }), 3000);
+}
+
+let bannerTimer = 0;
+/** Big short-lived headline, such as a goal. */
+export function banner(text: string, color = '#f2b134') {
+  set({ banner: { text, color } });
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => set({ banner: null }), 2500);
 }

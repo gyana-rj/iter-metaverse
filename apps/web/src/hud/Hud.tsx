@@ -1,9 +1,11 @@
 import { EMOTES, type EmoteId } from '@iter/shared';
 import { useEffect, useState } from 'react';
+import { ACTIONS } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
 import { Chat } from './Chat.tsx';
 import { Minimap } from './Minimap.tsx';
+import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
 
@@ -41,7 +43,7 @@ function TopLeft() {
   );
 }
 
-function useSeconds(endsAt: number, active: boolean) {
+export function useSeconds(endsAt: number, active: boolean) {
   const [left, setLeft] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -55,18 +57,24 @@ function useSeconds(endsAt: number, active: boolean) {
 
 function Rush() {
   const rush = useStore((s) => s.rush), myId = useStore((s) => s.myId), touch = useStore((s) => s.touch);
-  const left = useSeconds(rush.endsAt, rush.phase !== 'idle');
-  if (rush.phase === 'idle') return null;
+  const left = useSeconds(rush.endsAt, rush.phase === 'running');
   const mine = rush.scores.find((s) => s.id === myId)?.score ?? 0;
+  if (rush.phase !== 'running') return null;
+  return (
+    <div className="glass rounded-xl px-4 py-2 text-center">
+      <p className="text-2xl font-semibold tabular-nums">{left}s</p>
+      <p className="text-sm">You have {mine}</p>
+      {rush.scores[0] && !touch && <p className="text-xs opacity-80">{rush.scores[0].name} leads with {rush.scores[0].score}</p>}
+    </div>
+  );
+}
+
+/** The parts of Relic Rush that take the middle of the screen. */
+function RushOverlay() {
+  const rush = useStore((s) => s.rush), myId = useStore((s) => s.myId);
+  const left = useSeconds(rush.endsAt, rush.phase === 'countdown');
   if (rush.phase === 'countdown') return <div className="pointer-events-none absolute inset-x-0 top-1/4 z-10 text-center text-7xl font-bold text-stone drop-shadow-lg" role="status">{left || 'Go'}</div>;
-  if (rush.phase === 'running')
-    return (
-      <div className={`glass pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-xl px-4 py-2 text-center ${touch ? 'top-44 short:top-3' : 'top-3'}`}>
-        <p className="text-2xl font-semibold tabular-nums">{left}s</p>
-        <p className="text-sm">You have {mine}</p>
-        {rush.scores[0] && !touch && <p className="text-xs opacity-80">{rush.scores[0].name} leads with {rush.scores[0].score}</p>}
-      </div>
-    );
+  if (rush.phase !== 'podium') return null;
   return (
     <div className="glass pointer-events-none absolute top-1/4 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5" role="status">
       <h2 className="text-center text-xl font-semibold">Relic Rush results</h2>
@@ -78,6 +86,27 @@ function Rush() {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** Timers and scores share one column, so they stack instead of overlapping. */
+function TopCentre() {
+  const touch = useStore((s) => s.touch);
+  return (
+    <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 ${touch ? 'top-44 left-3 items-start short:top-3 short:left-1/2 short:-translate-x-1/2 short:items-center' : 'top-3 left-1/2 -translate-x-1/2 items-center'}`}>
+      <Rush />
+      <Scoreboard />
+    </div>
+  );
+}
+
+function Prompts() {
+  const actions = useStore((s) => s.actions), touch = useStore((s) => s.touch);
+  return (
+    <div className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 whitespace-nowrap ${touch ? 'bottom-20 short:bottom-16' : 'bottom-20'}`}>
+      {!touch && actions.map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}
+      <PowerBar />
     </div>
   );
 }
@@ -94,7 +123,7 @@ function BottomBar() {
 }
 
 export function Hud() {
-  const joined = useStore((s) => s.profile !== null), touch = useStore((s) => s.touch), near = useStore((s) => s.nearBoard), message = useStore((s) => s.toast);
+  const joined = useStore((s) => s.profile !== null), touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
   return (
     <>
       {joined && (
@@ -102,10 +131,12 @@ export function Hud() {
           <TopLeft />
           <Minimap />
           <Chat />
-          <Rush />
+          <TopCentre />
+          <RushOverlay />
+          <Banner />
           <BottomBar />
           {touch && <MobileControls />}
-          {near && !touch && <p className="glass absolute bottom-20 left-1/2 z-10 -translate-x-1/2 rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">E</kbd> to read the noticeboard</p>}
+          <Prompts />
         </div>
       )}
       {joined && <Modals />}

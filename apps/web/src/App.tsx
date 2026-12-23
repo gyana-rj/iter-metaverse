@@ -2,6 +2,7 @@ import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import { Futsal } from './game/Futsal.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
 import { Relics } from './game/Relics.tsx';
 import { Hud } from './hud/Hud.tsx';
@@ -65,6 +66,7 @@ export function App() {
         <Markers />
         <Noticeboard />
         <Relics />
+        <Futsal />
         <LocalPlayer />
         <RemotePlayers />
         {high && <Suspense><Effects msaa={msaa} /></Suspense>}

@@ -1,4 +1,4 @@
-import { AREAS, BOUNDS, BUILDINGS, NOTICEBOARD, ROADS, ZONES, type Vec2 } from '@iter/shared';
+import { AREAS, BOUNDS, BUILDINGS, NOTICEBOARD, ROADS, TRAVEL, type Vec2 } from '@iter/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { me, remotes, send } from '../net.ts';
 import { get, useStore } from '../store.ts';
@@ -114,7 +114,7 @@ export function Minimap() {
     send({ t: 'teleport', zoneId });
     if (touch) setOpen(false);
   };
-  const travel = ZONES.filter((z) => z.travel), groups = ['BH', 'LH'].map((name) => ({ name, list: travel.filter((z) => z.label.startsWith(`${name}-`)) }));
+  const travel = TRAVEL, groups = ['BH', 'LH'].map((name) => ({ name, list: travel.filter((z) => z.label.startsWith(`${name}-`)) }));
   return (
     <section aria-label="Campus map" className={`glass absolute top-3 right-3 max-h-[calc(100%-1.5rem)] overflow-y-auto rounded-xl p-2 text-xs ${touch && (open || full) ? 'z-20' : 'z-10'}`} style={{ width: W + 18 }}>
       <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
