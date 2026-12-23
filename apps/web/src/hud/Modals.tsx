@@ -47,7 +47,7 @@ function Notices() {
 
 const CONTROLS = [
   ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'],
-  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, read, use', 'E'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
+  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);
@@ -56,6 +56,7 @@ function Help() {
       <dl className="grid grid-cols-[8.5rem_1fr] gap-y-1.5 text-sm">{CONTROLS.map(([k, v]) => <div key={k} className="contents"><dt className="opacity-75">{k}</dt><dd>{v}</dd></div>)}</dl>
       <p className="mt-3 text-sm opacity-90">On a phone, push the stick to its edge to sprint.</p>
       <p className="mt-3 text-sm opacity-90">Relic Rush: collect as many glowing items as you can in 60 seconds. They show as yellow dots on the map.</p>
+      <p className="mt-3 text-sm opacity-90">Time trial: ride out of the start gate, through every glowing arch, and back. Scooters are quick on roads and slow on grass.</p>
       <div className="mt-4 space-y-2 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" checked={touch} onChange={(e) => set({ touch: e.target.checked })} />Show touch controls</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={!muted} onChange={(e) => set({ muted: !e.target.checked })} />Sound</label>

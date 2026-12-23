@@ -42,11 +42,13 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('rush:start') }),
   z.object({ t: z.literal('futsal:join') }),
   z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
+  z.object({ t: z.literal('ride'), on: z.boolean() }),
+  z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
@@ -64,10 +66,17 @@ export type FutsalPhase = 'warmup' | 'countdown' | 'playing' | 'golden' | 'goal'
 export interface FutsalSlot { id: number; name: string; team: Team }
 export interface FutsalState { phase: FutsalPhase; remainMs: number; score: [number, number]; slots: FutsalSlot[]; ball: Vec3 }
 export type Vec3 = [x: number, y: number, z: number];
-export type SnapRow = [id: number, x: number, y: number, z: number, yaw: number, anim: number];
+export type SnapRow = [id: number, x: number, y: number, z: number, yaw: number, anim: number, riding?: 0 | 1];
+
+export type GhostPoint = [x: number, z: number, yaw: number];
+/** A lap and its path, one point every GHOST_STEP seconds. */
+export interface LapRecord { name: string; ms: number; ghost: GhostPoint[] }
+/** `next` counts gates passed; `ms` is null until the finish. */
+export interface Racer { id: number; name: string; next: number; ms: number | null }
+export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' | 'podium'; remainMs: number; /** Best placed first. */ racers: Racer[] }
 
 export type ServerMessage =
-  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState }
+  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null }
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }
@@ -81,5 +90,9 @@ export type ServerMessage =
   | { t: 'futsal:snap'; time: number; ball: Vec3; bots: SnapRow[] }
   | { t: 'futsal:goal'; id: number; name: string; team: Team; own: boolean }
   | { t: 'futsal:kick'; id: number }
+  | { t: 'ride'; on: boolean }
+  | { t: 'lap'; event: 'start' | 'gate' | 'finish' | 'void'; next: number; ms: number; message?: string }
+  | { t: 'race'; race: RaceState }
+  | { t: 'record'; record: LapRecord }
   | { t: 'error'; code: 'rate' | 'full' | 'invalid'; message: string }
   | { t: 'pong'; ts: number };

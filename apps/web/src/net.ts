@@ -1,16 +1,17 @@
-import { ANIM, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, COURSE, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import { sfx } from './audio.ts';
+import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { banner, get, set, toast } from './store.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
-export interface Body { x: number; y: number; z: number; yaw: number; anim: number; emote: EmoteId | 0; emoteUntil: number; kickAt: number }
-interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number }
+export interface Body { x: number; y: number; z: number; yaw: number; anim: number; emote: EmoteId | 0; emoteUntil: number; kickAt: number; riding: boolean }
+interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as EmoteId | 0, emoteUntil: 0, kickAt: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as EmoteId | 0, emoteUntil: 0, kickAt: 0, riding: false, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
 /** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
-const remote = (x: number, y: number, z: number, yaw = 0, anim = 0): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, snaps: [] });
+const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, riding, snaps: [] });
 export const ball = remote(0, 0, 0);
 
 const INTERP_DELAY = 110;
@@ -41,15 +42,18 @@ export function connect(profile: Profile) {
 
 function teleport(p: { x: number; y: number; z: number; yaw: number }) {
   const far = Math.hypot(p.x - me.x, p.z - me.z) > 6;
-  Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, vy: 0 });
+  Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, vy: 0, speed: 0 });
   if (far) me.camYaw = p.yaw + Math.PI;
 }
-const addRemote = (p: PlayerInfo) => remotes.set(p.id, remote(p.x, p.y, p.z, p.yaw, p.anim));
-function pushSnap(r: Remote | undefined, t: number, [, x, y, z, yaw, anim]: SnapRow) {
+const addRemote = (p: PlayerInfo) => remotes.set(p.id, remote(p.x, p.y, p.z, p.yaw, p.anim, p.riding));
+function pushSnap(r: Remote | undefined, t: number, [, x, y, z, yaw, anim, riding]: SnapRow) {
   if (!r) return;
-  r.snaps.push({ t, x, y, z, yaw, anim });
+  r.snaps.push({ t, x, y, z, yaw, anim, riding: riding === 1 });
   if (r.snaps.length > 20) r.snaps.shift();
 }
+
+/** Turns "time left" into a moment on this machine's clock. */
+const timed = <T extends { remainMs: number }>(s: T) => ({ ...s, endsAt: performance.now() + s.remainMs });
 
 function handle(m: ServerMessage) {
   const s = get();
@@ -61,7 +65,11 @@ function handle(m: ServerMessage) {
       for (const p of m.players) if (p.id === m.id) teleport(p);
         else addRemote(p);
       me.seq = 0;
-      return set({ status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: { ...m.rush, endsAt: performance.now() + m.rush.remainMs } });
+      me.riding = false;
+      return set({
+        riding: false, lap: null, record: m.record, race: timed(m.race),
+         status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
+      });
     }
     case 'joined':
       addRemote(m.player);
@@ -97,7 +105,7 @@ function handle(m: ServerMessage) {
       if (m.rush.phase === 'countdown') sfx.countdown();
       if (m.rush.phase === 'running') sfx.start();
       if (m.rush.phase === 'podium') sfx.finish();
-      return set({ rush: { ...m.rush, endsAt: performance.now() + m.rush.remainMs } });
+      return set({ rush: timed(m.rush) });
     case 'rush:pickup':
       if (m.playerId === s.myId) sfx.pickup();
       return set({ rush: { ...s.rush, scores: m.scores, relics: s.rush.relics.map((r) => (r.id === m.relicId ? m.relic : r)) } });
@@ -107,7 +115,7 @@ function handle(m: ServerMessage) {
       for (const id of remotes.keys()) if (id < 0 && !futsal.slots.some((b) => b.id === id)) remotes.delete(id);
       for (const { id } of futsal.slots) if (id < 0 && !remotes.has(id)) remotes.set(id, remote(...futsal.ball));
       if (!futsal.slots.length) Object.assign(ball, { x: futsal.ball[0], y: futsal.ball[1], z: futsal.ball[2], snaps: [] });
-      return set({ futsal: { ...futsal, endsAt: performance.now() + futsal.remainMs } });
+      return set({ futsal: timed(futsal) });
     }
     case 'futsal:snap':
       pushSnap(ball, m.time, [0, ...m.ball, 0, 0]);
@@ -123,6 +131,23 @@ function handle(m: ServerMessage) {
       swing(remotes.get(m.id));
       if (Math.hypot(ball.x - me.x, ball.z - me.z) < 30) sfx.kick();
       return;
+    case 'ride':
+      Object.assign(me, { riding: m.on, speed: 0 });
+      return set({ riding: m.on, lap: m.on ? s.lap : null });
+    case 'lap':
+      return lapEvent(m);
+    case 'record':
+      toast(`New course record: ${m.record.name}, ${lapTime(m.record.ms)}`);
+      return set({ record: m.record });
+    case 'race': {
+      const { phase } = m.race;
+      if (phase !== s.race.phase && m.race.racers.some((r) => r.id === s.myId)) {
+        if (phase === 'countdown') sfx.countdown();
+        if (phase === 'running') sfx.start();
+        if (phase === 'podium') sfx.finish();
+      }
+      return set({ race: timed(m.race) });
+    }
     case 'error':
       if (m.code === 'full') {
         ws!.onclose = null;
@@ -131,6 +156,31 @@ function handle(m: ServerMessage) {
       }
       return toast(m.message);
   }
+}
+
+function lapEvent(m: Extract<ServerMessage, { t: 'lap' }>) {
+  const { best, lap } = get();
+  if (m.event === 'start') {
+    Object.assign(current, { splits: [], ghost: [] });
+    return set({ lap: { startedAt: performance.now(), next: 0, gap: null } });
+  }
+  if (m.event === 'void') {
+    if (m.message) toast(m.message);
+    return set({ lap: null });
+  }
+  current.splits.push(m.ms);
+  if (m.event === 'gate') {
+    sfx.gate();
+    const was = best?.splits[m.next - 1];
+    // Trust the server's clock over ours, so the timer never drifts from the result.
+    return set({ lap: lap && { startedAt: performance.now() - m.ms, next: m.next, gap: was === undefined ? null : m.ms - was } });
+  }
+  sfx.finish();
+  banner(`${lapTime(m.ms)}${best ? `  ${lapGap(m.ms - best.ms)}` : ''}`);
+  if (best && best.ms <= m.ms) return set({ lap: null });
+  const mine = { ms: m.ms, splits: current.splits.slice(0, COURSE.length), ghost: current.ghost };
+  saveBest(mine);
+  set({ lap: null, best: mine });
 }
 
 function playEmote(b: Body | undefined, id: EmoteId) {
@@ -169,6 +219,7 @@ export function interpolateRemotes() {
     r.z = a.z + (to.z - a.z) * f;
     r.yaw = a.yaw + angleDelta(a.yaw, to.yaw) * f;
     r.anim = to.anim;
+    r.riding = to.riding;
     if (r.anim === ANIM.walk || r.anim === ANIM.run) r.emote = 0;
   }
 }

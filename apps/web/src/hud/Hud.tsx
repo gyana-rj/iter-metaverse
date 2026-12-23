@@ -8,6 +8,7 @@ import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
+import { BigNumber, LapTimer, RaceBoard, RaceOverlay, Results } from './Race.tsx';
 
 /** Two-way switch: [value, label] pairs. */
 function Switch<T>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
@@ -71,23 +72,11 @@ function Rush() {
 
 /** The parts of Relic Rush that take the middle of the screen. */
 function RushOverlay() {
-  const rush = useStore((s) => s.rush), myId = useStore((s) => s.myId);
+  const rush = useStore((s) => s.rush);
   const left = useSeconds(rush.endsAt, rush.phase === 'countdown');
-  if (rush.phase === 'countdown') return <div className="pointer-events-none absolute inset-x-0 top-1/4 z-10 text-center text-7xl font-bold text-stone drop-shadow-lg" role="status">{left || 'Go'}</div>;
+  if (rush.phase === 'countdown') return <BigNumber left={left} />;
   if (rush.phase !== 'podium') return null;
-  return (
-    <div className="glass pointer-events-none absolute top-1/4 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5" role="status">
-      <h2 className="text-center text-xl font-semibold">Relic Rush results</h2>
-      {!rush.scores.length && <p className="mt-3 text-center text-sm">Nobody found a relic this time.</p>}
-      <ol className="mt-3 space-y-1">
-        {rush.scores.map((s, i) => (
-          <li key={s.id} className={`flex justify-between rounded-lg px-3 py-1.5 ${i === 0 ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`}>
-            <span>{i + 1}. {s.name}{s.id === myId && ' (you)'}</span><span className="tabular-nums">{s.score}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
+  return <Results title="Relic Rush results" empty="Nobody found a relic this time." rows={rush.scores.map((r) => ({ id: r.id, name: r.name, value: r.score }))} />;
 }
 
 /** Timers and scores share one column, so they stack instead of overlapping. */
@@ -97,6 +86,8 @@ function TopCentre() {
     <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 ${touch ? 'top-44 left-3 items-start short:top-3 short:left-1/2 short:-translate-x-1/2 short:items-center' : 'top-3 left-1/2 -translate-x-1/2 items-center'}`}>
       <Rush />
       <Scoreboard />
+      <LapTimer />
+      <RaceBoard />
     </div>
   );
 }
@@ -133,6 +124,7 @@ export function Hud() {
           <Chat />
           <TopCentre />
           <RushOverlay />
+          <RaceOverlay />
           <Banner />
           <BottomBar />
           {touch && <MobileControls />}

@@ -6,6 +6,7 @@ import { LAMP_GLOW } from './facades.ts';
 import { box, merge, tint } from './geo.ts';
 import { Instances } from './Instances.tsx';
 import { canvasTexture, makeLabel } from './labels.ts';
+import { scooterGeometry } from './scooter.ts';
 
 // The first seven stand in the green EV bay; the rest are students' own.
 const PAINT = [...Array<string>(7).fill('#ffffff'), ...Array.from({ length: PROPS.scooters.length - 7 }, (_, i) => ['#c23a34', '#4a5058', '#3f6fb8', '#f2f2f2', '#d9a531', '#6e7a80', '#2f7f77'][(i * 3) % 7]!)];
@@ -60,11 +61,7 @@ export function Props() {
     ringPole: new THREE.CylinderGeometry(0.05, 0.09, 4.2, 6).translate(0, 2.1, 0),
     ring: new THREE.TorusGeometry(0.42, 0.05, 6, 20).rotateX(Math.PI / 2).translate(0, 4.25, 0),
     ringPool: new THREE.CircleGeometry(4, 24).rotateX(-Math.PI / 2),
-    scooter: merge([
-      ...[-0.55, 0.55].map((z) => tint(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12).rotateZ(Math.PI / 2).translate(0, 0.22, z), '#1d2024')),
-      tint(box(0.3, 0.12, 0.8, 0, 0.34, 0.05), '#e9eceb'), tint(box(0.32, 0.42, 0.6, 0, 0.58, -0.4), '#f2f4f3'), tint(box(0.33, 0.12, 0.6, 0, 0.6, -0.4), '#3a943c'),
-      tint(box(0.28, 0.1, 0.72, 0, 0.84, -0.36), '#23262b'), tint(box(0.34, 0.75, 0.12).rotateX(-0.2).translate(0, 0.72, 0.42), '#f2f4f3'), tint(box(0.66, 0.06, 0.06, 0, 1.08, 0.36), '#23262b'),
-    ]),
+    scooter: scooterGeometry(),
     glow: canvasTexture(128, 128, (c) => {
       const r = c.createRadialGradient(64, 64, 0, 64, 64, 64);
       r.addColorStop(0, 'rgba(255,190,105,0.5)');

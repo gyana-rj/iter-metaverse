@@ -1,11 +1,12 @@
-import type { FutsalState, Notice, PlayerInfo, Profile, RushState } from '@iter/shared';
+import type { FutsalState, LapRecord, Notice, PlayerInfo, Profile, RaceState, RushState } from '@iter/shared';
 import { create } from 'zustand';
+import { type BestLap, loadBest } from './laps.ts';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'futsal';
+export type Action = 'board' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
 export type Modal = 'none' | 'notices' | 'help';
 
 interface State {
@@ -21,6 +22,14 @@ interface State {
   /** Close enough to the pitch to want the score. */
   nearMatch: boolean;
   onPitch: boolean;
+  riding: boolean;
+  atStart: boolean;
+  /** The lap in progress. `gap` is the last split against your best, in ms. */
+  lap: { startedAt: number; next: number; gap: number | null } | null;
+  best: BestLap | null;
+  record: LapRecord | null;
+  ghost: 'mine' | 'record';
+  race: RaceState & { endsAt: number };
   banner: { text: string; color: string } | null;
   evening: boolean;
   touch: boolean;
@@ -45,6 +54,13 @@ export const useStore = create<State>(() => ({
   futsal: { phase: 'warmup', remainMs: 0, score: [0, 0], slots: [], ball: [0, 0, 0], endsAt: 0 },
   nearMatch: false,
   onPitch: false,
+  riding: false,
+  atStart: false,
+  lap: null,
+  best: loadBest(),
+  record: null,
+  ghost: 'mine',
+  race: { phase: 'idle', remainMs: 0, racers: [], endsAt: 0 },
   banner: null,
   evening: false,
   touch,

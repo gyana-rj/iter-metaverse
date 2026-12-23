@@ -2,14 +2,17 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ClientMessage, FUTSAL_RANGE, MAX_Y, PITCH, SPRINT_SPEED, TICK_HZ, TRAVEL, ZONES, isBlocked,
+  ClientMessage, FUTSAL_RANGE, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TRAVEL, ZONES,
+  atStart, canMount, gridSpot, isBlocked, onPitch, onRoad,
   type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { FutsalMatch } from './futsal.ts';
 import { loadNotices, saveNotices } from './notices.ts';
+import { GroupRace } from './race.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
+import { Trials } from './trial.ts';
 
 const MAX_PLAYERS = 60;
 /** The one permanent room; only its notices are saved to disk. */
@@ -41,7 +44,7 @@ interface Player extends PlayerInfo {
   ws: WebSocket;
   room: Room;
   seq: number;
-  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; distance: Limiter; action: Limiter; kick: Limiter };
+  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; kick: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
 }
@@ -53,6 +56,8 @@ class Room {
   ];
   rush: RelicRush;
   futsal = new FutsalMatch();
+  trials = new Trials();
+  race = new GroupRace();
   name: string;
   constructor(name: string, timings: typeof RUSH_TIMINGS) {
     this.name = name;
@@ -68,8 +73,57 @@ class Room {
       for (const { taken, relic } of this.rush.collect(p))
         this.broadcast({ t: 'rush:pickup', relicId: taken.id, playerId: p.id, relic, scores: this.rush.ranking() });
     this.tickFutsal(now);
-    const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim]);
+    this.tickRace(now);
+    const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
     this.broadcast({ t: 'snap', time: Math.round(now), rows });
+  }
+  private tickRace(now: number) {
+    const was = this.race.phase;
+    if (!this.race.tick(now, this.players)) return;
+    const { phase } = this.race;
+    this.race.ids.forEach((id, i) => {
+      const p = this.players.get(id);
+      if (!p || phase === was) return;
+      if (phase === 'countdown') {
+        const { x, z } = gridSpot(i);
+        this.trials.cancel(id);
+        place(p, x, 0, z, START.yaw);
+      }
+      if (phase === 'running') {
+        this.trials.begin(p, now);
+        send(p.ws, { t: 'lap', event: 'start', next: 0, ms: 0 });
+      }
+    });
+    this.broadcast({ t: 'race', race: this.race.state(now) });
+  }
+  /** Feeds an accepted position to the lap clock. */
+  lap(p: Player, now: number) {
+    const ev = this.trials.move(p, now);
+    if (!ev) return;
+    if (ev.e === 'start') return send(p.ws, { t: 'lap', event: 'start', next: 0, ms: 0 });
+    if (ev.e === 'void') return this.voidLap(p, ev.reason);
+    if (ev.e === 'gate') {
+      this.race.reached(p.id, ev.next);
+      return send(p.ws, { t: 'lap', event: 'gate', next: ev.next, ms: ev.ms });
+    }
+    this.race.finish(p.id, ev.ms, now);
+    send(p.ws, { t: 'lap', event: 'finish', next: 0, ms: ev.ms });
+    if (ev.record) this.broadcast({ t: 'record', record: this.trials.record! });
+  }
+  voidLap(p: Player, message: string) {
+    this.race.quit(p.id);
+    send(p.ws, { t: 'lap', event: 'void', next: 0, ms: 0, message });
+  }
+  /** Getting on or off. Getting off gives up any lap or race. */
+  ride(p: Player, on: boolean) {
+    if (p.riding === on) return;
+    p.riding = on;
+    if (!on) {
+      const lost = this.trials.cancel(p.id);
+      if (lost) this.voidLap(p, 'Lap cancelled');
+      else this.race.quit(p.id);
+    }
+    send(p.ws, { t: 'ride', on });
   }
   private tickFutsal(now: number) {
     const { changed, events } = this.futsal.tick(now, this.players), near = (p: Player) => p.nearPitch;
@@ -86,20 +140,22 @@ class Room {
     }
     if (!this.futsal.humans.length) return;
     const [x, y, z] = this.futsal.ballAt();
-    const bots = this.futsal.bots().map(([id, ...r]) => [id, ...r.map(round)] as SnapRow);
+    const bots = this.futsal.bots().map(([id, ...r]) => [id, ...r.map((n) => round(n ?? 0))] as SnapRow);
     this.broadcast({ t: 'futsal:snap', time: Math.round(now), ball: [round(x), round(y), round(z)], bots }, near);
   }
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim });
+const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
   if (y < 0 || y > MAX_Y) return false;
   const dist = Math.hypot(x - p.x, z - p.z);
-  if (!p.limits.distance.take(dist)) return false;
+  const road = onRoad(x, z, 1.2) || onRoad(p.x, p.z, 1.2);
+  if (!p.limits.travel.take(dist / (!p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
+  if (p.riding && onPitch(x, z)) return false;
   const steps = Math.max(1, Math.ceil(dist / 0.3));
   for (let i = 1; i <= steps; i++)
     if (isBlocked(p.x + ((x - p.x) * i) / steps, p.z + ((z - p.z) * i) / steps, Math.max(y, p.y), 0.15)) return false;
@@ -161,12 +217,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         const gate = ZONES.find((z) => z.id === 'main-gate')!;
         player = {
           id: nextId++, name: m.name, badge: m.badge, hostel: m.hostel, color: m.color, ws, room, seq: 0,
-          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, nearPitch: false,
+          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000),
-            // Metres: 20% over sprint speed, with a second of slack for network bursts.
-            distance: new Limiter(SPRINT_SPEED * 1.2, 1000),
+            // Seconds of movement at top speed: 20% over real time, with a second of slack for network bursts.
+            travel: new Limiter(1.2, 1000),
           },
         };
         room.broadcast({ t: 'joined', player: publicInfo(player) });
@@ -174,6 +230,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         return send(ws, {
           t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map(publicInfo),
           notices: room.notices, rush: room.rush.state(performance.now()),
+          race: room.race.state(performance.now()), record: room.trials.record,
         });
       }
 
@@ -183,7 +240,9 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         case 'move':
           if (m.seq !== p.seq) return;
           if (!legalMove(p, m.x, m.y, m.z)) return place(p, p.x, p.y, p.z, p.yaw);
+          if (room.race.phase === 'countdown' && room.race.has(p.id)) return; // held on the grid
           Object.assign(p, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: m.anim });
+          if (p.riding) room.lap(p, performance.now());
           return;
         case 'emote':
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
@@ -198,6 +257,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
           const x = zone.x + (Math.random() - 0.5) * 3, z = zone.z + (Math.random() - 0.5) * 3;
           const free = !isBlocked(x, z, 0);
           room.futsal.leave(p.id);
+          room.ride(p, false);
           place(p, free ? x : zone.x, 0, free ? z : zone.z, zone.yaw + Math.PI);
           return;
         }
@@ -208,10 +268,18 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
           return room.broadcast({ t: 'notices', notices: room.notices });
         case 'futsal:join':
           if (!p.limits.action.take()) return;
+          room.ride(p, false);
           if (!room.futsal.join(p, performance.now())) tooFast('Both teams are full right now');
           return;
         case 'kick':
           if (p.limits.kick.take()) room.futsal.kick(p.id, m.power, performance.now());
+          return;
+        case 'ride':
+          if (p.limits.action.take() && (!m.on || canMount(p.x, p.z))) room.ride(p, m.on);
+          return;
+        case 'race':
+          if (!p.limits.action.take() || !atStart(p.x, p.z)) return;
+          if (room.race.enter(p, performance.now())) room.ride(p, true);
           return;
         case 'rush:start': {
           const now = performance.now();
@@ -225,6 +293,8 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
       const { room, id } = player;
       room.players.delete(id);
       room.futsal.leave(id);
+      room.trials.cancel(id);
+      room.race.quit(id);
       room.broadcast({ t: 'left', id });
       // The default room keeps its notices while the server runs.
       if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
@@ -233,7 +303,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
 
   const loop = setInterval(() => {
     const now = performance.now();
-    for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle') room.tick(now);
+    for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle' || room.race.phase !== 'idle') room.tick(now);
   }, 1000 / TICK_HZ);
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {

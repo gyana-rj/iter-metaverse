@@ -1,9 +1,9 @@
-import { AREAS, GARDEN, PROPS, type Prop } from '@iter/shared';
+import { AREAS, GARDEN, PROPS, type Prop, lineDistance } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
-import { contains, lineDistance, merge, tint } from './geo.ts';
+import { contains, merge, tint } from './geo.ts';
 import { Instances } from './Instances.tsx';
 import { canvasTexture, random } from './labels.ts';
 

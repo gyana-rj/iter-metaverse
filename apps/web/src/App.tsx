@@ -4,6 +4,8 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import { Futsal } from './game/Futsal.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
+import { Pointer } from './game/Pointer.tsx';
+import { Racing } from './game/Racing.tsx';
 import { Relics } from './game/Relics.tsx';
 import { Hud } from './hud/Hud.tsx';
 import { JoinModal } from './hud/JoinModal.tsx';
@@ -67,6 +69,8 @@ export function App() {
         <Noticeboard />
         <Relics />
         <Futsal />
+        <Racing />
+        <Pointer />
         <LocalPlayer />
         <RemotePlayers />
         {high && <Suspense><Effects msaa={msaa} /></Suspense>}

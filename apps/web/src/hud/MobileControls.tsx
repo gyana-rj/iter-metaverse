@@ -5,7 +5,7 @@ import { useStore } from '../store.ts';
 const R = 52;
 const BIG = 'glass size-20 touch-none rounded-full font-semibold active:bg-stone/40';
 export function MobileControls() {
-  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch);
+  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding);
   const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);
   const put = (x: number, y: number) => {
     Object.assign(stick, { x: x / R, y: -y / R });
@@ -30,10 +30,12 @@ export function MobileControls() {
         onPointerMove={track} onPointerUp={release} onPointerCancel={release}>
         <div ref={knob} className="size-14 rounded-full bg-stone/70" />
       </div>
-      <div className="absolute pointer-events-none right-5 bottom-20 short:right-3 short:bottom-3 z-10 flex flex-col short:flex-row-reverse items-end gap-3 *:pointer-events-auto">
-        {actions.map((a) => <button key={a} className="btn-main touch-none" onPointerDown={ACTIONS[a].run}>{ACTIONS[a].label}</button>)}
-        {pitch
-          ? <button className={BIG} onPointerDown={pressKick} onPointerUp={releaseKick} onPointerCancel={releaseKick}>Kick</button>
+      <div className="absolute pointer-events-none right-5 bottom-44 short:right-40 short:bottom-16 z-10 flex flex-col items-end gap-3 short:gap-1.5 *:pointer-events-auto">
+        {actions.filter((a) => a !== 'dismount').map((a) => <button key={a} className="btn-main touch-none" onPointerDown={ACTIONS[a].run}>{ACTIONS[a].label}</button>)}
+      </div>
+      <div className="absolute right-5 bottom-20 short:right-3 short:bottom-3 z-10">
+        {riding ? <button className={BIG} onPointerDown={ACTIONS.dismount.run}>Get off</button>
+          : pitch ? <button className={BIG} onPointerDown={pressKick} onPointerUp={releaseKick} onPointerCancel={releaseKick}>Kick</button>
           : <button className={BIG} onPointerDown={() => { input.jump = true; }}>Jump</button>}
       </div>
     </>

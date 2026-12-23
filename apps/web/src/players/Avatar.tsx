@@ -6,9 +6,12 @@ import { useStore } from '../store.ts';
 import { type Body, angleDelta } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
 import { makeLabel } from '../world/labels.ts';
+import { scooterGeometry } from '../world/scooter.ts';
 
 const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
 export const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+
+const scooter = scooterGeometry();
 
 /** Five meshes per avatar (body, two arms, two legs), colours baked in, joints at the origin. */
 export function bodyParts(color: string, id: number) {
@@ -35,7 +38,7 @@ export interface AvatarProps { id: number; color: string; name: string; tag: str
 export function Avatar({ id, color, name, tag, body }: AvatarProps) {
   const root = useRef<THREE.Group>(null), hips = useRef<THREE.Group>(null);
   const armL = useRef<THREE.Mesh>(null), armR = useRef<THREE.Mesh>(null), legL = useRef<THREE.Mesh>(null), legR = useRef<THREE.Mesh>(null);
-  const phase = useRef(0);
+  const phase = useRef(0), bike = useRef<THREE.Mesh>(null);
   const parts = useMemo(() => bodyParts(color, id), [color, id]);
   useEffect(() => () => Object.values(parts).forEach((g) => g.dispose()), [parts]);
 
@@ -43,7 +46,12 @@ export function Avatar({ id, color, name, tag, body }: AvatarProps) {
     const dt = Math.min(dtRaw, 0.1), k = 1 - Math.exp(-14 * dt), now = performance.now(), t = now / 1000;
     const r = root.current!, h = hips.current!;
     r.position.set(body.x, body.y, body.z);
-    r.rotation.y += angleDelta(r.rotation.y, body.yaw) * k;
+    const turned = angleDelta(r.rotation.y, body.yaw) * k;
+    r.rotation.y += turned;
+    // Lean into bends while riding.
+    const lean = body.riding && dt > 0 ? Math.max(-0.35, Math.min(0.35, (-turned / dt) * 0.2)) : 0;
+    r.rotation.z += (lean - r.rotation.z) * (1 - Math.exp(-7 * dt));
+    bike.current!.visible = body.riding;
     const moving = body.anim === ANIM.walk || body.anim === ANIM.run, run = body.anim === ANIM.run;
     if (moving) phase.current += dt * (run ? 13 : 8.5);
     const swing = moving ? Math.sin(phase.current) * (run ? 1.05 : 0.6) : 0;
@@ -59,6 +67,7 @@ export function Avatar({ id, color, name, tag, body }: AvatarProps) {
         llx = Math.sin(b) * 0.45; lrx = -llx; bounce = Math.abs(Math.sin(b)) * 0.12; twist = Math.sin(b / 2) * 0.9;
       }
     }
+    if (body.riding) [alx, arx, alz, arz, llx, lrx, bounce, twist] = [-1.2, -1.2, 0, 0, -0.95, -0.95, 0.08, 0];
     const kicked = (now - body.kickAt) / 260;
     if (kicked < 1) { lrx = -1.7 * Math.sin(kicked * Math.PI); alx = -0.7; }
     const ease = (o: THREE.Object3D, x: number, z: number) => {
@@ -70,6 +79,7 @@ export function Avatar({ id, color, name, tag, body }: AvatarProps) {
     ease(legL.current!, llx, 0);
     ease(legR.current!, lrx, 0);
     h.position.y += (bounce - h.position.y) * k;
+    h.position.z += ((body.riding ? -0.3 : 0) - h.position.z) * k;
     h.rotation.y += (twist - h.rotation.y) * k;
     h.rotation.x += ((run ? 0.16 : moving ? 0.05 : 0) - h.rotation.x) * k;
   });
@@ -83,6 +93,7 @@ export function Avatar({ id, color, name, tag, body }: AvatarProps) {
         <mesh ref={legL} geometry={parts.leg} material={paint} position={[0.12, 0.8, 0]} castShadow />
         <mesh ref={legR} geometry={parts.leg} material={paint} position={[-0.12, 0.8, 0]} castShadow />
       </group>
+      <mesh ref={bike} geometry={scooter} material={paint} visible={false} castShadow />
       <Nameplate name={name} tag={tag} />
       <Bubble id={id} />
     </group>

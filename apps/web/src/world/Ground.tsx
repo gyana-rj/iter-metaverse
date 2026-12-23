@@ -1,8 +1,8 @@
-import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, ROADS } from '@iter/shared';
+import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, ROADS, lineDistance } from '@iter/shared';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
-import { box, contains, flatPolygon, lineDistance, merge, ribbon, tint } from './geo.ts';
+import { box, contains, flatPolygon, merge, ribbon, tint } from './geo.ts';
 import { BUMP, concrete } from './facades.ts';
 import { random, relief, repeat, surface, type Surface } from './labels.ts';
 

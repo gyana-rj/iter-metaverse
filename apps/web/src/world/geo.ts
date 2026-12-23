@@ -52,17 +52,6 @@ export function ribbon(pts: readonly Vec2[], width: number, y: number) {
   return g;
 }
 
-export function lineDistance(x: number, z: number, line: readonly Vec2[]) {
-  let best = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const [ax, az] = line[i - 1]!, [bx, bz] = line[i]!;
-    const dx = bx - ax, dz = bz - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
-  }
-  return best;
-}
-
 export function contains(poly: readonly Vec2[], x: number, z: number) {
   let hit = false;
   poly.forEach(([ax, az], i) => {

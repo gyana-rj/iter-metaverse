@@ -1,9 +1,9 @@
-import { ANIM, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
+import { ANIM, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, drive, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { readInput, updateActions } from '../input.ts';
-import { interpolateRemotes, me, remotes, sendMove } from '../net.ts';
+import { angleDelta, interpolateRemotes, me, remotes, sendMove } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
@@ -50,14 +50,21 @@ function useOrbit() {
 
 function stepLocal(dt: number) {
   const inp = readInput();
-  const mag = Math.min(1, Math.hypot(inp.x, inp.y));
+  const { race, myId } = get();
+  if (race.phase === 'countdown' && race.racers.some((r) => r.id === myId)) Object.assign(inp, { x: 0, y: 0, jump: false }); // held on the grid
+  const mag = me.riding ? 0 : Math.min(1, Math.hypot(inp.x, inp.y));
   const ground = groundAt(me.x, me.z, me.y);
   let grounded = me.y <= ground + 0.001 && me.vy <= 0;
-  if (inp.jump && grounded) {
+  if (inp.jump && grounded && !me.riding) {
     me.vy = JUMP;
     grounded = false;
   }
   inp.jump = false;
+  if (me.riding) {
+    drive(me, inp.y, Math.max(-1, Math.min(1, inp.x)), dt);
+    // Settle in behind the scooter; dragging still lets you look around.
+    if (Math.abs(me.speed) > 1) me.camYaw += angleDelta(me.camYaw, me.yaw + Math.PI) * (1 - Math.exp(-3.5 * dt));
+  }
   if (mag > 0.1) {
     const speed = (inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
     const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
@@ -76,7 +83,7 @@ function stepLocal(dt: number) {
       me.vy = 0;
     }
   }
-  const air = me.y > floor + 0.05;
+  const air = me.y > floor + 0.05 && !me.riding;
   me.anim = air ? ANIM.jump : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
 }
 

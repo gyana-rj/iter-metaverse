@@ -5,6 +5,7 @@ import { PITCH, RELIC_SPAWNS, SPRINT_SPEED } from '@iter/shared';
 import { WebSocket } from 'ws';
 import { startServer } from '../src/index.ts';
 import { RelicRush } from '../src/relicRush.ts';
+import { autopilot } from './autopilot.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
 before(async () => { server = await startServer({ port: 0, timings: { countdown: 100, running: 400, podium: 100 } }); });
@@ -131,4 +132,47 @@ test('fast travel to the pitch, join, kick, and leave by teleporting', async () 
   assert.ok(!far.log.some((m) => m.t.startsWith('futsal')), 'players far away are not sent the match');
   a.ws.close();
   far.ws.close();
+});
+
+test('scooters: mount only where they are, ride at scooter speed, lose it by teleporting', async () => {
+  const a = await join('Rider', 'ride'), b = await join('Watcher', 'ride');
+  a.send({ t: 'ride', on: true }); // the gate is not a scooter stand
+  a.send({ t: 'teleport', zoneId: 'race-start' });
+  const at = await a.wait('correct');
+  assert.ok(!a.log.some((m) => m.t === 'ride'));
+  a.send({ t: 'ride', on: true });
+  assert.equal((await a.wait('ride')).on, true);
+  await b.wait('snap', (m) => m.rows.some((r) => r[0] === a.me.id && r[6] === 1));
+  const rider = autopilot();
+  Object.assign(rider.p, { x: at.x, z: at.z });
+  for (let i = 0; i < 90; i++) {
+    for (let k = 0; k < 3; k++) rider.step(1 / 60);
+    a.send({ t: 'move', seq: 1, x: rider.p.x, y: 0, z: rider.p.z, yaw: rider.p.yaw, anim: 0 });
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.ok(!a.log.some((m) => m.t === 'correct' && m.seq > 1), 'honest riding is never corrected');
+  assert.ok(rider.p.speed > SPRINT_SPEED, `reached ${rider.p.speed} m/s`);
+  await a.wait('lap', (m) => m.event === 'gate' && m.next === 1);
+  a.send({ t: 'move', seq: 1, x: rider.p.x, y: 0, z: rider.p.z + 40, yaw: 0, anim: 0 });
+  await a.wait('correct', (m) => m.seq === 2);
+  a.send({ t: 'teleport', zoneId: 'c-block' });
+  await a.wait('lap', (m) => m.event === 'void');
+  assert.equal((await a.wait('ride', (m) => !m.on)).on, false);
+  a.ws.close();
+  b.ws.close();
+});
+
+test('a race lobby opens at the start line and lends a scooter', async () => {
+  const a = await join('Racer', 'race');
+  a.send({ t: 'race' });
+  a.send({ t: 'teleport', zoneId: 'race-start' });
+  await a.wait('correct');
+  a.send({ t: 'race' });
+  const lobby = await a.wait('race');
+  assert.equal(lobby.race.phase, 'lobby');
+  assert.deepEqual(lobby.race.racers.map((r) => r.name), ['Racer']);
+  assert.ok((await a.wait('ride')).on);
+  a.send({ t: 'ride', on: false });
+  await a.wait('race', (m) => m.race.phase === 'idle');
+  a.ws.close();
 });

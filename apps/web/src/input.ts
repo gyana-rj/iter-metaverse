@@ -1,4 +1,4 @@
-import { KICK_CHARGE, NOTICEBOARD, onPitch, type EmoteId } from '@iter/shared';
+import { KICK_CHARGE, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { emote, kick, me, send } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
@@ -41,15 +41,26 @@ export function releaseKick() {
 /** Everything that depends on where you stand: a key on desktop, a button on touch. */
 export const ACTIONS: Record<Action, { key: string; label: string; run: () => void }> = {
   futsal: { key: 'E', label: 'Join match', run: () => send({ t: 'futsal:join' }) },
+  ride: { key: 'E', label: 'Ride scooter', run: () => send({ t: 'ride', on: true }) },
+  dismount: { key: 'E', label: 'Get off', run: () => send({ t: 'ride', on: false }) },
+  race: { key: 'R', label: 'Group race', run: () => send({ t: 'race' }) },
+  // The label says which ghost you have now; pressing swaps it.
+  'ghost-mine': { key: 'G', label: 'Ghost: my best', run: () => set({ ghost: 'record' }) },
+  'ghost-record': { key: 'G', label: 'Ghost: record', run: () => set({ ghost: 'mine' }) },
   board: { key: 'E', label: 'Read notices', run: () => set({ modal: 'notices' }) },
 };
 /** Called every frame; only touches the store when something changed. */
 export function updateActions() {
-  const s = get(), pitch = onPitch(me.x, me.z);
-  if (pitch !== s.onPitch) set({ onPitch: pitch });
+  const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
+  if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
   const list: Action[] = [];
-  if (pitch && !inMatch()) list.push('futsal');
-  if (Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z) < 4.5) list.push('board');
+  const racing = s.race.racers.some((r) => r.id === s.myId);
+  if (me.riding) list.push('dismount');
+  else if (pitch && !inMatch()) list.push('futsal');
+  else if (Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z) < 4.5) list.push('board');
+  else if (canMount(me.x, me.z)) list.push('ride');
+  if (start && !racing && (s.race.phase === 'idle' || s.race.phase === 'lobby')) list.push('race');
+  if (start && me.riding && s.best && s.record) list.push(`ghost-${s.ghost}`);
   if (list.join() !== s.actions.join()) set({ actions: list });
 }
 const act = (code: string) => get().actions.map((a) => ACTIONS[a]).find((a) => `Key${a.key}` === code)?.run();

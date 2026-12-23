@@ -1,4 +1,5 @@
 import { ZONES, type Zone } from './campusLayout.ts';
+import { START } from './course.ts';
 import { PITCH, fromPitch } from './pitch.ts';
 
 const [fx, fz] = fromPitch(0, PITCH.d / 2 - 3);
@@ -6,4 +7,5 @@ const [fx, fz] = fromPitch(0, PITCH.d / 2 - 3);
 export const TRAVEL: readonly Zone[] = [
   ...ZONES.filter((z) => z.travel),
   { id: 'futsal', label: 'FUTSAL', x: fx, z: fz, yaw: PITCH.yaw, markerHeight: 9, travel: true },
+  { id: 'race-start', label: 'RACE START', ...START, yaw: START.yaw + Math.PI, markerHeight: 9, travel: true }, // zones face back at the visitor
 ];
