@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TRAVEL, ZONES,
   atStart, canMount, canWear, gridSpot, isBlocked, istWeek, onPitch, onRoad,
-  type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
+  type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { FutsalMatch } from './futsal.ts';
@@ -62,6 +62,7 @@ class Room {
   futsal = new FutsalMatch();
   trials = new Trials();
   race = new GroupRace();
+  counts: Counts = { futsal: 0, 'race-start': 0 };
   name: string;
   /** Only the main room has these, so nothing done elsewhere earns or saves progress. */
   private profiles: Profiles | undefined;
@@ -84,6 +85,8 @@ class Room {
       }
     this.tickFutsal(now);
     this.tickRace(now);
+    const futsal = this.futsal.humans.length, race = new Set([...this.race.ids, ...this.trials.riding]).size;
+    if (futsal !== this.counts.futsal || race !== this.counts['race-start']) this.broadcast({ t: 'counts', counts: (this.counts = { futsal, 'race-start': race }) });
     const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
     this.broadcast({ t: 'snap', time: Math.round(now), rows });
   }
@@ -289,7 +292,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
           t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map(publicInfo),
           notices: room.notices, rush: room.rush.state(performance.now()),
           race: room.race.state(performance.now()), record: room.trials.record,
-          board: profiles.board(now), progress: key ? profiles.progress(key, now) : null,
+          board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts,
         });
         if (known.hostel !== m.hostel) send(ws, { t: 'error', code: 'locked', message: `You have points for ${known.hostel} this week, so you stay there until Monday` });
         return;

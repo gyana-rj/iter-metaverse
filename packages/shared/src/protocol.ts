@@ -67,6 +67,8 @@ export type FutsalPhase = 'warmup' | 'countdown' | 'playing' | 'golden' | 'goal'
 /** Bots have negative ids. */
 export interface FutsalSlot { id: number; name: string; team: Team }
 export interface FutsalState { phase: FutsalPhase; remainMs: number; score: [number, number]; slots: FutsalSlot[]; ball: Vec3 }
+/** People playing right now, by fast travel zone id. */
+export type Counts = Record<'futsal' | 'race-start', number>;
 export type Vec3 = [x: number, y: number, z: number];
 export type SnapRow = [id: number, x: number, y: number, z: number, yaw: number, anim: number, riding?: 0 | 1];
 
@@ -78,7 +80,7 @@ export interface Racer { id: number; name: string; next: number; ms: number | nu
 export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' | 'podium'; remainMs: number; /** Best placed first. */ racers: Racer[] }
 
 export type ServerMessage =
-  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null }
+  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null; counts: Counts }
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }
@@ -97,6 +99,7 @@ export type ServerMessage =
   | { t: 'race'; race: RaceState }
   | { t: 'record'; record: LapRecord }
   | { t: 'progress'; progress: Progress }
+  | { t: 'counts'; counts: Counts }
   | { t: 'board'; board: Board }
   | { t: 'level'; id: number; level: number }
   | { t: 'look'; id: number; look: Look }

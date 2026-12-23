@@ -2,7 +2,8 @@ import { BRANCHES, HOODIE_COLORS, HOSTELS, YEARS, type Profile, cleanText } from
 import { type FormEvent, useState } from 'react';
 import { unlockAudio } from '../audio.ts';
 import { connect } from '../net.ts';
-import { useStore } from '../store.ts';
+import { guideSeen } from './Guide.tsx';
+import { set, useStore } from '../store.ts';
 
 const COLOR_NAMES = ['Orange', 'Blue', 'Marigold', 'Green', 'Purple', 'Rose', 'Navy', 'Cream'];
 const KEY = 'iter-profile';
@@ -34,6 +35,7 @@ export function JoinModal() {
     localStorage.setItem(KEY, JSON.stringify(p));
     unlockAudio();
     (document.activeElement as HTMLElement | null)?.blur();
+    if (!guideSeen()) set({ guide: 0 });
     connect(p);
   };
   return (

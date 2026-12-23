@@ -1,4 +1,4 @@
-import type { Board, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, RushState } from '@iter/shared';
+import type { Board, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -31,6 +31,9 @@ interface State {
   ghost: 'mine' | 'record';
   race: RaceState & { endsAt: number };
   board: Board;
+  counts: Counts;
+  /** Step of the first-visit guide, or null when it is over. */
+  guide: number | null;
   progress: Progress | null;
   banner: { text: string; color: string } | null;
   evening: boolean;
@@ -64,6 +67,8 @@ export const useStore = create<State>(() => ({
   ghost: 'mine',
   race: { phase: 'idle', remainMs: 0, racers: [], endsAt: 0 },
   board: { laps: [], scorers: [], hostels: [] },
+  counts: { futsal: 0, 'race-start': 0 },
+  guide: null,
   progress: null,
   banner: null,
   evening: false,

@@ -4,6 +4,7 @@ import { ACTIONS } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
 import { Chat } from './Chat.tsx';
+import { Guide, Stretch } from './Guide.tsx';
 import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
@@ -88,6 +89,8 @@ function TopCentre() {
       <Scoreboard />
       <LapTimer />
       <RaceBoard />
+      <Guide />
+      <Stretch />
     </div>
   );
 }

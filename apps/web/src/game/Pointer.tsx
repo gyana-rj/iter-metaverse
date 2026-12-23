@@ -1,4 +1,4 @@
-import { COURSE, START } from '@iter/shared';
+import { COURSE, PITCH, PROPS, START } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -6,10 +6,15 @@ import { me } from '../net.ts';
 import { get } from '../store.ts';
 import { box, merge } from '../world/geo.ts';
 
+const scooters = [START, ...PROPS.scooters.map(([x, z]) => ({ x, z }))];
+const nearestScooter = () => scooters.reduce((a, b) => (Math.hypot(a.x - me.x, a.z - me.z) < Math.hypot(b.x - me.x, b.z - me.z) ? a : b));
+
 /** Where to go next, if anything wants to show the way. */
 function target(): { x: number; z: number } | null {
-  const { lap, riding } = get();
+  const { lap, riding, guide } = get();
   if (lap) return COURSE[lap.next]!;
+  if (guide === 1) return PITCH;
+  if (guide === 2 && !riding) return nearestScooter();
   return riding && Math.hypot(START.x - me.x, START.z - me.z) < 45 ? START : null;
 }
 

@@ -125,6 +125,7 @@ test('fast travel to the pitch, join, kick, and leave by teleporting', async () 
   const joined = await a.wait('futsal', (m) => m.futsal.slots.length === 4);
   assert.equal(joined.futsal.slots.filter((s) => s.id < 0).length, 3);
   await a.wait('futsal', (m) => m.futsal.phase === 'countdown');
+  await far.wait('counts', (m) => m.counts.futsal === 1); // everyone sees how many are playing
   const snap = await a.wait('futsal:snap');
   assert.ok(Math.hypot(snap.ball[0] - PITCH.x, snap.ball[2] - PITCH.z) < 0.1 && snap.bots.length === 3 && at.seq === 1);
   a.send({ t: 'teleport', zoneId: 'main-gate' });
@@ -172,6 +173,7 @@ test('a race lobby opens at the start line and lends a scooter', async () => {
   assert.equal(lobby.race.phase, 'lobby');
   assert.deepEqual(lobby.race.racers.map((r) => r.name), ['Racer']);
   assert.ok((await a.wait('ride')).on);
+  await a.wait('counts', (m) => m.counts['race-start'] === 1);
   a.send({ t: 'ride', on: false });
   await a.wait('race', (m) => m.race.phase === 'idle');
   a.ws.close();

@@ -66,6 +66,9 @@ export class Trials {
     return !!run && run.startAt !== null;
   }
 
+  /** Riders with a lap under way. */
+  get riding() { return [...this.runs].filter(([, r]) => r.startAt !== null).map(([id]) => id); }
+
   offer(lap: LapRecord): boolean {
     if (this.record && lap.ms >= this.record.ms) return false;
     this.record = lap;

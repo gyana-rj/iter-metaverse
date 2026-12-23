@@ -69,7 +69,7 @@ function handle(m: ServerMessage) {
       me.seq = 0;
       me.riding = false;
       return set({
-        riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress,
+        riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
     }
@@ -133,6 +133,8 @@ function handle(m: ServerMessage) {
       swing(remotes.get(m.id));
       if (Math.hypot(ball.x - me.x, ball.z - me.z) < 30) sfx.kick();
       return;
+    case 'counts':
+      return set({ counts: m.counts });
     case 'board':
       return set({ board: m.board });
     case 'progress': {

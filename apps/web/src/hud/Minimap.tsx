@@ -114,6 +114,7 @@ export function Minimap() {
     send({ t: 'teleport', zoneId });
     if (touch) setOpen(false);
   };
+  const counts: Partial<Record<string, number>> = useStore((s) => s.counts);
   const travel = TRAVEL, groups = ['BH', 'LH'].map((name) => ({ name, list: travel.filter((z) => z.label.startsWith(`${name}-`)) }));
   return (
     <section aria-label="Campus map" className={`glass absolute top-3 right-3 max-h-[calc(100%-1.5rem)] overflow-y-auto rounded-xl p-2 text-xs ${touch && (open || full) ? 'z-20' : 'z-10'}`} style={{ width: W + 18 }}>
@@ -128,7 +129,7 @@ export function Minimap() {
           <div className="flex flex-wrap gap-1">
             {travel.filter((z) => !groups.some((g) => g.list.includes(z))).map((z) => (
               <button key={z.id} className="btn !rounded-full !px-2.5 !py-1" onClick={() => go(z.id)}>
-                {z.label.replace(/\w+/g, (w) => (w === 'OYO' ? w : w[0] + w.slice(1).toLowerCase()))}
+                {z.label.replace(/\w+/g, (w) => (w === 'OYO' ? w : w[0] + w.slice(1).toLowerCase()))}{!!counts[z.id] && <b className="ml-1 text-marigold">{counts[z.id]} playing</b>}
               </button>
             ))}
           </div>
