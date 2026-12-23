@@ -40,7 +40,7 @@ function Bots() {
   const slots = useStore((s) => s.futsal.slots), bots = useMemo(() => slots.filter((s) => s.id < 0), [slots]);
   const parts = useMemo(() => bodyParts('#ffffff', 0), []), rig = useMemo(makeRig, []);
   const torso = useRef<THREE.InstancedMesh>(null), arms = useRef<THREE.InstancedMesh>(null), legs = useRef<THREE.InstancedMesh>(null), names = useRef<THREE.Group>(null);
-  const labels = useMemo(() => bots.map((b) => makeLabel(b.name, { bg: 'rgba(20,33,58,0.72)', fg: TEAMS[b.team].color })), [bots]);
+  const labels = useMemo(() => bots.map((b) => makeLabel(b.name, { bg: 'rgba(8,14,28,0.92)', fg: TEAMS[b.team].color })), [bots]);
   useEffect(() => () => labels.forEach((l) => l.texture.dispose()), [labels]);
   const phases = useRef<Record<number, number>>({}), yaws = useRef<Record<number, number>>({});
   useFrame((_, dtRaw) => {

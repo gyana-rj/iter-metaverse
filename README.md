@@ -104,6 +104,6 @@ The main room is saved in two files, both written beside the real file and then 
 | `apps/server/data/notices.json` | `NOTICES_FILE` | Noticeboard posts |
 | `apps/server/data/profiles.json` | `PROFILES_FILE` | Player progress under a SHA-256 hash of their secret, and the course record with its ghost |
 
-Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point both settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser.
+Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point both settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser. So does which desktop panels (chat, fast travel, settings) you left open.
 
 Map data © OpenStreetMap contributors, ODbL.

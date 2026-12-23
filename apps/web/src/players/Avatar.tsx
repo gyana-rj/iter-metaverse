@@ -128,11 +128,22 @@ export function Avatar({ info: { id, color, name, badge, hostel, level, look }, 
   );
 }
 
+const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45;
+const at = new THREE.Vector3(), BOTTOM = new THREE.Vector2(0.5, 0);
+
+/** Grows with distance so it never drops below TAG_MIN_PX tall, up to TAG_FAR metres away. */
 function Nameplate({ name, tag, color }: { name: string; tag: string; color?: string | undefined }) {
-  const label = useMemo(() => makeLabel(name, { sub: tag, bg: 'rgba(20,33,58,0.72)', ...(color && { fg: color }) }), [name, tag, color]);
+  const ref = useRef<THREE.Sprite>(null);
+  const label = useMemo(() => makeLabel(name, { sub: tag, bg: 'rgba(8,14,28,0.92)', ...(color && { fg: color }) }), [name, tag, color]);
   useEffect(() => () => label.texture.dispose(), [label]);
+  useFrame(({ camera, size }) => {
+    const away = Math.min(TAG_FAR, ref.current!.getWorldPosition(at).distanceTo(camera.position));
+    const metresPerPx = (2 * away * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
+    const h = Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx);
+    ref.current!.scale.set(h * label.aspect, h, 1);
+  });
   return (
-    <sprite position={[0, 2.2, 0]} scale={[0.42 * label.aspect, 0.42, 1]}>
+    <sprite ref={ref} position={[0, 2, 0]} center={BOTTOM}>
       <spriteMaterial map={label.texture} toneMapped={false} depthWrite={false} />
     </sprite>
   );

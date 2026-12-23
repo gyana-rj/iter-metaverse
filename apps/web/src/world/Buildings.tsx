@@ -54,6 +54,18 @@ function extrude(b: Building) {
   return { caps: caps!, walls: walls! };
 }
 
+/** The room at the top of the stairs, centred on a building's first box. */
+export const stairhead = ({ boxes: [first] }: Building) => ({ w: Math.min(5, (first![2] - first![0]) * 0.4), h: 2.6, d: Math.min(4, (first![3] - first![1]) * 0.4) });
+/** The two glazed piers beside a wide entrance. They stand taller than the roof. */
+export function piers({ label, kind, levels, height, sign }: Building) {
+  if (DETAILED.has(label) || sign.width <= 13 || levels <= 2) return [];
+  const proud = kind === 'hostel' || kind === 'ladies' ? 0.35 : 0, nx = Math.sin(sign.yaw), nz = Math.cos(sign.yaw);
+  return [-1, 1].map((s) => {
+    const side = s * sign.width * 0.34;
+    return { side, proud, x: sign.x + nz * side + nx * 0.1, z: sign.z - nx * side + nz * 0.1, w: Math.min(4.4, sign.width * 0.2) + 1, h: height + 1.6, d: 0.6 + proud * 2 };
+  });
+}
+
 function build() {
   const walls: Record<string, { style: Building['style']; balcony: boolean; parts: THREE.BufferGeometry[] }> = {}, roofs: THREE.BufferGeometry[] = [];
   const trim: THREE.BufferGeometry[] = [], doors: THREE.BufferGeometry[] = [], grid: THREE.BufferGeometry[] = [];
@@ -93,8 +105,8 @@ function build() {
     }
     // Rooftop stairhead and water tanks on the largest solid part of the footprint.
     const [x0, z0, x1, z1] = b.boxes[0]!;
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    trim.push(tint(box(Math.min(5, (x1 - x0) * 0.4), 2.6, Math.min(4, (z1 - z0) * 0.4), cx, b.height + 1.3, cz), wall));
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, head = stairhead(b);
+    trim.push(tint(box(head.w, head.h, head.d, cx, b.height + head.h / 2, cz), wall));
     for (const s of [-1, 1]) trim.push(tint(new THREE.CylinderGeometry(0.8, 0.8, 1.5, 10).translate(cx + s * (x1 - x0) * 0.32, b.height + 0.75, cz), balcony ? '#23262b' : '#e9e9e6'));
     if (DETAILED.has(b.label)) continue;
     const { sign } = b, nx = Math.sin(sign.yaw), nz = Math.cos(sign.yaw), tx = nz, tz = -nx;
@@ -103,12 +115,10 @@ function build() {
     doors.push(box(Math.min(3.2, sign.width * 0.6), 2.7, 0.3, dx, 1.35, dz, sign.yaw));
     const [ax, az] = at(0, 0.7);
     trim.push(tint(box(Math.min(4.4, sign.width * 0.8), 0.22, 1.5, ax, 2.95, az, sign.yaw), LOOKS[b.style].accent ?? '#f0ebdf'));
-    if (sign.width > 13 && b.levels > 2) for (const s of [-1, 1]) {
-      const proud = balcony ? 0.35 : 0, [px, pz] = at(s * sign.width * 0.34, 0.1);
-      const w = Math.min(4.4, sign.width * 0.2);
-      trim.push(tint(box(w + 1, b.height + 1.6, 0.6 + proud * 2, px, b.height / 2 + 0.8, pz, sign.yaw), LOOKS[b.style].accent ?? '#f0ebdf'));
-      const [gx, gz] = at(s * sign.width * 0.34, 0.43 + proud);
-      grid.push(new THREE.PlaneGeometry(w, b.height - 1.4).rotateY(sign.yaw).translate(gx, b.height / 2 + 0.4, gz));
+    for (const { side, x, z, w, h, d, proud } of piers(b)) {
+      trim.push(tint(box(w, h, d, x, h / 2, z, sign.yaw), LOOKS[b.style].accent ?? '#f0ebdf'));
+      const [gx, gz] = at(side, 0.43 + proud);
+      grid.push(new THREE.PlaneGeometry(w - 1, b.height - 1.4).rotateY(sign.yaw).translate(gx, b.height / 2 + 0.4, gz));
     }
   }
   return {

@@ -29,7 +29,7 @@ export function readInput() {
   return input;
 }
 
-export const inMatch = () => get().futsal.slots.some((s) => s.id === get().myId);
+export const inMatch = (s = get()) => s.futsal.slots.some((p) => p.id === s.myId);
 export function pressKick() {
   if (!charge.at && get().onPitch && inMatch()) charge.at = performance.now();
 }

@@ -21,6 +21,7 @@ NAME = "MAIN_GATE"
 HALF, PILLAR, DEPTH, CLEAR = 4.2, 1.6, 3.2, 6.4  # half opening, pillar width and depth, clear height
 BEAM_TOP, BEAM_X, BEAM_Y = CLEAR + 1.9, 6.5, 1.85
 TOWER_X, BASE, BODY = -10.7, 3.8, 17.0  # base is half of 7.6
+TRANSOMS = 13  # rows of glass panes
 MAX_TRIS, MAX_BYTES = 12_000, 600_000
 
 # name: (hex colour, roughness, metallic, glow)
@@ -28,7 +29,7 @@ MATERIALS = {
     "gate_stone": ("#d8c6a2", 0.85, 0, 0),
     "gate_dark": ("#5d5953", 0.75, 0, 0),
     "gate_roof": ("#ece8dd", 0.55, 0, 0),
-    "gate_glass": ("#1a4f8a", 0.08, 0.8, 0),
+    "gate_glass": ("#3f7fb5", 0.12, 0.6, 0),
     "gate_trim": ("#7a3328", 0.6, 0, 0),
     "gate_light": ("#fff0d2", 0.4, 0, 1),
 }
@@ -118,10 +119,10 @@ def block(mat, x, y, z, bevel=0.03, skip="", warp=None):
     add(mat, verts, normals, faces)
 
 
-def panel(mat, corners):
+def panel(mat, corners, tilt=Vector()):
     """One flat four-cornered face, counter-clockwise seen from outside."""
     c = [Vector(p) for p in corners]
-    add(mat, c, [(c[2] - c[0]).cross(c[3] - c[1]).normalized()] * 4, [(0, 1, 2, 3)])
+    add(mat, c, [((c[2] - c[0]).cross(c[3] - c[1]).normalized() + tilt).normalized()] * 4, [(0, 1, 2, 3)])
 
 
 # ---------------------------------------------------------------- arch
@@ -253,9 +254,13 @@ def build_tower():
         face = on_face(q)
         for s in (-1, 1):  # glass only where it shows: beside the blade
             edge = lambda z: [s * (blade_half(z) - 0.1), s * glass_half(z)]
-            (a, b), (c, d) = edge(foot), edge(BODY)
-            pts = [face(a, 0, foot), face(b, 0, foot), face(d, 0, BODY), face(c, 0, BODY)]
-            panel("gate_glass", pts if s < 0 else pts[::-1])
+            for i in range(TRANSOMS):  # one pane between transoms
+                z0, z1 = (foot + (i + k) * (BODY - foot) / TRANSOMS for k in (0, 1))
+                (a, b), (c, d) = edge(z0), edge(z1)
+                pts = [face(a, 0, z0), face(b, 0, z0), face(d, 0, z1), face(c, 0, z1)]
+                # Real panes never sit perfectly flat: tilting each one's normal slightly gives it its own reflection.
+                tilt = Vector((math.sin(i * 7.3 + q * 2.1 + s), math.cos(i * 4.7 + q * 3.3 + s), math.sin(i * 2.9 + q + s * 2))) * 0.17
+                panel("gate_glass", pts if s < 0 else pts[::-1], tilt)
 
         # Blade: two columns of stone panels over a dark core that shows in the joints.
         along = on_face(q, lambda u, z: u * blade_half(z))
@@ -276,19 +281,19 @@ def build_tower():
             block("gate_stone", (-0.3, 0.3), (-0.35, 0.25), z, 0.04, "", on_face(q, lambda u, h: glass_half(h) - 0.05 + u))
         block("gate_dark", (-0.25, 0.25), (-0.3, 0.2), (foot, BODY), 0, "zZ", on_face(q, lambda u, h: glass_half(h) - 0.05 + u))
 
-        # Mullions stand 9 cm proud of the glass, transoms 6 cm.
+        # Mullions stand 14 cm proud of the glass, transoms 10 cm; 11 cm wide, so they still read from 20 m.
         for s in (-1, 1):
-            for u in (0.65, 1.15, 1.65, 2.15):
+            for u in (0.7, 1.4, 2.1):
                 # The extra 0.4 m tucks each end behind the blade or the fin.
                 z0 = max(foot, (2.4 - u) / 2.2 * BODY - 0.4)
                 z1 = min(BODY, (3.3 - 0.36 - u) / 1.1 * BODY + 0.4)
                 if z1 - z0 > 0.6:
-                    block("gate_dark", (s * u - 0.035, s * u + 0.035), (0, 0.09), (z0, z1), 0.012, "yzZ", face)
-            for i in range(1, 13):
-                z = foot + i * (BODY - foot) / 13
+                    block("gate_dark", (s * u - 0.055, s * u + 0.055), (0, 0.14), (z0, z1), 0.012, "yzZ", face)
+            for i in range(1, TRANSOMS):
+                z = foot + i * (BODY - foot) / TRANSOMS
                 lo, hi = blade_half(z) - 0.05, glass_half(z) - 0.3
                 if hi - lo > 0.12:
-                    block("gate_dark", tuple(sorted((s * lo, s * hi))), (0, 0.06), (z - 0.03, z + 0.03), 0.012, "xXy", face)
+                    block("gate_dark", tuple(sorted((s * lo, s * hi))), (0, 0.1), (z - 0.05, z + 0.05), 0.012, "xXy", face)
 
 
 def scaled(warp, width):

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { me, remotes, send } from '../net.ts';
 import { get, useStore } from '../store.ts';
 import { OsmCredit } from './JoinModal.tsx';
+import { usePanel } from './usePanel.ts';
 
 const K = 3; // static layer pixels per metre
 const [X0, Z0, X1, Z1] = BOUNDS;
@@ -47,7 +48,7 @@ export function Minimap() {
   const base = useMemo(staticLayer, []);
   const [full, setFull] = useState(false);
   const touch = useStore((s) => s.touch);
-  const [open, setOpen] = useState(!touch && innerHeight > 620);
+  const [open, setOpen] = usePanel('travel');
   const W = full ? 210 : touch ? 120 : 208, H = full ? Math.round((W * (Z1 - Z0)) / (X1 - X0)) : touch ? 120 : 170;
 
   useEffect(() => {
@@ -121,7 +122,7 @@ export function Minimap() {
       <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
         <canvas ref={canvas} className="rounded-lg" style={{ width: W, height: H }} />
       </button>
-      <button className="mt-1.5 flex w-full cursor-pointer justify-between px-1 py-1" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button className={touch ? 'mt-1.5 flex w-full cursor-pointer justify-between px-1 py-1' : 'btn mt-1.5 flex w-full justify-between !px-2 !py-1'} onClick={() => setOpen(!open)} aria-expanded={open}>
         <span>Fast travel</span><span>{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (

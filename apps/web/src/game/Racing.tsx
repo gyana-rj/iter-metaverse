@@ -1,4 +1,4 @@
-import { COURSE, GHOST_STEP, START, type GhostPoint } from '@iter/shared';
+import { COURSE, COURSE_NAME, GHOST_STEP, ROADS, ROUTE, START, type GhostPoint } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -6,8 +6,8 @@ import { current } from '../laps.ts';
 import { angleDelta, me } from '../net.ts';
 import { bodyParts, paint } from '../players/Avatar.tsx';
 import { get } from '../store.ts';
-import { Sign } from '../world/Buildings.tsx';
 import { box, merge, tint } from '../world/geo.ts';
+import { makeLabel } from '../world/labels.ts';
 import { scooterGeometry } from '../world/scooter.ts';
 
 /** Glowing arches over the next two gates. */
@@ -62,18 +62,30 @@ function Ghost() {
   return <mesh ref={ref} geometry={geometry} visible={false}><meshStandardMaterial vertexColors transparent opacity={0.42} depthWrite={false} emissive="#5fb4ff" emissiveIntensity={0.35} /></mesh>;
 }
 
-/** The start line: chequered strip, a scooter to borrow, and a sign. */
+const ROAD_WIDTH = ROADS.find((r) => r.points.some(([x, z]) => x === ROUTE[0]![0] && z === ROUTE[0]![1]))!.width;
+const LABEL_RANGE = 15;
+
+/** The start line: a painted chequer across the road, a low marker on each side, a scooter to borrow, and the name when you are close. */
 function StartLine() {
-  const g = useMemo(() => merge([
-    ...Array.from({ length: 16 }, (_, i) => tint(box(0.5, 0.02, 0.5, -1.75 + (i % 8) * 0.5, 0.09, Math.floor(i / 8) * 0.5), (i + Math.floor(i / 8)) % 2 ? '#14161a' : '#f6f6f2')),
-    ...[-3, 3].map((x) => tint(box(0.14, 5, 0.14, x, 2.5, 0), '#2c7a35')),
-    scooterGeometry().rotateY(0.5).translate(3.9, 0, 0.6),
-  ]), []);
-  const c = Math.cos(START.yaw), s = Math.sin(START.yaw);
+  const name = useRef<THREE.Sprite>(null), label = useMemo(() => makeLabel(COURSE_NAME, { border: 'rgba(242,177,52,0.9)' }), []);
+  const g = useMemo(() => {
+    const cols = 8, tile = ROAD_WIDTH / cols;
+    // Just above the road surface, so it reads as paint.
+    const square = (i: number, row: number) => new THREE.PlaneGeometry(tile, tile).rotateX(-Math.PI / 2).translate((i - (cols - 1) / 2) * tile, 0.06, (row - 0.5) * tile);
+    return merge([
+      ...[0, 1].flatMap((row) => Array.from({ length: cols }, (_, i) => tint(square(i, row), (i + row) % 2 ? '#14161a' : '#f6f6f2'))),
+      ...[-1, 1].flatMap((s) => {
+        const x = s * (ROAD_WIDTH / 2 + 0.7);
+        return [tint(box(0.3, 0.9, 0.3, x, 0.45, 0), '#2c7a35'), tint(box(0.32, 0.18, 0.32, x, 0.62, 0), '#f6f6f2'), tint(box(0.36, 0.08, 0.36, x, 0.94, 0), '#f2b134')];
+      }),
+      scooterGeometry().rotateY(0.5).translate(3.9, 0, 0.6),
+    ]);
+  }, []);
+  useFrame(() => { name.current!.visible = Math.hypot(START.x - me.x, START.z - me.z) < LABEL_RANGE; });
   return (
     <>
       <mesh geometry={g} material={paint} position={[START.x, 0, START.z]} rotation-y={START.yaw} />
-      <Sign text="LOOP TIME TRIAL" bg="#2c7a35" x={START.x - s * 0.1} y={4.6} z={START.z - c * 0.1} yaw={START.yaw + Math.PI} width={6.1} height={0.7} />
+      <sprite ref={name} visible={false} position={[START.x, 3.6, START.z]} scale={[0.6 * label.aspect, 0.6, 1]}><spriteMaterial map={label.texture} toneMapped={false} depthWrite={false} /></sprite>
     </>
   );
 }

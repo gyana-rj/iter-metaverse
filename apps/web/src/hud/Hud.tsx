@@ -1,6 +1,6 @@
 import { EMOTES, type EmoteId } from '@iter/shared';
 import { useEffect, useState } from 'react';
-import { ACTIONS } from '../input.ts';
+import { ACTIONS, inMatch } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
 import { Chat } from './Chat.tsx';
@@ -9,6 +9,7 @@ import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
+import { usePanel } from './usePanel.ts';
 import { BigNumber, LapTimer, RaceBoard, RaceOverlay, Results } from './Race.tsx';
 
 /** Two-way switch: [value, label] pairs. */
@@ -25,8 +26,7 @@ function Switch<T>({ label, value, options, onPick }: { label: string; value: T;
 
 function TopLeft() {
   const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
-  // Phones start with just the name and head count; the settings unfold on tap.
-  const [open, setOpen] = useState(!touch);
+  const [open, setOpen] = usePanel('settings');
   const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening);
   return (
     <header className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
@@ -35,7 +35,7 @@ function TopLeft() {
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
         {status === 'online' ? `${count} online` : 'Reconnecting'}
       </p>
-      {touch && <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>}
+      <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
       {open && <>
         <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />
         <p className="mt-2 text-xs">Graphics</p>
@@ -111,16 +111,18 @@ function Emotes({ onPick }: { onPick: () => void }) {
 }
 
 function BottomBar() {
-  const idle = useStore((s) => s.rush.phase === 'idle'), touch = useStore((s) => s.touch);
+  const idle = useStore((s) => s.rush.phase === 'idle'), playing = useStore(inMatch), touch = useStore((s) => s.touch);
   const [open, setOpen] = useState(false);
-  // Phones swap the whole row for the emotes, so nothing ever pops up over the stick. On desktop the row keeps clear of the chat box.
+  // Phones swap the whole row for the emotes, so nothing ever pops up over the stick.
   const emotes = touch && open;
   return (
-    <div className={`glass absolute bottom-3 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl p-1.5 text-sm whitespace-nowrap ${touch ? 'left-1/2 short:max-w-[calc(100%-18rem)]' : 'left-[max(50%,36rem)]'}`}>
-      {touch && <button className="btn !px-2.5" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Back' : 'Emotes'}</button>}
+    <div className={`glass absolute bottom-3 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl p-1.5 text-sm whitespace-nowrap left-1/2 ${touch ? 'short:max-w-[calc(100%-18rem)]' : ''}`}>
+      {touch && <button className="btn !px-2" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Back' : 'Emotes'}</button>}
       {(!touch || open) && <Emotes onPick={() => setOpen(false)} />}
       {!emotes && <>
-        <button className="btn-main !px-2.5 !py-1.5 sm:!px-3" disabled={!idle} onClick={() => send({ t: 'rush:start' })}>{touch ? 'Relic Rush' : 'Start Relic Rush'}</button>
+        {/* Landing on the pitch brings up the "Join match" prompt. */}
+        <button className="btn-main !px-2 !py-1.5 sm:!px-3" disabled={playing} onClick={() => send({ t: 'teleport', zoneId: 'futsal' })}>Play Futsal</button>
+        <button className="btn !px-2 sm:!px-2.5" disabled={!idle} aria-label="Start Relic Rush" onClick={() => send({ t: 'rush:start' })}>{touch ? 'Rush' : 'Relic Rush'}</button>
         <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'ranks' })}>{!touch && <kbd className="mr-1 opacity-70">L</kbd>}Ranks</button>
         <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'help' })}>{touch ? 'Help' : 'Controls'}</button>
       </>}
