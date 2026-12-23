@@ -4,3 +4,4 @@ dist
 .DS_Store
 refs/
 apps/server/data/
+*.blend1

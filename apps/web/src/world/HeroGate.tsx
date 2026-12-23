@@ -1,0 +1,34 @@
+import { useGLTF } from '@react-three/drei';
+import { Component, type ReactNode } from 'react';
+import type { Mesh } from 'three';
+import { useStore } from '../store.ts';
+import { LAMP_GLOW } from './facades.ts';
+
+/** Built by assets/blender/main_gate.py, one mesh per material. */
+const URL = `${import.meta.env.BASE_URL}models/main-gate.glb`;
+
+/** Emissive colour, then strength by day and in the evening. */
+const GLOW: Record<string, readonly [string, number, number]> = {
+  gate_glass: ['#2f6fd0', 0, 0.45],
+  gate_light: ['#ffc67a', 0.4, LAMP_GLOW],
+};
+
+export function HeroGate() {
+  const evening = useStore((s) => s.evening);
+  const { nodes } = useGLTF(URL, false, false); // no Draco or Meshopt: drei would fetch the decoder from a CDN
+  return Object.values(nodes).filter((n): n is Mesh => 'isMesh' in n).map((m) => {
+    const [emissive, day, dusk] = GLOW[m.name] ?? ['#000000', 0, 0];
+    return (
+      <mesh key={m.name} geometry={m.geometry} castShadow receiveShadow>
+        <primitive object={m.material} attach="material" emissive={emissive} emissiveIntensity={evening ? dusk : day} />
+      </mesh>
+    );
+  });
+}
+
+/** Shows `fallback` if the model cannot be loaded. */
+export class ModelBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}

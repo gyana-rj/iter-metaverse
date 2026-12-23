@@ -79,6 +79,8 @@ The top-left panel has a **Graphics** switch. **High** (the desktop default) add
 
 Overrides replace a building by name, may lie outside the current map (it grows to fit), and only warn about overlaps. The file is plain GeoJSON, so a polygon traced in another tool works too. To add a building, use a new `name` such as `LH-3` with `"kind": "ladies"` (or `hostel`, `academic`).
 
+**Main Gate model**: edit `assets/blender/main_gate.py` and run `blender --background --python assets/blender/main_gate.py`. It rebuilds `main_gate.blend` and `apps/web/public/models/main-gate.glb`, and stops if the model breaks its size limits. Keep its sizes in step with `GATE`, which sets the colliders.
+
 **Everything else** (gates, OYO Garden, cricket ground, Cafeteria stalls and tables): change `PROCEDURAL` at the top of `scripts/convert-map.ts` and run `pnpm map:convert`. It stops with an error if something overlaps a building or road, or cannot be reached on foot.
 
 E-Block, BH-3 to BH-6, BH-8 to BH-10, LH-1, LH-2, the cricket ground and the Back Gate are **not** in OpenStreetMap, so their positions are estimates until you override them.

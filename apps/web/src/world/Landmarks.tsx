@@ -1,9 +1,10 @@
 import { BACK_GATE, GARDEN, GATE, SCOOTER_BAY, type Vec2 } from '@iter/shared';
-import { useMemo } from 'react';
+import { Suspense, useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
 import { Sign } from './Buildings.tsx';
 import { box, merge, onWall, tint } from './geo.ts';
+import { HeroGate, ModelBoundary } from './HeroGate.tsx';
 import { canvasTexture } from './labels.ts';
 
 /** Square tapered prism standing on y = 0, with flat-shaded faces. */
@@ -35,7 +36,8 @@ function panels(base: string, line: string, cols: number, rows: number) {
   });
 }
 
-export function Gate() {
+/** Arch and tower made in code: shown while the Blender model loads, or if it cannot. */
+function SimpleGate() {
   const evening = useStore((s) => s.evening);
   const g = useMemo(() => {
     const { opening, pillar, depth, height, tower } = GATE, half = opening / 2, h = tower.height, base = tower.base;
@@ -55,29 +57,49 @@ export function Gate() {
       concrete: merge([...[0, 1, 2, 3].map((q) => blade(base, h + 0.3, (q * Math.PI) / 2).translate(tx, 0, 0)), ...fins]),
       cap: taper(base * 0.55, base * 0.86, 2).translate(tx, h + 0.4, 0),
       lid: merge([taper(base * 1.08, base * 0.3, 1.1).translate(tx, h + 2.4, 0), box(1, 0.8, 1, tx, h + 3.8, 0)]),
-      yellow: merge(GATE.barricades.flatMap(([x, z]) => {
-        const bx = x - GATE.x, bz = z - GATE.z;
-        return [box(2.2, 0.08, 0.08, bx, 1.35, bz), box(2.2, 0.08, 0.08, bx, 0.3, bz), box(1.9, 0.6, 0.06, bx, 0.85, bz), ...[-1, 1].flatMap((s) => [box(0.08, 1.35, 0.08, bx + s * 1.06, 0.68, bz), box(0.1, 0.08, 0.8, bx + s * 1.06, 0.08, bz)])];
-      })),
-      booths: merge(GATE.booths.flatMap(([x, z]) => [box(2.2, 1.1, 2.2, x - GATE.x, 0.55, z - GATE.z), box(2.2, 0.35, 2.2, x - GATE.x, 2.45, z - GATE.z), box(2.8, 0.16, 2.8, x - GATE.x, 2.7, z - GATE.z)])),
-      boothGlass: merge(GATE.booths.map(([x, z]) => box(2, 1.3, 2, x - GATE.x, 1.7, z - GATE.z))),
       panel: panels('#d8c6a2', '#a8946c', 4, 12),
       blue: panels('#1f5b98', '#0f2d50', 5, 12),
     };
   }, []);
-  const signZ = GATE.depth / 2 + 0.27;
   return (
-    <group position={[GATE.x, 0, GATE.z]}>
+    <>
       <mesh geometry={g.dark} castShadow receiveShadow><meshStandardMaterial color="#5d5953" roughness={0.85} /></mesh>
       <mesh geometry={g.roof} castShadow><meshStandardMaterial color="#ece8dd" roughness={0.6} side={THREE.DoubleSide} /></mesh>
       <mesh geometry={g.glass} castShadow><meshStandardMaterial map={g.blue} emissiveMap={g.blue} emissive="#7db8ff" emissiveIntensity={evening ? 0.9 : 0} roughness={0.08} metalness={0.8} /></mesh>
       <mesh geometry={g.concrete} castShadow receiveShadow><meshStandardMaterial map={g.panel} roughness={0.9} /></mesh>
       <mesh geometry={g.cap} castShadow><meshStandardMaterial color="#7a3328" roughness={0.8} /></mesh>
       <mesh geometry={g.lid} castShadow><meshStandardMaterial color="#d9cdb4" roughness={0.8} /></mesh>
+      <GateSigns y={GATE.height + 0.55} z={GATE.depth / 2 + 0.27} height={1.5} />
+    </>
+  );
+}
+
+const GateSigns = ({ y, z, height }: { y: number; z: number; height: number }) =>
+  [1, -1].map((s) => <Sign key={s} text={GATE.sign} bg="#45413d" x={0} y={y} z={s * z} yaw={s > 0 ? 0 : Math.PI} width={GATE.opening + GATE.pillar * 2 + 0.8} height={height} />);
+
+export function Gate() {
+  const evening = useStore((s) => s.evening);
+  const g = useMemo(() => ({
+    yellow: merge(GATE.barricades.flatMap(([x, z]) => {
+      const bx = x - GATE.x, bz = z - GATE.z;
+      return [box(2.2, 0.08, 0.08, bx, 1.35, bz), box(2.2, 0.08, 0.08, bx, 0.3, bz), box(1.9, 0.6, 0.06, bx, 0.85, bz), ...[-1, 1].flatMap((s) => [box(0.08, 1.35, 0.08, bx + s * 1.06, 0.68, bz), box(0.1, 0.08, 0.8, bx + s * 1.06, 0.08, bz)])];
+    })),
+    booths: merge(GATE.booths.flatMap(([x, z]) => [box(2.2, 1.1, 2.2, x - GATE.x, 0.55, z - GATE.z), box(2.2, 0.35, 2.2, x - GATE.x, 2.45, z - GATE.z), box(2.8, 0.16, 2.8, x - GATE.x, 2.7, z - GATE.z)])),
+    boothGlass: merge(GATE.booths.map(([x, z]) => box(2, 1.3, 2, x - GATE.x, 1.7, z - GATE.z))),
+  }), []);
+  const simple = <SimpleGate />;
+  return (
+    <group position={[GATE.x, 0, GATE.z]}>
+      <ModelBoundary fallback={simple}>
+        <Suspense fallback={simple}>
+          <HeroGate />
+          {/* 3 cm in front of the flat plates on the beam. */}
+          <GateSigns y={7.38} z={1.94} height={1.3} />
+        </Suspense>
+      </ModelBoundary>
       <mesh geometry={g.yellow} castShadow><meshStandardMaterial color="#f0b81f" roughness={0.6} /></mesh>
       <mesh geometry={g.booths} castShadow receiveShadow><meshStandardMaterial color="#e3d8c0" roughness={0.9} /></mesh>
       <mesh geometry={g.boothGlass}><meshStandardMaterial color="#5d8fb8" emissive="#ffd08a" emissiveIntensity={evening ? 0.7 : 0} roughness={0.2} /></mesh>
-      {[1, -1].map((s) => <Sign key={s} text={GATE.sign} bg="#45413d" x={0} y={GATE.height + 0.55} z={s * signZ} yaw={s > 0 ? 0 : Math.PI} width={GATE.opening + GATE.pillar * 2 + 0.8} height={1.5} />)}
       {GATE.barricades.map(([x, z]: Vec2) => <Sign key={x} text="STOP" bg="#b4291f" x={x - GATE.x} y={0.85} z={z - GATE.z - 0.05} yaw={Math.PI} width={1.6} height={0.5} />)}
     </group>
   );
