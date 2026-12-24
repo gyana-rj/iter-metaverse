@@ -2,7 +2,7 @@
 
 Run it:  blender --background --python assets/blender/scooter.py
 
-It faces -Y (the game's +z) with its tyres on z = 0. Three moving pieces: body, steer (turns about its own up axis) and wheel (rolls about x).
+It faces -Y (the game's +z) with its tyres on z = 0. The pieces that move: body, steer (turns about its own up axis), wheel (rolls about x) and stand (folds about x).
 The game places the wheel twice, tints PAINT, and seats the rider with the numbers in apps/web/src/players/pose.ts.
 """
 import math
@@ -22,6 +22,7 @@ MAX_NEAR, MAX_FAR, MAX_BYTES = 3_000, 500, 200_000
 
 RADIUS, FRONT, REAR = 0.225, Vector((0, -0.600, 0.225)), Vector((0, 0.560, 0.225))
 HEAD, RAKE = Vector((0, -0.385, 1.0)), math.radians(15)  # steering pivot, and how far the fork leans back
+STAND = Vector((-0.09, 0.16, 0.24))
 GRIP = Vector((0.265, -0.262, 1.045))
 DARK, RUBBER, STEEL, GREEN, BOARD = "#22262b", "#17191c", "#9aa1a6", "#3a943c", "#d9dcda"
 
@@ -86,8 +87,12 @@ def body(far):
     parts.append(block((-0.085, 0.085), (0.755, 0.772), (0.480, 0.585), shade="#2f8f52"))  # green plate: electric
     parts.append(block((-0.062, 0.062), (0.768, 0.775), (0.515, 0.550), shade="#e8eee6"))
     parts.append(tube([(0, 0.66, 0.64), (0, 0.755, 0.56), (0, 0.80, 0.43)], [(0.075, 0.012), (0.08, 0.010), (0.07, 0.006)], 8, (0, 1, 0), shade=DARK))  # mudflap
-    parts.append(tube([(-0.09, 0.16, 0.24), (-0.16, 0.20, 0.10), (-0.175, 0.21, 0.012)], 0.012, 6, (0, 1, 0), shade=STEEL))  # side stand
     return parts
+
+
+def stand():
+    """Side stand, hanging from its hinge: the game folds it back for riding."""
+    return [tube([Vector(p) - STAND for p in ((-0.09, 0.16, 0.24), (-0.16, 0.20, 0.10), (-0.175, 0.21, 0.012))], 0.012, 6, (0, 1, 0), shade=STEEL)]
 
 
 def steer(far):
@@ -135,6 +140,7 @@ def build():
             o = smooth.mesh_object(group, name + ("_far" if far else ""), make(far), mats, sharp=48, reach=0.25, strength=0.6)
             if name == "steer":
                 o.location, o.rotation_mode, o.rotation_quaternion = HEAD, "QUATERNION", Matrix.Rotation(RAKE, 3, "X").to_quaternion()
+    smooth.mesh_object(group, "stand", stand(), mats, sharp=48, reach=0.25, strength=0.6).location = STAND
     for name, at in (("wheel_front", FRONT), ("wheel_rear", REAR), ("grip", GRIP)):
         o = bpy.data.objects.new(name, None)
         o.location, o.empty_display_size = at, 0.05
@@ -145,7 +151,7 @@ def build():
 
 def check(group):
     for tail, limit in (("", MAX_NEAR), ("_far", MAX_FAR)):
-        n = [smooth.triangles(group.objects[k + tail]) for k in ("body", "steer", "wheel", "wheel")]
+        n = [smooth.triangles(group.objects[k + tail]) for k in ("body", "steer", "wheel", "wheel")] + ([] if tail else [smooth.triangles(group.objects["stand"])])
         print("triangles" + tail, n, sum(n))
         assert sum(n) < limit, f"{sum(n)} triangles, over {limit}"
     points = [o.matrix_world @ v.co for o in group.objects if o.type == "MESH" and "wheel" not in o.name for v in o.data.vertices]

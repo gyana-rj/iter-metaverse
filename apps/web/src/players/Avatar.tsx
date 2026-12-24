@@ -1,9 +1,9 @@
 import { ANIM, cosmetic, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
-import { type Body, angleDelta } from '../net.ts';
+import { type Body, angleDelta, me } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
 import { Loaded } from '../world/HeroGate.tsx';
 import { makeLabel } from '../world/labels.ts';
@@ -11,6 +11,7 @@ import { scooterGeometry } from '../world/scooter.ts';
 import { type Outfit, dress, scooterModel, useKit } from './model.ts';
 import { still, step } from './pose.ts';
 import { Rig, cloth, gloss } from './rig.ts';
+import { stack } from './tags.ts';
 
 const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
 export const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
@@ -182,29 +183,63 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} />
+      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} />
       <Bubble id={id} />
     </Student>
   );
 }
 
-const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45;
+const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45, TAG_FOOT = 2, FULL = 3, ARRANGE_EVERY = 0.15;
 const at = new THREE.Vector3(), BOTTOM = new THREE.Vector2(0.5, 0);
 
+/** A tag on screen: how far away, its size in metres, and the raise it is heading for. */
+interface Plate { sprite: THREE.Sprite; mine: boolean; away: number; h: number; aspect: number; lift: number; hidden: boolean; full: (on: boolean) => void }
+const plates = new Set<Plate>();
+let arranged = 0;
+/** Once for everybody: the nearest few tags are shown in full, and the rest make room for the ones in front of them. */
+function arrange(camera: THREE.Camera, size: { width: number; height: number }) {
+  const near = [...plates].sort((a, b) => a.away - b.away), scale = size.height / (2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)));
+  near.filter((p) => !p.mine).forEach((p, i) => p.full(i < FULL));
+  const seen = near.flatMap((p) => {
+    p.sprite.parent!.getWorldPosition(at).y += TAG_FOOT;
+    const px = scale / -at.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    return px > 0 ? [{ p, px, x: (at.project(camera).x * size.width) / 2, y: (at.y * size.height) / 2, w: p.h * p.aspect * px, h: p.h * px }] : [];
+  });
+  stack(seen).forEach((lift, i) => {
+    const { p, px } = seen[i]!;
+    p.hidden = lift === null;
+    if (lift !== null) p.lift = lift / px;
+  });
+}
+
 /** Grows with distance so it never drops below TAG_MIN_PX tall, up to TAG_FAR metres away. */
-function Nameplate({ name, tag, color }: { name: string; tag: string; color?: string | undefined }) {
-  const ref = useRef<THREE.Sprite>(null);
-  const label = useMemo(() => makeLabel(name, { sub: tag, bg: 'rgba(8,14,28,0.92)', ...(color && { fg: color }) }), [name, tag, color]);
+function Nameplate({ name, tag, color, mine }: { name: string; tag: string; color?: string | undefined; mine: boolean }) {
+  const ref = useRef<THREE.Sprite>(null), plate = useRef<Plate>(null);
+  const [full, setFull] = useState(mine);
+  const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: 'rgba(8,14,28,0.92)', ...(color && { fg: color }) }), [name, tag, color, full]);
   useEffect(() => () => label.texture.dispose(), [label]);
-  useFrame(({ camera, size }) => {
-    const away = Math.min(TAG_FAR, ref.current!.getWorldPosition(at).distanceTo(camera.position));
-    const metresPerPx = (2 * away * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
-    const h = Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx);
-    ref.current!.scale.set(h * label.aspect, h, 1);
+  useEffect(() => {
+    const p: Plate = { sprite: ref.current!, mine, away: 0, h: TAG_HEIGHT, aspect: 1, lift: 0, hidden: false, full: setFull };
+    plate.current = p;
+    plates.add(p);
+    return () => { plates.delete(p); };
+  }, [mine]);
+  useFrame(({ camera, size, clock }, dt) => {
+    const p = plate.current, sprite = ref.current!;
+    if (!p) return;
+    p.away = sprite.parent!.getWorldPosition(at).distanceTo(camera.position);
+    const metresPerPx = (2 * Math.min(TAG_FAR, p.away) * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
+    // Without its second line a tag is only as tall as the name.
+    const h = Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7);
+    Object.assign(p, { h, aspect: label.aspect });
+    sprite.scale.set(h * label.aspect, h, 1);
+    if (Math.abs(clock.elapsedTime - arranged) > ARRANGE_EVERY) { arranged = clock.elapsedTime; arrange(camera, size); }
+    sprite.visible = !p.hidden;
+    sprite.position.y += (TAG_FOOT + p.lift - sprite.position.y) * (1 - Math.exp(-14 * Math.min(dt, 0.1)));
   });
   return (
-    <sprite ref={ref} position={[0, 2, 0]} center={BOTTOM}>
-      <spriteMaterial map={label.texture} toneMapped={false} depthWrite={false} />
+    <sprite ref={ref} position={[0, TAG_FOOT, 0]} center={BOTTOM}>
+      <spriteMaterial key={label.texture.uuid} map={label.texture} toneMapped={false} depthWrite={false} />
     </sprite>
   );
 }

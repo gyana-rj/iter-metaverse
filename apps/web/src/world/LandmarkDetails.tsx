@@ -12,6 +12,13 @@ type Layer = 'solid' | 'glass' | 'lit';
 interface Board { text: string; bg: string; x: number; y: number; z: number; yaw: number; width: number; height: number }
 const CLEAR = 'rgba(0,0,0,0)';
 
+/** A sheet that shows one clean pane of the curtain wall texture, for glass with real frames. A `lobby` pane is one with the light on in the evening. */
+function clear(w: number, h: number, side: number, y: number, out: number, lobby = false) {
+  const g = new THREE.PlaneGeometry(w, h).translate(side, y + h / 2, out), uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (lobby ? 0.85 : 0.1) + uv.getX(i) * 0.05, 0.55 + uv.getY(i) * 0.05);
+  return g;
+}
+
 /** With the kit, real glazing and recesses (marks.ts) take the place of the painted glass. */
 function build(kit: boolean) {
   const layers: Record<Layer, THREE.BufferGeometry[]> = { solid: [], glass: [], lit: [] };
@@ -34,12 +41,23 @@ function build(kit: boolean) {
     /** Dark mirror glass from `y` up, in slim metal frames. */
     shopfront: (w: number, h: number, side: number, y: number, out: number, panes: number) => {
       const bar = (bw: number, bh: number, s: number, by: number) => layers.solid.push(finish(tint(onWall(box(bw, bh, 0.07, side + s, y + by, out + 0.03), f), '#34383d')));
-      // The whole sheet shows one clean pane of the curtain wall texture: the frames here are real.
-      const g = new THREE.PlaneGeometry(w, h).translate(side, y + h / 2, out), uv = g.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.1 + uv.getX(i) * 0.05, 0.55 + uv.getY(i) * 0.05);
-      layers.glass.push(tint(onWall(g, f), '#4a5f6b'));
+      layers.glass.push(tint(onWall(clear(w, h, side, y, out), f), '#4a5f6b'));
       for (let i = 0; i <= panes; i++) bar(0.05, h, (i / panes - 0.5) * w, h / 2);
       for (const at of [0.03, h * 0.72, h - 0.03]) bar(w, 0.05, 0, at);
+    },
+    /** A framed glass entrance: two leaves with handles between fixed panes, and a pane above them. */
+    doors: (w: number, h: number, side: number, y: number, out: number) => {
+      const bar = (color: string, bw: number, bh: number, d: number, s: number, by: number) => layers.solid.push(finish(tint(onWall(box(bw, bh, d, side + s, y + by, out + d / 2), f), color)));
+      const FRAME = '#c9ced2', leaf = Math.min(1.05, w * 0.27), head = Math.min(2.25, h * 0.78);
+      layers.glass.push(tint(onWall(clear(w, h, side, y, out, true), f), '#93a9b3'));
+      for (const s of [-w / 2 + 0.04, w / 2 - 0.04, -leaf, leaf]) bar(FRAME, 0.08, h, 0.09, s, h / 2);
+      for (const at of [head, h - 0.04]) bar(FRAME, w, 0.08, 0.09, 0, at);
+      for (const s of [-1, 1]) {
+        bar(FRAME, leaf, 0.16, 0.07, (s * leaf) / 2, 0.08);
+        bar(FRAME, 0.06, head, 0.07, s * 0.035, head / 2);
+        bar('#5d646a', 0.035, 0.75, 0.13, s * 0.13, 1.1);
+        bar('#e7ecee', leaf - 0.16, 0.07, 0.012, (s * leaf) / 2, 1.42); // the frosted strip that keeps people from walking into it
+      }
     },
     lit: (color: string, w: number, h: number, side: number, y: number, out: number) =>
       layers.lit.push(tint(onWall(new THREE.PlaneGeometry(w, h).translate(side, y, out), f), color)),
@@ -85,10 +103,10 @@ function build(kit: boolean) {
       f.box('#8d8468', 3.6, 0.3, 0.04, 0, 2.72, -3.18);
       f.box('#9dbcd6', 0.04, 2.1, 1.4, -2.48, 1.3, -1.6);
       f.box('#8f3848', 0.04, 0.9, 1.3, 2.48, 1.7, -1.6);
-      f.lit('#2f353d', 3.4, 2.4, 0, 1.32, -3.14);
+      f.doors(3.6, 2.44, 0, 0.12, -3.17);
     } else {
       f.box('#9dbcd6', 5.2, 5.4, 0.12, 0, 2.7, 0.02);
-      f.lit('#2f353d', 4.2, 3.1, 0, 1.6, 0.1);
+      f.doors(4.2, 3.05, 0, 0.1, 0.1);
     }
     f.box('#2f353d', 5, 0.12, 1.2, 0, 0.06, 0.6);
     f.sign('B  ADMINISTRATIVE BLOCK', '#1d5fb8', 0, kit ? 3.3 : 4.2, kit ? -3.1 : 0.12, kit ? 2 : 3, 0.6);
@@ -134,7 +152,7 @@ function build(kit: boolean) {
     f.box('#f6f6f2', front.len, 2.4, 0.5, 0, H - 1.3, 0.2);
     f.glass('#4fb3ad', front.len - 1.2, 1.7, 0, H - 1.3, 0.47);
     f.box(kit ? '#5f6f7c' : '#aeb6bd', front.len + 0.4, 0.5, 0.8, 0, H - 0.1, 0.25);
-    f.lit('#39444f', 2.6, 2.5, 0, 1.3, 0.08);
+    f.doors(3.4, 2.7, 0, 0.05, 0.08);
     for (const s of [-4.2, 4.2]) f.glass('#c9d6dd', 2.6, 1.9, s, 1.7, 0.08);
     f.sign('CENTRE FOR DATA SCIENCE', '#1c62b5', 0, 3.25, 0.3, 5, 0.6);
     // Drive-through canopy towards the Auditorium.
@@ -158,8 +176,8 @@ function build(kit: boolean) {
     for (const s of [-9.7, 9.7]) for (const o of [1.5, 3]) f.box('#66647f', 0.03, 1.1, 0.03, s, 4.4, o);
     for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9);
     f.sign('ACADEMIC BLOCK', CLEAR, 0, 4.42, 4.44, 9, 0.95);
-    f.box('#22262b', 4.6, 3.6, 0.4, 0, 1.8, 0.1);
-    f.lit('#10151b', 3.4, 2.8, 0, 1.4, 0.32);
+    f.box('#565b66', 4.6, 3.6, 0.4, 0, 1.8, 0.1);
+    f.doors(3.8, 2.85, 0, 0.08, 0.32);
     for (const s of [-4.1, 4.1]) f.shopfront(3.4, 3.2, s, 0.15, 0.12, 3);
     f.sign('COMPUTER SCIENCE & ENGINEERING', '#1e4d92', 0, 3.2, 0.34, 4, 0.4);
     for (const s of [-6, 0, 6]) f.lit('#e9e4d6', 1.4, 0.1, s, 3.86, 4.42);

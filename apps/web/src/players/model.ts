@@ -7,7 +7,7 @@ const URLS = ['student', 'scooter'].map((n) => `${import.meta.env.BASE_URL}model
 export type Outfit = Pick<Profile, 'color' | 'hair' | 'skin'> & { look: Look; id: number };
 
 /** What the game may recolour, by the number baked into each vertex. Same order as in assets/blender/smooth.py. */
-const REGIONS = ['fixed', 'cloth', 'skin', 'jeans', 'cap', 'pattern', 'paint'] as const;
+const REGIONS = ['fixed', 'cloth', 'skin', 'jeans', 'cap', 'pattern', 'paint', 'brow', 'lip'] as const;
 type Tints = Partial<Record<(typeof REGIONS)[number], string>>;
 const JEANS = ['#46597f', '#4b4d55', '#6b86ad'];
 
@@ -43,12 +43,13 @@ function open(student: THREE.Object3D, scooter: THREE.Object3D): Kit {
   student.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) stiff(o.name, (o as THREE.Mesh).geometry.clone().applyMatrix4(o.matrixWorld), 'head'); });
 
   const node = (name: string) => scooter.getObjectByName(name)!, front = node('wheel_front').matrixWorld, rear = node('wheel_rear').matrixWorld;
-  for (const [name, parent, rest] of [['scooter', null, new THREE.Matrix4()], ['steer', 'scooter', node('steer').matrixWorld], ['wheel_front', 'steer', front], ['wheel_rear', 'scooter', rear]] as const) {
+  for (const [name, parent, rest] of [['scooter', null, new THREE.Matrix4()], ['steer', 'scooter', node('steer').matrixWorld], ['wheel_front', 'steer', front], ['wheel_rear', 'scooter', rear], ['stand', 'scooter', node('stand').matrixWorld]] as const) {
     index.set(name, bones.length);
     bones.push({ name, parent, rest: rest.clone() });
   }
   for (const far of ['', '_far']) for (const [part, bone, to] of [['body', 'scooter', node('body').matrixWorld], ['steer', 'steer', node('steer').matrixWorld], ['wheel', 'wheel_front', front], ['wheel', 'wheel_rear', rear]] as const)
     stiff(`scooter${far}`, (node(part + far) as THREE.Mesh).geometry.clone().applyMatrix4(to), bone);
+  stiff('scooter', (node('stand') as THREE.Mesh).geometry.clone().applyMatrix4(node('stand').matrixWorld), 'stand');
   return { bones, pieces, grip: new THREE.Vector3().setFromMatrixPosition(node('grip').matrixWorld) };
 }
 
@@ -93,11 +94,18 @@ function assemble(k: Kit, names: readonly string[], tints: Tints) {
   return out;
 }
 
+const DEEP = 0.075; // how bright the darkest skins are
+/** Brows and lips: near black and a shade of the skin, but on the darkest skins the lips are lighter instead, and rosy, or the mouth would vanish. */
+function face(skin: string) {
+  const c = new THREE.Color(skin), dark = c.r * 0.3 + c.g * 0.6 + c.b * 0.1 < DEEP;
+  return { brow: dark ? '#050303' : '#1f1713', lip: `#${(dark ? c.lerp(new THREE.Color('#c4706a'), 0.38) : c.multiplyScalar(0.38)).getHexString()}` };
+}
+
 /** Everything one player wears. The far version carries its scooter with it, folded away until they ride. */
 export function dress(k: Kit, { color, hair, skin, look, id }: Outfit, far: boolean) {
   const cap = cosmetic(look, 'cap'), pattern = cosmetic(look, 'pattern'), paint = cosmetic(look, 'scooter');
   const names = ['student', ...(pattern ? [pattern.id] : []), `hair_${hair}${cap ? '_cap' : ''}`, ...(cap ? ['cap'] : []), ...(far ? ['scooter'] : [])];
-  return assemble(k, far ? names.map((n) => `${n}_far`) : names, { cloth: color, skin, jeans: JEANS[Math.abs(id) % JEANS.length]!, ...(cap && { cap: cap.value }), ...(pattern && { pattern: pattern.value }), ...(paint && { paint: paint.value }) });
+  return assemble(k, far ? names.map((n) => `${n}_far`) : names, { cloth: color, skin, ...face(skin), jeans: JEANS[Math.abs(id) % JEANS.length]!, ...(cap && { cap: cap.value }), ...(pattern && { pattern: pattern.value }), ...(paint && { paint: paint.value }) });
 }
 
 const scooters = new Map<string, THREE.BufferGeometry>();

@@ -102,6 +102,7 @@ function emotePose(emote: Body['emote'], t: number): Pose {
 }
 
 export const KICK_MS = 260;
+const RUN_EASE = 0.2; // seconds from walk to run
 /** The right leg swings through from the hip: ball met about 80 ms in, then a follow-through. The left leg keeps doing what it was doing. */
 function kicking(p: Pose, k: number, moving: boolean): Pose {
   const hip = keyed([[0, -0.3], [0.32, 0.55], [0.62, 1.15], [1, 0.55]], k), knee = keyed([[0, 1.15], [0.32, 0.3], [0.62, 0.18], [1, 0.75]], k);
@@ -115,8 +116,8 @@ function kicking(p: Pose, k: number, moving: boolean): Pose {
 }
 
 /** Everything the figure remembers between frames. */
-export interface Motion { phase: number; speed: number; x: number; z: number; key: string; since: number; fade: number; from: Pose; shown: Pose }
-export const still = (body: Pick<Body, 'x' | 'z'>): Motion => ({ phase: 0, speed: 0, x: body.x, z: body.z, key: '', since: -Infinity, fade: 0.15, from: STAND, shown: STAND });
+export interface Motion { phase: number; speed: number; /** 0 walking, 1 running. */ run: number; x: number; z: number; key: string; since: number; fade: number; from: Pose; shown: Pose }
+export const still = (body: Pick<Body, 'x' | 'z'>): Motion => ({ phase: 0, speed: 0, run: 0, x: body.x, z: body.z, key: '', since: -Infinity, fade: 0.15, from: STAND, shown: STAND });
 
 const wrap = (a: number) => Math.atan2(sin(a), cos(a));
 export function mix(a: Pose, b: Pose, k: number): Pose {
@@ -133,11 +134,13 @@ export function step(m: Motion, body: Body, id: number, dt: number, now: number)
   m.z = body.z;
   const moving = body.anim === ANIM.walk || body.anim === ANIM.run, emote = body.emote && now < body.emoteUntil ? body.emote : 0;
   const k = (now - body.kickAt) / KICK_MS, kick = k >= 0 && k < 1 && !body.riding;
-  const what = body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? (body.anim === ANIM.run ? 'run' : 'walk') : 'idle', key = kick ? `kick ${body.kickAt}` : what;
+  const what = body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
   if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : kick ? 0.05 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
   if (moving) m.phase = (m.phase + dt * cadence(m.speed)) % TAU;
   else m.phase = 0;
-  let p = what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, max(0, min(1, (m.speed - 5.5) / 5))) : idle(t, id);
+  const faster = (moving ? max(0, min(1, (m.speed - 5.5) / 5)) : 0) - m.run, most = dt / RUN_EASE;
+  m.run += max(-most, min(most, faster));
+  let p = what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, ease(0, 1, m.run)) : idle(t, id);
   if (kick) p = kicking(p, k, moving);
   const w = m.fade ? ease(0, 1, (now - m.since) / 1000 / m.fade) : 1;
   return (m.shown = w < 1 ? mix(m.from, p, w) : p);

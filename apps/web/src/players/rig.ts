@@ -101,6 +101,7 @@ export class Rig {
     }
     b.scooter!.scale.setScalar(riding ? 1 : 0);
     if (riding) {
+      b.stand!.rotation.x = 1.35; // folded back along the chassis
       b.steer!.quaternion.copy(this.steerRest).multiply(q.setFromAxisAngle(Y, steer));
       b.wheel_front!.rotation.x = b.wheel_rear!.rotation.x = roll;
     }

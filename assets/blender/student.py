@@ -15,7 +15,7 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import smooth  # noqa: E402
-from smooth import CAP, CLOTH, FIXED, JEANS, PATTERN, SKIN, Part, bump, curve, ease, loft, other, oval, rounded, surface, tube  # noqa: E402
+from smooth import BROW, CAP, CLOTH, FIXED, JEANS, LIP, PATTERN, SKIN, Part, bump, curve, ease, loft, other, oval, rounded, surface, tube  # noqa: E402
 
 BLEND = os.path.join(smooth.HERE, "student.blend")
 NAME = "STUDENT"
@@ -500,7 +500,7 @@ def face(skin, far):
         lash = [(-1.04, 0.02, 0.5), (-0.6, 0.70, 0.9), (0.05, 0.94, 1.1), (0.7, 0.72, 1.1), (1.16, 0.12, 0.5)]
         parts.append(tube([on(x + 0.0178 * s * a, 0.0132 * b + 0.0178 * a * 0.10, 0.0042) for a, b, _ in lash], [(0.0026, 0.0034 * k) for *_, k in lash], 4, (0, 0, 1), weights="eyes", shade="#17100d"))
         brow = [(-0.016, 0.0275, 0.75), (-0.004, 0.0315, 1.1), (0.010, 0.0325, 1.0), (0.023, 0.0275, 0.45)]
-        parts.append(tube([on(x + a * s, z, 0.0015) for a, z, _ in brow], [(0.0036, 0.0046 * k) for *_, k in brow], 5, (0, 0, 1), weights="head", shade="#1f1713"))
+        parts.append(tube([on(x + a * s, z, 0.0015) for a, z, _ in brow], [(0.0036, 0.0046 * k) for *_, k in brow], 5, (0, 0, 1), weights="head", region=BROW))
         ear = [(-0.036, 0.003, 0.005), (-0.030, 0.008, 0.011), (-0.016, 0.011, 0.015), (0.004, 0.013, 0.021), (0.020, 0.012, 0.021), (0.030, 0.008, 0.014), (0.034, 0.002, 0.005)]
         rings = [oval(HEAD + Vector(((0.089 + 0.009 * ease(-0.03, 0.02, z)) * s, 0.014 + z * 0.22, z - 0.006)), Vector((0.75 * a * s, 0.45 * a, 0)), Vector((-0.35 * b * s, b, 0)), 7) for z, a, b in ear]
         shell = loft(rings, "head", 1.0, SKIN)
@@ -510,7 +510,7 @@ def face(skin, far):
                 shell.shades[i] *= 0.68
         parts.append(shell)
     smile = [(-0.0225, -0.0635, 0.5), (-0.013, -0.0685, 0.9), (0, -0.0700, 1.0), (0.013, -0.0685, 0.9), (0.0225, -0.0635, 0.5)]
-    parts.append(tube([on(x, z, 0.0004) for x, z, _ in smile], [(0.0016, 0.0019 * k) for *_, k in smile], 4, (0, 0, 1), weights="head", shade=0.38, region=SKIN))
+    parts.append(tube([on(x, z, 0.0004) for x, z, _ in smile], [(0.0016, 0.0019 * k) for *_, k in smile], 4, (0, 0, 1), weights="head", region=LIP))
     return parts
 
 

@@ -59,3 +59,15 @@ test('changing pose never snaps', () => {
     }
   }
 });
+
+test('walking turns into running within about 0.2 s, without a jump', () => {
+  const b = body({ anim: 1 }), m = still(b);
+  let now = 5000;
+  const go = (speed: number) => { b.z += speed / FPS; step(m, b, 1, 1 / FPS, now += 1000 / FPS); return m.run; };
+  for (let i = 0; i < 60; i++) go(5.5);
+  assert.ok(m.run < 0.05);
+  b.anim = 2;
+  const runs = Array.from({ length: Math.round(FPS * 0.3) }, () => go(11));
+  assert.ok(runs[Math.round(FPS * 0.1)]! < 0.7 && runs.at(-1)! > 0.9, 'takes its time, but not long');
+  runs.forEach((r, i) => assert.ok(r - (runs[i - 1] ?? 0) <= 1 / FPS / 0.2 + 1e-6));
+});

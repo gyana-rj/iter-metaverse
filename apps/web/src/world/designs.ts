@@ -58,7 +58,7 @@ const DESIGNS: Record<string, Partial<Design>> = {
   'A-BLOCK': { window: 'punched', sill: 0.75, group: 3, bay: 4.6, shade: false, ledge: false, ac: 0.15, stair: 'stair_fins', trim: '#f3f1ec' },
   'ADMIN BLOCK': { window: 'grid', shade: false, ledge: false, bars: 'none', ac: 0, glass: '#6f86a6', towers: 'none' },
   'DATA SCIENCE': { window: 'grid', shade: false, ledge: true, bars: 'none', ac: 0.2, towers: 'none' },
-  'BANSURI GURU AUDITORIUM': { wall: '#5f4044', trim: '#3a4149', finish: 'brick', window: 'grid', every: 3, shade: false, ledge: false, bars: 'none', ac: 0, towers: 'none', parapet: 'parapet' },
+  'BANSURI GURU AUDITORIUM': { wall: '#7a6466', trim: '#3a4149', finish: 'strips', window: 'grid', every: 3, shade: false, ledge: false, bars: 'none', ac: 0, towers: 'none', parapet: 'parapet' },
   'D-BLOCK': { window: 'tall', sill: 0.85, bay: 2.2, shade: false, bars: 'none', ac: 0.12, tower: '#aab0bd', stair: 'stair_slit' },
   'E-BLOCK': { window: 'tall', sill: 0.85, group: 2, bay: 3.2, shade: false, ledge: false, bars: 'none', ac: 0, trim: '#f0f2f5', towers: 'none' },
   'F-BLOCK': { window: 'grid', fins: true, shade: false, ledge: true, bars: 'none', ac: 0.15 },

@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.normpath(os.path.join(HERE, "../../apps/web/public/models"))
 
 # What the game may recolour. FIXED keeps the colour painted here; the others are shades of grey the game tints.
-FIXED, CLOTH, SKIN, JEANS, CAP, PATTERN, PAINT = range(7)
+FIXED, CLOTH, SKIN, JEANS, CAP, PATTERN, PAINT, BROW, LIP = range(9)
 
 
 def linear(hex_colour):
