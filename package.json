@@ -10,7 +10,7 @@
     "dev": "concurrently -k -n server,web -c blue,green \"pnpm --filter @iter/server dev\" \"pnpm --filter @iter/web dev\"",
     "start": "pnpm --filter @iter/server start",
     "typecheck": "tsc -p scripts && pnpm -r typecheck",
-    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/server/test/*.test.ts\"",
+    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\"",
     "build": "pnpm typecheck && pnpm --filter @iter/web build"
   },
   "devDependencies": {

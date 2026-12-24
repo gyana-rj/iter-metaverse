@@ -100,7 +100,7 @@ function build() {
   });
 
   detail('C-BLOCK', (_wall, front) => {
-    const f = on(front), LAVENDER = '#8c8db4';
+    const f = on(front), LAVENDER = '#8f8dab';
     f.box(LAVENDER, 19.4, 1.1, 4.4, 0, 4.4, 2.2);
     f.box(LAVENDER, 22, 0.95, 0.6, 0, 9.4, 3.9);
     for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9);

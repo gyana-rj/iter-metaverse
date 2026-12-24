@@ -24,14 +24,15 @@ import { BackGate, Garden, Gate } from './world/Landmarks.tsx';
 import { Lighting } from './world/Lighting.tsx';
 import { Markers } from './world/Markers.tsx';
 import { Props } from './world/Props.tsx';
+import { Scatter } from './world/Scatter.tsx';
 
 const Effects = lazy(() => import('./world/Effects.tsx'));
 
-/** Dev only: lets the browser console (and tests) read draw calls and player position, or pin the camera with `view = [x, y, z, lookX, lookY, lookZ]`. */
-const debug: { gl?: unknown; me: typeof me; view?: [number, number, number, number, number, number] } = { me };
+/** Dev only: lets the browser console (and scripts/shots.mjs) read draw calls and player position, step frames, or pin the camera with `view = [x, y, z, lookX, lookY, lookZ]`. */
+const debug: { gl?: unknown; scene?: unknown; advance?: unknown; me: typeof me; view?: [number, number, number, number, number, number] } = { me };
 function Debug() {
-  const gl = useThree((s) => s.gl);
-  useEffect(() => { Object.assign(window, { __iter: Object.assign(debug, { gl }) }); }, [gl]);
+  const { gl, scene, advance } = useThree();
+  useEffect(() => { Object.assign(window, { __iter: Object.assign(debug, { gl, scene, advance }) }); }, [gl, scene, advance]);
   useFrame(({ camera }) => {
     if (!debug.view) return;
     const [x, y, z, lx, ly, lz] = debug.view;
@@ -66,6 +67,7 @@ export function App() {
         <Garden />
         <Props />
         <Foliage />
+        <Scatter />
         <Markers />
         <Noticeboard />
         <Leaderboard />

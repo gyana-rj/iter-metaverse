@@ -1,73 +1,13 @@
 import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, ROADS, lineDistance } from '@iter/shared';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
-import { box, contains, flatPolygon, merge, ribbon, tint } from './geo.ts';
-import { BUMP, concrete } from './facades.ts';
-import { random, relief, repeat, surface, type Surface } from './labels.ts';
-
-/** Lawn, 8 m to a tile: short strokes of several greens lying every way. */
-function turf() {
-  return repeat(surface(512, 512, (c, r) => {
-    const rnd = random(11), tones = ['#6f8f45', '#7d9c4f', '#62823b', '#8aa65a', '#93a864', '#7f8a50'];
-    c.fillStyle = '#74924a';
-    c.fillRect(0, 0, 512, 512);
-    r.fillStyle = relief(0.35, 0.95);
-    r.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 9000; i++) {
-      const x = rnd() * 512, y = rnd() * 512, a = rnd() * 6.28, l = 3 + rnd() * 6;
-      c.strokeStyle = tones[i % tones.length]!;
-      r.strokeStyle = relief(0.35 + rnd() * 0.4, 0.8 + rnd() * 0.2);
-      for (const q of [c, r]) { q.lineWidth = 1.2; q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); q.stroke(); }
-    }
-  }), 1 / 8, 1 / 8);
-}
-
-/** One road width by two: pale poured-concrete slabs with expansion joints, stains and dusty edges, as in the Cafeteria road photos. */
-function slabs() {
-  return repeat(surface(512, 1024, (c, r) => {
-    const rnd = random(5);
-    c.fillStyle = '#b8b2aa';
-    c.fillRect(0, 0, 512, 1024);
-    r.fillStyle = relief(0.55, 0.9);
-    r.fillRect(0, 0, 512, 1024);
-    for (let k = 0; k < 4; k++) { // each slab was poured on its own day
-      c.fillStyle = ['rgba(255,250,240,0.07)', 'rgba(70,64,58,0.06)', 'rgba(70,64,58,0.02)', 'rgba(255,250,240,0.03)'][k]!;
-      c.fillRect((k % 2) * 256, k < 2 ? 0 : 512, 256, 512);
-    }
-    for (let i = 0; i < 16000; i++) {
-      const x = rnd() * 512, y = rnd() * 1024, s = 1 + rnd() * 1.6, k = rnd();
-      c.fillStyle = k > 0.5 ? `rgba(226,221,212,${k * 0.32})` : `rgba(92,86,80,${0.26 - k * 0.3})`;
-      c.fillRect(x, y, s, s);
-      r.fillStyle = relief(0.45 + k * 0.2, 0.8 + k * 0.2);
-      r.fillRect(x, y, s, s);
-    }
-    for (const x of [128, 384]) { // tyre paths, darkened by rubber
-      const g = c.createLinearGradient(x - 60, 0, x + 60, 0);
-      g.addColorStop(0, 'rgba(74,70,66,0)'); g.addColorStop(0.5, 'rgba(74,70,66,0.17)'); g.addColorStop(1, 'rgba(74,70,66,0)');
-      c.fillStyle = g;
-      c.fillRect(x - 60, 0, 120, 1024);
-    }
-    for (const x of [0, 512]) {
-      const g = c.createLinearGradient(x, 0, Math.abs(x - 60), 0);
-      g.addColorStop(0, 'rgba(158,132,98,0.45)'); g.addColorStop(1, 'rgba(158,132,98,0)');
-      c.fillStyle = g;
-      c.fillRect(x ? 452 : 0, 0, 60, 1024);
-    }
-    c.fillStyle = 'rgba(66,61,56,0.62)';
-    r.fillStyle = relief(0.15, 1);
-    for (const q of [c, r]) { q.fillRect(253, 0, 6, 1024); q.fillRect(0, 0, 512, 5); q.fillRect(0, 512, 512, 5); }
-    c.strokeStyle = 'rgba(70,64,60,0.45)';
-    r.strokeStyle = relief(0.25, 0.8);
-    for (let i = 0; i < 4; i++) {
-      let x = rnd() * 512, y = rnd() * 1024;
-      for (const q of [c, r]) { q.lineWidth = 1.5; q.beginPath(); q.moveTo(x, y); }
-      for (let k = 0; k < 7; k++) { x += (rnd() - 0.5) * 50; y += rnd() * 30; c.lineTo(x, y); r.lineTo(x, y); }
-      c.stroke();
-      r.stroke();
-    }
-  }), 1, 0.5);
-}
+import { contains, flatPolygon, merge, ribbon, tiledBox, tint } from './geo.ts';
+import { BUMP } from './facades.ts';
+import { groundMap } from './groundMap.ts';
+import { groundMaterial } from './groundMaterial.ts';
+import { random, relief, repeat, surface } from './labels.ts';
+import { levelled, scan } from './textures.ts';
 
 /** Staggered blocks sunk into a second colour, `size` tiles to the surface's own unit. */
 function tiles(block: string, gap: string, size: number) {
@@ -92,18 +32,6 @@ function tiles(block: string, gap: string, size: number) {
   }), size, size);
 }
 
-/** Large soft patches from the same texture, so the lawn never shows its tiling. */
-function patches(shader: THREE.WebGLProgramParametersWithUniforms) {
-  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-    float patchy = texture2D( map, vMapUv * 0.037, 3.0 ).g + texture2D( map, vMapUv * 0.011 + 0.3, 3.0 ).g;
-    diffuseColor.rgb *= mix( vec3( 0.72, 0.8, 0.66 ), vec3( 1.24, 1.14, 1.12 ), smoothstep( 0.44, 0.62, patchy ) );`);
-}
-
-function metres(g: THREE.PlaneGeometry) {
-  const uv = g.getAttribute('uv'), p = g.getAttribute('position');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), p.getY(i));
-  return g;
-}
 /** Keeps the middle joint out of a road's rounded end. */
 function plain(g: THREE.CircleGeometry) {
   const uv = g.getAttribute('uv');
@@ -113,96 +41,117 @@ function plain(g: THREE.CircleGeometry) {
 
 const KERB = 0.7;
 const PAVED = [CAFETERIA.plaza, ...AREAS.map((a) => a.polygon)];
-/** Blue-and-white painted kerb stones, skipped wherever another road joins. */
+/** Gate avenue, roundabout, library loop and the garden loop keep their painted kerbs. Every other road has bare concrete ones. */
+const MAIN_ROADS = new Set(['way/703807030', 'way/1204814915', 'way/703807040', 'way/703807041', 'way/703807039', 'way/703807033', 'way/703807038', 'way/872882948']);
+const BLUE = new THREE.Color('#3f78ab'), WHITE = new THREE.Color('#d9d5ca'), BARE = new THREE.Color('#a39c90');
+
+/** Kerb stones along every road, skipped wherever another road joins. Bare ones are twice as long. */
 function kerbs() {
-  const stones: { x: number; z: number; yaw: number; blue: boolean }[] = [];
+  const stones: { x: number; z: number; yaw: number; len: number; color: THREE.Color }[] = [], rnd = random(3);
   for (const r of ROADS.filter((q) => q.kind === 'road')) for (const side of [-1, 1]) {
+    const painted = MAIN_ROADS.has(r.id), len = painted ? KERB : KERB * 2;
     let n = 0;
     for (let i = 1; i < r.points.length; i++) {
       const [ax, az] = r.points[i - 1]!, [bx, bz] = r.points[i]!;
-      const len = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / len, dz = (bz - az) / len;
-      for (let d = KERB / 2; d < len; d += KERB, n++) {
+      const run = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / run, dz = (bz - az) / run;
+      for (let d = len / 2; d < run; d += len, n++) {
         const off = side * (r.width / 2 + 0.12);
         const x = ax + dx * d - dz * off, z = az + dz * d + dx * off;
         if (ROADS.some((o) => o !== r && lineDistance(x, z, o.points) < o.width / 2 + 0.15) || lineDistance(x, z, r.points) < r.width / 2) continue;
         if (PAVED.some((p) => contains(p, x, z))) continue;
-        stones.push({ x, z, yaw: -Math.atan2(dz, dx), blue: n % 2 === 0 });
+        stones.push({ x, z, yaw: -Math.atan2(dz, dx) + (rnd() - 0.5) * 0.03, len, color: (painted ? (n % 2 ? WHITE : BLUE) : BARE).clone().multiplyScalar(0.86 + rnd() * 0.24) });
       }
     }
   }
   return stones;
 }
 
-function Kerbs({ paint }: { paint: Surface }) {
+/** A metre of kerb with worn-off top edges. */
+const kerbStone = () => new THREE.ExtrudeGeometry(new THREE.Shape([[-0.12, -0.02], [0.12, -0.02], [0.12, 0.13], [0.07, 0.19], [-0.07, 0.19], [-0.12, 0.13]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.98, bevelEnabled: false }).translate(0, 0, -0.49).rotateY(Math.PI / 2);
+
+/** Chips the paint off down to bare concrete, most of all along the top edges, and lets dust gather at the foot. */
+function chipped(shader: THREE.WebGLProgramParametersWithUniforms) {
+  Object.assign(shader.uniforms, { grain: { value: scan('dry') }, level: { value: levelled('dry') }, bare: { value: BARE }, dust: { value: new THREE.Color('#a58c6c') } });
+  shader.vertexShader = `varying vec3 vKerb;\nvarying float vTop;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vKerb = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
+    vTop = position.y;`)}`;
+  shader.fragmentShader = `varying vec3 vKerb; varying float vTop; uniform sampler2D grain; uniform vec3 level; uniform vec3 bare; uniform vec3 dust;\n${shader.fragmentShader.replace('#include <color_fragment>', `
+    vec2 q = vKerb.xz * 0.7 + vKerb.y * 1.3;
+    float fine = dot( texture2D( grain, q ).rgb * level, vec3( 0.333 ) ), broad = dot( texture2D( grain, q * 0.17 ).rgb * level, vec3( 0.333 ) );
+    float edge = 1.0 - smoothstep( 0.0, 0.03, abs( vTop - 0.16 ) );
+    float chip = smoothstep( 1.08, 0.9, fine * 0.6 + broad * 0.6 - edge * 0.22 - 0.04 );
+    diffuseColor.rgb = mix( vColor.rgb, bare, chip * 0.85 ) * ( 0.75 + 0.25 * fine );
+    diffuseColor.rgb = mix( diffuseColor.rgb, dust, smoothstep( 0.09, 0.0, vTop ) * 0.55 );`)}`;
+}
+
+function Kerbs() {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const stones = useMemo(kerbs, []);
+  const stones = useMemo(kerbs, []), stone = useMemo(kerbStone, []);
   useLayoutEffect(() => {
-    const m = ref.current!, o = new THREE.Object3D(), blue = new THREE.Color('#1878d0'), white = new THREE.Color('#f0f2f4');
+    const m = ref.current!, o = new THREE.Object3D();
     stones.forEach((s, i) => {
-      o.position.set(s.x, 0.09, s.z);
+      o.position.set(s.x, 0, s.z);
       o.rotation.y = s.yaw;
+      o.scale.x = s.len;
       o.updateMatrix();
       m.setMatrixAt(i, o.matrix);
-      m.setColorAt(i, s.blue ? blue : white);
+      m.setColorAt(i, s.color);
     });
     m.computeBoundingSphere();
   }, [stones]);
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, stones.length]} receiveShadow>
-      <boxGeometry args={[KERB, 0.2, 0.24]} />
-      <meshStandardMaterial {...paint} roughness={0.6} bumpScale={BUMP} />
+    <instancedMesh ref={ref} args={[stone, undefined, stones.length]} receiveShadow>
+      <meshStandardMaterial roughness={0.85} onBeforeCompile={chipped} />
     </instancedMesh>
   );
 }
 
 export function Ground() {
-  const evening = useStore((s) => s.evening);
+  const high = useStore((s) => s.quality === 'high');
   const [x0, z0, x1, z1] = BOUNDS, w = x1 - x0, d = z1 - z0;
   const g = useMemo(() => ({
     road: merge(ROADS.filter((r) => r.kind === 'road').flatMap((r) => [
       ribbon(r.points, r.width, 0.035),
       // Round ends fill the wedge where two roads meet at an angle.
       ...[r.points[0]!, r.points.at(-1)!].map(([x, z]) => plain(new THREE.CircleGeometry(r.width / 2, 16)).rotateX(-Math.PI / 2).translate(x, 0.03, z)),
-    ])),
-    path: merge(ROADS.filter((r) => r.kind === 'path').map((r) => ribbon(r.points, r.width, 0.015))),
-    apron: merge(BUILDINGS.map((b) => {
+    ]).concat(BUILDINGS.map((b) => {
       const cx = (b.bounds[0] + b.bounds[2]) / 2, cz = (b.bounds[1] + b.bounds[3]) / 2;
       // Paved skirt: push each corner 1.6 m away from the middle.
-      return flatPolygon(b.polygon.map(([x, z]) => { const l = Math.hypot(x - cx, z - cz) || 1; return [x + ((x - cx) / l) * 1.6, z + ((z - cz) / l) * 1.6] as const; }), -0.02);
-    })),
+      const skirt = flatPolygon(b.polygon.map(([x, z]) => { const l = Math.hypot(x - cx, z - cz) || 1; return [x + ((x - cx) / l) * 1.6, z + ((z - cz) / l) * 1.6] as const; }), -0.02);
+      const uv = skirt.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 5, uv.getY(i) / 2.5);
+      return skirt;
+    }))),
+    path: merge(ROADS.filter((r) => r.kind === 'path').map((r) => ribbon(r.points, r.width, 0.015))),
     lawn: flatPolygon(AREAS.find((a) => a.kind === 'garden')!.polygon, 0.04),
-    areas: merge(AREAS.filter((a) => a.kind !== 'garden').map((a) => tint(flatPolygon(a.polygon, 0.04), { garden: '', basketball: '#cd6461', futsal: '#2f8b46', cricket: '#c6a785' }[a.kind]))),
+    areas: merge(AREAS.filter((a) => a.kind !== 'garden').map((a) => tint(flatPolygon(a.polygon, 0.04), { garden: '', basketball: '#b9695f', futsal: '#4a7a50', cricket: '#c6a785' }[a.kind]))),
     wall: merge([
-      box(w, 2, 0.3, (x0 + x1) / 2, 1, z0), box(w, 2, 0.3, (x0 + x1) / 2, 1, z1),
-      box(0.3, 2, d, x0, 1, (z0 + z1) / 2), box(0.3, 2, d, x1, 1, (z0 + z1) / 2),
+      tiledBox(w, 2, 0.3, (x0 + x1) / 2, 1, z0, 2.6, 2.6), tiledBox(w, 2, 0.3, (x0 + x1) / 2, 1, z1, 2.6, 2.6),
+      tiledBox(0.3, 2, d, x0, 1, (z0 + z1) / 2, 2.6, 2.6), tiledBox(0.3, 2, d, x1, 1, (z0 + z1) / 2, 2.6, 2.6),
     ]),
-    // Flat polygons carry their position as uv, so these repeat per metre; this plane matches them.
-    field: metres(new THREE.PlaneGeometry(1600, 1600)),
-    grass: turf(),
-    slabs: slabs(),
-    paver: tiles('#c9b496', '#a08c6e', 1),
-    skirt: repeat(concrete('#c2b9a8'), 0.25, 0.25),
-    render: concrete('#d8ccb4'),
-    kerb: concrete(),
-    plaza: tiles('#b86f68', '#9d9994', 0.4),
+    field: new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.06, (z0 + z1) / 2),
     plazaShape: flatPolygon(CAFETERIA.plaza, 0.05),
-    turfPaver: tiles('#b4a48d', '#5f8c39', 1),
+    turfPaver: tiles('#ada08c', '#6f7d48', 1),
     walk: ribbon(GARDEN.walkway, 1.8, 0.055),
+    map: groundMap(),
+    render: levelled('plaster').multiply(new THREE.Color('#cbbda2')),
   }), [x0, x1, z0, z1, w, d]);
+  const m = useMemo(() => ({
+    field: groundMaterial('grass', g.map, high), road: groundMaterial('road', g.map, high), path: groundMaterial('paver', g.map, high),
+    lawn: groundMaterial('grass', g.map, high, { tint: '#78834b', lush: 0.1 }), plaza: groundMaterial('paver', g.map, high, { tint: '#a9705f' }),
+  }), [g, high]);
+  useEffect(() => () => Object.values(m).forEach((q) => q.dispose()), [m]);
   return (
     <group>
-      <mesh geometry={g.field} rotation-x={-Math.PI / 2} position={[(x0 + x1) / 2, -0.06, (z0 + z1) / 2]} receiveShadow>
-        <meshStandardMaterial {...g.grass} bumpScale={BUMP} onBeforeCompile={patches} />
-      </mesh>
-      <mesh geometry={g.apron} receiveShadow><meshStandardMaterial {...g.skirt} bumpScale={BUMP} /></mesh>
-      <mesh geometry={g.path} receiveShadow><meshStandardMaterial {...g.paver} bumpScale={BUMP} /></mesh>
-      <mesh geometry={g.road} receiveShadow><meshStandardMaterial {...g.slabs} bumpScale={BUMP} roughness={evening ? 0.8 : 1} /></mesh>
-      <mesh geometry={g.lawn} receiveShadow><meshStandardMaterial {...g.grass} color="#c4e39a" bumpScale={BUMP} onBeforeCompile={patches} /></mesh>
+      <mesh geometry={g.field} material={m.field} receiveShadow />
+      <mesh geometry={g.path} material={m.path} receiveShadow />
+      <mesh geometry={g.road} material={m.road} receiveShadow />
+      <mesh geometry={g.lawn} material={m.lawn} receiveShadow />
       <mesh geometry={g.areas} receiveShadow><meshStandardMaterial vertexColors roughness={1} /></mesh>
-      <mesh geometry={g.wall} receiveShadow><meshStandardMaterial {...g.render} bumpScale={BUMP} /></mesh>
-      <mesh geometry={g.plazaShape} receiveShadow><meshStandardMaterial {...g.plaza} bumpScale={BUMP} /></mesh>
+      <mesh geometry={g.wall} receiveShadow><meshStandardMaterial map={scan('plaster')} color={g.render} roughness={0.95} /></mesh>
+      <mesh geometry={g.plazaShape} material={m.plaza} receiveShadow />
       <mesh geometry={g.walk} receiveShadow><meshStandardMaterial {...g.turfPaver} bumpScale={BUMP} /></mesh>
-      <Kerbs paint={g.kerb} />
+      <Kerbs />
     </group>
   );
 }

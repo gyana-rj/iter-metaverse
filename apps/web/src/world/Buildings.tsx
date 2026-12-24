@@ -1,15 +1,19 @@
 import { BUILDINGS, type Building } from '@iter/shared';
-import { useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
 import { BAY, BUMP, FLOOR, LOOKS, TILE, balconyWall, concrete, glowMap, windowWall } from './facades.ts';
 import { box, merge, onWall, tint, toShape, wallFrames, type Frame } from './geo.ts';
+import { ModelBoundary } from './HeroGate.tsx';
+import { KitBlocks } from './KitBlocks.tsx';
 import { makeLabel, relief, surface } from './labels.ts';
 
 /** These get their entrance, sign and glazing from LandmarkDetails.tsx. */
 const DETAILED = new Set(['ADMIN BLOCK', 'BANSURI GURU AUDITORIUM', 'DATA SCIENCE', 'C-BLOCK', 'S-BLOCK', 'CENTRAL LIBRARY', 'E-BLOCK']);
 const SHOWN = BUILDINGS.filter((b) => b.kind !== 'cafeteria'); // see Cafeteria.tsx
-const PLAIN = SHOWN.filter((b) => !DETAILED.has(b.label));
+/** Built from the Blender kit when it loads; otherwise they look like the rest. */
+const KIT = new Set(['C-BLOCK', 'BH-4']);
+const KITTED = SHOWN.filter((b) => KIT.has(b.label)), OTHERS = SHOWN.filter((b) => !KIT.has(b.label));
 
 /** The tall stair-tower glazing from the campus blocks: white grid over dark glass. */
 function glazing(glass: string, frame: string, cols: number, rows: number) {
@@ -66,7 +70,7 @@ export function piers({ label, kind, levels, height, sign }: Building) {
   });
 }
 
-function build() {
+function build(list: readonly Building[]) {
   const walls: Record<string, { style: Building['style']; balcony: boolean; parts: THREE.BufferGeometry[] }> = {}, roofs: THREE.BufferGeometry[] = [];
   const trim: THREE.BufferGeometry[] = [], doors: THREE.BufferGeometry[] = [], grid: THREE.BufferGeometry[] = [];
   /** Real relief on every wall: sunshades over the windows, or balconies with a parapet, rail and posts. */
@@ -92,7 +96,7 @@ function build() {
       for (const s of [-1, 1]) put('#e4e0d6', 0.08, 2.1, 0.3, side + s * w * 0.31, y + 1.95, 0.15);
     }
   };
-  for (const b of SHOWN) {
+  for (const b of list) {
     const g = extrude(b), balcony = b.kind === 'hostel' || b.kind === 'ladies', { band, wall } = LOOKS[b.style];
     (walls[`${b.style}/${balcony}`] ??= { style: b.style, balcony, parts: [] }).parts.push(g.walls);
     roofs.push(g.caps);
@@ -123,7 +127,7 @@ function build() {
   }
   return {
     walls: Object.values(walls).map(({ style, balcony, parts }) => ({ style, balcony, geometry: merge(parts) })),
-    roofs: merge(roofs), trim: merge(trim), doors: merge(doors), grid: merge(grid),
+    roofs: merge(roofs), trim: merge(trim), doors: doors.length ? merge(doors) : null, grid: grid.length ? merge(grid) : null,
   };
 }
 
@@ -140,8 +144,18 @@ export function Sign({ text, x, y, z, yaw, width, height, bg = '#16243b' }: { te
 }
 
 export function Buildings() {
+  const plain = <Blocks list={KITTED} />;
+  return (
+    <>
+      <Blocks list={OTHERS} />
+      <ModelBoundary fallback={plain}><Suspense fallback={plain}><KitBlocks list={KITTED} /></Suspense></ModelBoundary>
+    </>
+  );
+}
+
+function Blocks({ list }: { list: readonly Building[] }) {
   const evening = useStore((s) => s.evening);
-  const geo = useMemo(build, []);
+  const geo = useMemo(() => build(list), [list]);
   const tex = useMemo(() => ({
     walls: geo.walls.map((w) => (w.balcony ? balconyWall : windowWall)(w.style)),
     windows: glowMap(false), balconies: glowMap(true),
@@ -158,9 +172,9 @@ export function Buildings() {
       ))}
       <mesh geometry={geo.roofs} receiveShadow><meshStandardMaterial {...tex.roof} bumpScale={BUMP} /></mesh>
       <mesh geometry={geo.trim} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.9} /></mesh>
-      <mesh geometry={geo.doors}><meshStandardMaterial color="#3a2b27" emissive="#ffb45e" emissiveIntensity={evening ? 0.55 : 0} roughness={0.6} /></mesh>
-      <mesh geometry={geo.grid}><meshStandardMaterial {...tex.grid} bumpScale={BUMP} emissiveMap={tex.grid.map} emissive="#ffc477" emissiveIntensity={evening ? 0.35 : 0} /></mesh>
-      {PLAIN.map((b) => (
+      {geo.doors && <mesh geometry={geo.doors}><meshStandardMaterial color="#3a2b27" emissive="#ffb45e" emissiveIntensity={evening ? 0.55 : 0} roughness={0.6} /></mesh>}
+      {geo.grid && <mesh geometry={geo.grid}><meshStandardMaterial {...tex.grid} bumpScale={BUMP} emissiveMap={tex.grid.map} emissive="#ffc477" emissiveIntensity={evening ? 0.35 : 0} /></mesh>}
+      {list.filter((b) => !DETAILED.has(b.label)).map((b) => (
         <Sign key={b.id} text={b.kind === 'ladies' ? `LADIES HOSTEL ${b.label}` : b.label} bg={b.kind === 'ladies' ? '#8f2f55' : '#1a55a8'} yaw={b.sign.yaw}
           width={b.sign.width > 13 ? b.sign.width * 0.44 : b.sign.width * 0.85} height={1.5}
           x={b.sign.x + Math.sin(b.sign.yaw) * 0.65} y={4.7} z={b.sign.z + Math.cos(b.sign.yaw) * 0.65} />

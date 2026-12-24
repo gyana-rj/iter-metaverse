@@ -30,13 +30,13 @@ function surface(kind: Area['kind'], o: Oriented) {
     }
     const hoops = kind === 'basketball';
     if (hoops) {
-      c.fillStyle = '#4ec29b';
+      c.fillStyle = '#67ab90';
       c.fillRect(k * 0.6, k * 0.6, W - k * 1.2, H - k * 1.2);
-      c.fillStyle = '#c85c5c';
+      c.fillStyle = '#b9695f';
       circle(o.w / 2, o.d / 2, 1.5);
       c.fill();
     } else for (let i = 0; i < 12; i++) {
-      c.fillStyle = i % 2 ? '#2f8b46' : '#257039';
+      c.fillStyle = i % 2 ? '#4a8052' : '#3d6d46';
       c.fillRect((i * W) / 12, 0, W / 12 + 1, H);
     }
     c.strokeRect(k * 0.6, k * 0.6, W - k * 1.2, H - k * 1.2);
@@ -49,7 +49,7 @@ function surface(kind: Area['kind'], o: Oriented) {
     for (const s of [0, 1]) {
       const x = s ? o.w - 0.6 : 0.6, dir = s ? -1 : 1;
       if (hoops) {
-        c.fillStyle = '#c85c5c';
+        c.fillStyle = '#b9695f';
         c.fillRect((s ? x - 4.4 : x) * k, (o.d / 2 - 1.8) * k, 4.4 * k, 3.6 * k);
         c.strokeRect((s ? x - 4.4 : x) * k, (o.d / 2 - 1.8) * k, 4.4 * k, 3.6 * k);
         circle(x + dir * 4.4, o.d / 2, 1.8, s ? Math.PI / 2 : -Math.PI / 2, s ? Math.PI * 1.5 : Math.PI / 2);
@@ -62,8 +62,8 @@ function surface(kind: Area['kind'], o: Oriented) {
 }
 
 const CAGE: Record<string, { height: number; post: string; net: string; gap: number }> = {
-  futsal: { height: 7, post: '#7b848e', net: '#2b5f63', gap: 5 },
-  basketball: { height: 3.6, post: '#2a7554', net: '#2a7554', gap: 3.5 },
+  futsal: { height: 7, post: '#7b848e', net: '#4d6a68', gap: 5 },
+  basketball: { height: 3.6, post: '#3f6b53', net: '#3f6b53', gap: 3.5 },
   cricket: { height: 2.4, post: '#252a30', net: '#30363d', gap: 4 },
 };
 
@@ -79,13 +79,13 @@ function build() {
       for (const y of kind === 'futsal' ? [height, 4.2] : [height]) put(post, len, 0.09, 0.09, 0, y);
       if (kind === 'futsal') {
         put('#8f9396', len, 0.7, 0.3, 0, 0.35, frames);
-        put('#195cc4', len, 0.22, 0.26, 0, 0.85, frames);
+        put('#2c5a9c', len, 0.22, 0.26, 0, 0.85, frames);
       }
       const n = Math.max(1, Math.round(len / gap));
       for (let i = 0; i <= n; i++) {
         const s = (i / n - 0.5) * len;
         put(post, 0.12, height, 0.12, s, height / 2);
-        if (kind === 'futsal') put('#195cc4', 0.26, 1.8, 0.26, s, 1.6);
+        if (kind === 'futsal') put('#2c5a9c', 0.26, 1.8, 0.26, s, 1.6);
       }
     }
   }

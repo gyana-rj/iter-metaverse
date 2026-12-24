@@ -81,6 +81,10 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Main Gate model**: edit `assets/blender/main_gate.py` and run `blender --background --python assets/blender/main_gate.py`. It rebuilds `main_gate.blend` and `apps/web/public/models/main-gate.glb`, and stops if the model breaks its size limits. Keep its sizes in step with `GATE`, which sets the colliders.
 
+**Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. `apps/web/src/world/kitPlan.ts` decides which part goes where on a wall. Buildings listed in `KIT` (`Buildings.tsx`) use it; if the model cannot load they keep the plain look.
+
+**Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs five fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
+
 **Everything else** (gates, OYO Garden, cricket ground, Cafeteria stalls and tables): change `PROCEDURAL` at the top of `scripts/convert-map.ts` and run `pnpm map:convert`. It stops with an error if something overlaps a building or road, or cannot be reached on foot.
 
 E-Block, BH-3 to BH-6, BH-8 to BH-10, LH-1, LH-2, the cricket ground and the Back Gate are **not** in OpenStreetMap, so their positions are estimates until you override them.

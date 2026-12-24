@@ -110,9 +110,9 @@ export function Garden() {
   const g = useMemo(() => {
     const slabs = [...GARDEN.terraces, ...GARDEN.platforms], parts: THREE.BufferGeometry[] = [];
     const add = (color: string, geo: THREE.BufferGeometry) => parts.push(tint(geo, color));
-    const hedge = (r: number, x: number, y: number, z: number, color = '#599e2d') => add(color, new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z));
+    const hedge = (r: number, x: number, y: number, z: number, color = '#64793c') => add(color, new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z));
     for (const s of slabs) {
-      add('#cfd2d6', box(s.w, 0.14, s.d, s.x, s.h - 0.07, s.z));
+      add('#bfb9ac', box(s.w, 0.14, s.d, s.x, s.h - 0.07, s.z));
       add('#585c60', box(s.w - 0.3, s.h - 0.14, s.d - 0.3, s.x, (s.h - 0.14) / 2, s.z)); // recessed toe-kick
     }
     for (const p of GARDEN.platforms) add('#6b4a35', new THREE.CylinderGeometry(0.75, 0.75, 0.06, 16).translate(p.x, p.h + 0.02, p.z));
@@ -124,9 +124,9 @@ export function Garden() {
       hedge(0.62, x, 0.75, z + 0.5);
       hedge(0.34, x, 1.3, z + 0.5);
     }
-    for (const [x, z] of [[55.5, 73.4], [68.2, 72.2], [72, 77], [61, 85.5], [45, 65.6]] as const) { hedge(0.7, x, 0.4, z); hedge(0.45, x + 0.8, 0.35, z + 0.3, '#c84b6b'); }
+    for (const [x, z] of [[55.5, 73.4], [68.2, 72.2], [72, 77], [61, 85.5], [45, 65.6]] as const) { hedge(0.7, x, 0.4, z); hedge(0.45, x + 0.8, 0.35, z + 0.3, '#b0586e'); }
     // Memorial: a red sandstone slab with a round window, on a stepped plinth.
-    add('#cfd2d6', box(statue.w, 0.3, statue.d, statue.x, 0.15, statue.z));
+    add('#bfb9ac', box(statue.w, 0.3, statue.d, statue.x, 0.15, statue.z));
     add('#b9a48e', box(statue.w - 0.4, 0.3, statue.d - 0.4, statue.x, 0.45, statue.z));
     const slab = new THREE.Shape([[-0.85, 0], [0.85, 0], [0.85, 2.5], [0.5, 3.2], [-0.5, 3.2], [-0.85, 2.5]].map(([x, y]) => new THREE.Vector2(x, y)));
     slab.holes.push(new THREE.Path().absarc(0, 2.1, 0.5, 0, Math.PI * 2, true));
