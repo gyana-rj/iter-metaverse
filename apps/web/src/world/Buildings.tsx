@@ -2,18 +2,18 @@ import { BUILDINGS, type Building } from '@iter/shared';
 import { Suspense, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
+import { designOf } from './designs.ts';
 import { BAY, BUMP, FLOOR, LOOKS, TILE, balconyWall, concrete, glowMap, windowWall } from './facades.ts';
 import { box, merge, onWall, tint, toShape, wallFrames, type Frame } from './geo.ts';
 import { ModelBoundary } from './HeroGate.tsx';
 import { KitBlocks } from './KitBlocks.tsx';
+import { CafeteriaBuilding } from './Cafeteria.tsx';
+import { LandmarkDetails } from './LandmarkDetails.tsx';
 import { makeLabel, relief, surface } from './labels.ts';
 
 /** These get their entrance, sign and glazing from LandmarkDetails.tsx. */
-const DETAILED = new Set(['ADMIN BLOCK', 'BANSURI GURU AUDITORIUM', 'DATA SCIENCE', 'C-BLOCK', 'S-BLOCK', 'CENTRAL LIBRARY', 'E-BLOCK']);
+export const DETAILED = new Set(['ADMIN BLOCK', 'BANSURI GURU AUDITORIUM', 'DATA SCIENCE', 'C-BLOCK', 'S-BLOCK', 'CENTRAL LIBRARY', 'E-BLOCK']);
 const SHOWN = BUILDINGS.filter((b) => b.kind !== 'cafeteria'); // see Cafeteria.tsx
-/** Built from the Blender kit when it loads; otherwise they look like the rest. */
-const KIT = new Set(['C-BLOCK', 'BH-4']);
-const KITTED = SHOWN.filter((b) => KIT.has(b.label)), OTHERS = SHOWN.filter((b) => !KIT.has(b.label));
 
 /** The tall stair-tower glazing from the campus blocks: white grid over dark glass. */
 function glazing(glass: string, frame: string, cols: number, rows: number) {
@@ -60,11 +60,12 @@ function extrude(b: Building) {
 
 /** The room at the top of the stairs, centred on a building's first box. */
 export const stairhead = ({ boxes: [first] }: Building) => ({ w: Math.min(5, (first![2] - first![0]) * 0.4), h: 2.6, d: Math.min(4, (first![3] - first![1]) * 0.4) });
-/** The two glazed piers beside a wide entrance. They stand taller than the roof. */
-export function piers({ label, kind, levels, height, sign }: Building) {
-  if (DETAILED.has(label) || sign.width <= 13 || levels <= 2) return [];
-  const proud = kind === 'hostel' || kind === 'ladies' ? 0.35 : 0, nx = Math.sin(sign.yaw), nz = Math.cos(sign.yaw);
-  return [-1, 1].map((s) => {
+/** The stair towers beside the entrance. They stand taller than the roof. */
+export function piers(b: Building) {
+  const { kind, levels, height, sign } = b, { towers } = designOf(b), hostel = kind === 'hostel' || kind === 'ladies';
+  if (b.front !== undefined || towers === 'none' || levels <= 2 || sign.width <= (hostel ? 10 : 13)) return [];
+  const proud = hostel ? 0.35 : 0, nx = Math.sin(sign.yaw), nz = Math.cos(sign.yaw);
+  return (towers === 'one' ? [1] : [-1, 1]).map((s) => {
     const side = s * sign.width * 0.34;
     return { side, proud, x: sign.x + nz * side + nx * 0.1, z: sign.z - nx * side + nz * 0.1, w: Math.min(4.4, sign.width * 0.2) + 1, h: height + 1.6, d: 0.6 + proud * 2 };
   });
@@ -144,12 +145,12 @@ export function Sign({ text, x, y, z, yaw, width, height, bg = '#16243b' }: { te
 }
 
 export function Buildings() {
-  const plain = <Blocks list={KITTED} />;
+  // The old painted look, until the Blender kit has loaded or if it cannot.
+  const plain = <><Blocks list={SHOWN} /><CafeteriaBuilding /><LandmarkDetails /></>;
   return (
-    <>
-      <Blocks list={OTHERS} />
-      <ModelBoundary fallback={plain}><Suspense fallback={plain}><KitBlocks list={KITTED} /></Suspense></ModelBoundary>
-    </>
+    <ModelBoundary fallback={plain}>
+      <Suspense fallback={plain}><KitBlocks list={SHOWN} /><CafeteriaBuilding kit /><LandmarkDetails kit /></Suspense>
+    </ModelBoundary>
   );
 }
 

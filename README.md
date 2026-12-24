@@ -81,7 +81,7 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Main Gate model**: edit `assets/blender/main_gate.py` and run `blender --background --python assets/blender/main_gate.py`. It rebuilds `main_gate.blend` and `apps/web/public/models/main-gate.glb`, and stops if the model breaks its size limits. Keep its sizes in step with `GATE`, which sets the colliders.
 
-**Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. `apps/web/src/world/kitPlan.ts` decides which part goes where on a wall. Buildings listed in `KIT` (`Buildings.tsx`) use it; if the model cannot load they keep the plain look.
+**Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. Beyond 38 m parts get simpler, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`). If the model cannot load, every building keeps the plain look.
 
 **Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs seven fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
 

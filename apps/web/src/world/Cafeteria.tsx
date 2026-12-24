@@ -10,15 +10,36 @@ const CORRIDOR = 1.6; // depth of the open corridors on the upper floors
 const TOWER = 4.6; // solid white ends either side of them
 const STALLS = [{ awning: '#d82b24', sign: '#c8201b' }, { awning: '#f0b323', sign: '#d9571b' }];
 
-/** Built around the middle of the front wall: x along it, z out towards the plaza. */
-function build() {
-  const { front, arcade, pier, counters, tables, columns } = CAFETERIA, W = front.len;
-  const b = BUILDINGS.find((q) => q.kind === 'cafeteria')!, H = b.height;
-  const sin = Math.sin(front.yaw), cos = Math.cos(front.yaw);
-  const D = Math.max(...b.polygon.map(([x, z]) => -((x - front.x) * sin + (z - front.z) * cos)));
-  const middle = W - TOWER * 2, open = W - pier * 2;
+const BLOCK = BUILDINGS.find((q) => q.kind === 'cafeteria')!;
+const depth = () => {
+  const { front } = CAFETERIA, sin = Math.sin(front.yaw), cos = Math.cos(front.yaw);
+  return Math.max(...BLOCK.polygon.map(([x, z]) => -((x - front.x) * sin + (z - front.z) * cos)));
+};
+/** The wall behind the open corridors, a little in front of the shell so windows can be cut into it. */
+export function cafeteriaRooms() {
+  const { front } = CAFETERIA, out = 0.25 - CORRIDOR;
+  return { x: front.x + Math.sin(front.yaw) * out, z: front.z + Math.cos(front.yaw) * out, yaw: front.yaw, len: front.len - TOWER * 2, levels: BLOCK.levels };
+}
+export function cafeteriaShell() {
+  const { front, arcade, pier } = CAFETERIA, W = front.len, H = BLOCK.height, D = depth();
   const wall = (w: number, h: number, d: number, x: number, y: number, z: number) => tiledBox(w, h, d, x, y, z, 12.8, 14.4);
-  const parts: THREE.BufferGeometry[] = [], lit: THREE.BufferGeometry[] = [];
+  return onWall(merge([
+    wall(W, FLOOR, D - arcade, 0, FLOOR / 2, -(D + arcade) / 2),
+    ...[-1, 1].flatMap((s) => [
+      wall(pier, FLOOR, arcade, s * (W - pier) / 2, FLOOR / 2, -arcade / 2),
+      wall(TOWER, H - FLOOR, CORRIDOR, s * (W - TOWER) / 2, (H + FLOOR) / 2, -CORRIDOR / 2),
+    ]),
+    wall(W, H - FLOOR, D - CORRIDOR, 0, (H + FLOOR) / 2, -(D + CORRIDOR) / 2),
+  ]), front);
+}
+
+/** Built around the middle of the front wall: x along it, z out towards the plaza. */
+function build(kit: boolean) {
+  const { front, arcade, pier, counters, tables, columns } = CAFETERIA, W = front.len;
+  const b = BLOCK, H = b.height, D = depth();
+  const sin = Math.sin(front.yaw), cos = Math.cos(front.yaw);
+  const middle = W - TOWER * 2, open = W - pier * 2;
+    const parts: THREE.BufferGeometry[] = [], lit: THREE.BufferGeometry[] = [];
   const add = (color: string, w: number, h: number, d: number, x: number, y: number, z: number) => parts.push(tint(box(w, h, d, x, y, z), color));
 
   for (let f = 1; f <= b.levels; f++) {
@@ -68,32 +89,25 @@ function build() {
     }
   }
   return {
-    shell: onWall(merge([
-      wall(W, FLOOR, D - arcade, 0, FLOOR / 2, -(D + arcade) / 2),
-      ...[-1, 1].flatMap((s) => [
-        wall(pier, FLOOR, arcade, s * (W - pier) / 2, FLOOR / 2, -arcade / 2),
-        wall(TOWER, H - FLOOR, CORRIDOR, s * (W - TOWER) / 2, (H + FLOOR) / 2, -CORRIDOR / 2),
-      ]),
-      wall(W, H - FLOOR, D - CORRIDOR, 0, (H + FLOOR) / 2, -(D + CORRIDOR) / 2),
-    ]), front),
-    rooms: onWall(tiledPlane(middle, H - FLOOR, 0, (H + FLOOR) / 2, 0.03 - CORRIDOR, 12.8, 14.4), front),
+    shell: kit ? null : cafeteriaShell(),
+    rooms: kit ? null : onWall(tiledPlane(middle, H - FLOOR, 0, (H + FLOOR) / 2, 0.03 - CORRIDOR, 12.8, 14.4), front),
     doors: onWall(new THREE.PlaneGeometry(4.9, 2.7).translate(0, 1.35, 0.03 - arcade), front),
     parts: onWall(merge(parts), front), lit: onWall(merge(lit), front), shelves: onWall(merge(shelves), front),
   };
 }
 
-export function CafeteriaBuilding() {
+export function CafeteriaBuilding({ kit = false }: { kit?: boolean }) {
   const evening = useStore((s) => s.evening);
-  const g = useMemo(build, []);
+  const g = useMemo(() => build(kit), [kit]);
   const tex = useMemo(() => ({ panel: panelWall(), rooms: windowWall('panel'), glow: glowMap(false), stall: stallWall() }), []);
   const { front, counters, arcade } = CAFETERIA, sin = Math.sin(front.yaw), cos = Math.cos(front.yaw);
   const sign = (out: number) => ({ x: front.x + sin * out, z: front.z + cos * out, yaw: front.yaw });
   return (
     <group>
-      <mesh geometry={g.shell} castShadow receiveShadow><meshStandardMaterial {...tex.panel} bumpScale={BUMP} /></mesh>
-      <mesh geometry={g.rooms} receiveShadow>
+      {g.shell && <mesh geometry={g.shell} castShadow receiveShadow><meshStandardMaterial {...tex.panel} bumpScale={BUMP} /></mesh>}
+      {g.rooms && <mesh geometry={g.rooms} receiveShadow>
         <meshStandardMaterial {...tex.rooms} bumpScale={BUMP} emissiveMap={tex.glow} emissive="#ffffff" emissiveIntensity={evening ? 1 : 0} />
-      </mesh>
+      </mesh>}
       <mesh geometry={g.parts} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.7} /></mesh>
       <mesh geometry={g.lit}><meshStandardMaterial color="#f7efe0" emissive="#ffc67a" emissiveIntensity={evening ? LAMP_GLOW : 0.4} /></mesh>
       <mesh geometry={g.doors}><meshStandardMaterial color="#7f95a6" emissive="#ffc67a" emissiveIntensity={evening ? 0.5 : 0} roughness={0.08} metalness={0.8} /></mesh>

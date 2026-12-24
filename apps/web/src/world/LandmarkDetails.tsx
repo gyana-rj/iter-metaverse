@@ -7,20 +7,30 @@ import { BUMP, FLOOR, curtainGlow, curtainWall } from './facades.ts';
 import { box, contains, merge, onWall, tiledPlane, tint, toShape, wallFrames, type Frame } from './geo.ts';
 import { finish, plasterMaterial, type Finish } from './plaster.ts';
 
-/** Everything lands in one of four merged meshes, so all the landmarks together cost four draw calls plus their signs. */
+/** Everything lands in one of three merged meshes, so all the landmarks together cost three draw calls plus their signs. */
 type Layer = 'solid' | 'glass' | 'lit';
 interface Board { text: string; bg: string; x: number; y: number; z: number; yaw: number; width: number; height: number }
 const CLEAR = 'rgba(0,0,0,0)';
 
-function build() {
+/** With the kit, real glazing and recesses (marks.ts) take the place of the painted glass. */
+function build(kit: boolean) {
   const layers: Record<Layer, THREE.BufferGeometry[]> = { solid: [], glass: [], lit: [] };
   const boards: Board[] = [];
   const on = (f: Frame) => ({
     /** Box `w` along the wall, `h` high, `d` deep; centred on side/y/out. */
-    box: (color: string, w: number, h: number, d: number, side: number, y: number, out: number, kind?: Finish) =>
+    box: (color: string, w: number, h: number, d: number, side: number, y: number, out: number, kind: Finish = 'stained') =>
       layers.solid.push(finish(tint(onWall(box(w, h, d, side, y, out), f), color), kind)),
     glass: (color: string, w: number, h: number, side: number, y: number, out: number) =>
-      layers.glass.push(tint(onWall(tiledPlane(w, h, side, y, out, 4.8, 9.6), f), color)),
+      { if (!kit) layers.glass.push(tint(onWall(tiledPlane(w, h, side, y, out, 4.8, 9.6), f), color)); },
+    /** Inside of a hole in the wall: back, ceiling, floor and cheeks. */
+    recess: (back: string, side: string, x0: number, x1: number, y0: number, y1: number, d: number, soffit = side, cheeks: Finish = 'stained') => {
+      const put = (color: string, w: number, h: number, dd: number, x: number, y: number, out: number, kind?: Finish) => layers.solid.push(finish(tint(onWall(box(w, h, dd, x, y, out), f), color), kind));
+      const w = x1 - x0, h = y1 - y0, x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+      put(back, w, h, 0.1, x, y, -d - 0.05);
+      put(soffit, w, 0.1, d, x, y1 + 0.05, -d / 2);
+      put(side, w, 0.1, d, x, y0 - 0.05, -d / 2);
+      for (const [at, s] of [[x0, -1], [x1, 1]] as const) put(side, 0.1, h, d, at + s * 0.05, y, -d / 2, cheeks);
+    },
     /** Dark mirror glass from `y` up, in slim metal frames. */
     shopfront: (w: number, h: number, side: number, y: number, out: number, panes: number) => {
       const bar = (bw: number, bh: number, s: number, by: number) => layers.solid.push(finish(tint(onWall(box(bw, bh, 0.07, side + s, y + by, out + 0.03), f), '#34383d')));
@@ -50,7 +60,7 @@ function build() {
   };
 
   for (const p of PILLARS) {
-    const f = on({ ...p, yaw: p.yaw ?? 0, len: p.w }), r = p.w / 2, turn = (r0: number, r1: number, h: number, y: number) => layers.solid.push(finish(tint(new THREE.CylinderGeometry(r1, r0, h, 16).translate(p.x, y + h / 2, p.z), '#f0ede6')));
+    const f = on({ ...p, yaw: p.yaw ?? 0, len: p.w }), r = p.w / 2, turn = (r0: number, r1: number, h: number, y: number) => layers.solid.push(finish(tint(new THREE.CylinderGeometry(r1, r0, h, 16).translate(p.x, y + h / 2, p.z), '#f0ede6'), 'stained'));
     turn(r, r * 0.92, p.h, 0);
     f.box('#c9c3b6', p.w + 0.22, 0.22, p.w + 0.22, 0, 0.11, 0);
     turn(r + 0.09, r + 0.02, 0.12, 0.22);
@@ -67,10 +77,21 @@ function build() {
     f.box('#c5cbd1', 7, 0.06, 0.06, 0, 7.5, 1.5);
     f.box('#c5cbd1', 7, 0.06, 0.06, 0, 7.15, 1.5);
     f.sign('ADMINISTRATIVE BLOCK', CLEAR, 0, 6.15, 3.14, 7.6, 1);
-    f.box('#9dbcd6', 5.2, 5.4, 0.12, 0, 2.7, 0.02);
-    f.lit('#2f353d', 4.2, 3.1, 0, 1.6, 0.1);
+    if (kit) {
+      // Deep lobby: a gallery opening above, the plaque and a pierced strip on the beam, then the way in.
+      f.recess('#e6e3dc', '#ece8df', -2.5, 2.5, 0.12, 5.1, 3.2);
+      f.box('#2f353d', 4.2, 1.3, 0.04, 0, 4.3, -3.18);
+      f.box('#c5cbd1', 4.2, 0.05, 0.05, 0, 4.05, -3.12);
+      f.box('#8d8468', 3.6, 0.3, 0.04, 0, 2.72, -3.18);
+      f.box('#9dbcd6', 0.04, 2.1, 1.4, -2.48, 1.3, -1.6);
+      f.box('#8f3848', 0.04, 0.9, 1.3, 2.48, 1.7, -1.6);
+      f.lit('#2f353d', 3.4, 2.4, 0, 1.32, -3.14);
+    } else {
+      f.box('#9dbcd6', 5.2, 5.4, 0.12, 0, 2.7, 0.02);
+      f.lit('#2f353d', 4.2, 3.1, 0, 1.6, 0.1);
+    }
     f.box('#2f353d', 5, 0.12, 1.2, 0, 0.06, 0.6);
-    f.sign('B  ADMINISTRATIVE BLOCK', '#1d5fb8', 0, 4.2, 0.12, 3, 0.6);
+    f.sign('B  ADMINISTRATIVE BLOCK', '#1d5fb8', 0, kit ? 3.3 : 4.2, kit ? -3.1 : 0.12, kit ? 2 : 3, 0.6);
     // Tall paired glazing with a white spandrel between.
     for (const [edge, sides] of [[4, [-3.4, 3.4]], [3, [-7, 0, 7]], [8, [0]]] as const) for (const s of sides) {
       const w = wall(edge);
@@ -98,16 +119,21 @@ function build() {
     louvers(south, -4.3, 4.3);
     south.box('#eef0ee', 8.6, FLOOR, 0.2, 0, FLOOR / 2, 0.05);
     south.glass('#8fa6b5', 2.6, 2.2, 1.4, 1.8, 0.2);
-    f.lit('#39444f', 3.6, 2.6, 0, 1.4, 0.18);
+    if (!kit) f.lit('#39444f', 3.6, 2.6, 0, 1.4, 0.18);
     f.glass('#a9c0d4', 2.4, 1.8, 5.6, 1.9, 0.18);
     f.sign('BANSURI GURU AUDITORIUM', '#455464', 0, 3.2, 0.22, 7, 0.6);
   });
 
   detail('DATA SCIENCE', (wall, front, b) => {
     const f = on(front), H = b.height;
+    if (kit) for (const e of [0, 2]) {
+      const w = wall(e);
+      w.box('#f6f6f2', 2.3, 2.4, 0.5, 0, H - 1.3, 0.2);
+      w.box('#5f6f7c', 2.6, 0.5, 0.8, 0, H - 0.1, 0.25);
+    }
     f.box('#f6f6f2', front.len, 2.4, 0.5, 0, H - 1.3, 0.2);
     f.glass('#4fb3ad', front.len - 1.2, 1.7, 0, H - 1.3, 0.47);
-    f.box('#aeb6bd', front.len + 0.4, 0.5, 0.8, 0, H - 0.1, 0.25);
+    f.box(kit ? '#5f6f7c' : '#aeb6bd', front.len + 0.4, 0.5, 0.8, 0, H - 0.1, 0.25);
     f.lit('#39444f', 2.6, 2.5, 0, 1.3, 0.08);
     for (const s of [-4.2, 4.2]) f.glass('#c9d6dd', 2.6, 1.9, s, 1.7, 0.08);
     f.sign('CENTRE FOR DATA SCIENCE', '#1c62b5', 0, 3.25, 0.3, 5, 0.6);
@@ -119,8 +145,8 @@ function build() {
 
   detail('C-BLOCK', (_wall, front) => {
     const f = on(front), LAVENDER = '#8f8dab';
-    f.box(LAVENDER, 19.4, 1.1, 4.4, 0, 4.4, 2.2, 'stained');
-    f.box(LAVENDER, 22, 0.95, 0.6, 0, 9.4, 3.9, 'stained');
+    f.box(LAVENDER, 19.4, 1.1, 4.4, 0, 4.4, 2.2);
+    f.box(LAVENDER, 22, 0.95, 0.6, 0, 9.4, 3.9);
     // Coping on top, a drip edge below, and joints between the cast panels.
     f.box('#a9a7bd', 19.6, 0.08, 4.5, 0, 4.98, 2.25);
     f.box('#7d7a98', 19.5, 0.07, 0.1, 0, 3.83, 4.42);
@@ -130,7 +156,7 @@ function build() {
     for (let s = -7.76; s < 9; s += 3.88) if (Math.abs(s) > 5) f.box('#66647f', 0.03, 1.1, 0.03, s, 4.4, 4.4);
     for (let s = -8.25; s < 9; s += 2.75) f.box('#66647f', 0.03, 0.95, 0.03, s, 9.4, 4.2);
     for (const s of [-9.7, 9.7]) for (const o of [1.5, 3]) f.box('#66647f', 0.03, 1.1, 0.03, s, 4.4, o);
-    for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9, 'stained');
+    for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9);
     f.sign('ACADEMIC BLOCK', CLEAR, 0, 4.42, 4.44, 9, 0.95);
     f.box('#22262b', 4.6, 3.6, 0.4, 0, 1.8, 0.1);
     f.lit('#10151b', 3.4, 2.8, 0, 1.4, 0.32);
@@ -152,21 +178,26 @@ function build() {
       f.box('#4a5c6c', frame.len, 0.5, 0.06, 0, 0.25, 0.09);
       f.box('#d9b53b', frame.len, 0.1, 0.07, 0, 0.55, 0.09);
       f.box('#7d8a96', frame.len, 0.16, 0.45, 0, FLOOR + 0.12, 0.25);
-      for (let s = -frame.len / 2 + 1.5; s < frame.len / 2 - 1; s += 1.7) f.box('#f1f3f4', 0.95, 0.65, 0.4, s, FLOOR + 0.55, 0.28);
-      for (let i = 1; i < n; i += 2) f.box('#7d8a96', 0.16, b.height - FLOOR, 0.16, (i - n / 2) * step, (b.height + FLOOR) / 2, 0.1);
+      if (!kit) for (let s = -frame.len / 2 + 1.5; s < frame.len / 2 - 1; s += 1.7) f.box('#f1f3f4', 0.95, 0.65, 0.4, s, FLOOR + 0.55, 0.28);
+      if (!kit) for (let i = 1; i < n; i += 2) f.box('#7d8a96', 0.16, b.height - FLOOR, 0.16, (i - n / 2) * step, (b.height + FLOOR) / 2, 0.1);
     }
     on(_front).sign('S-BLOCK  SPORTS COMPLEX', '#1a55a8', -6, 3.15, 0.2, 7, 0.65);
   });
 
   detail('CENTRAL LIBRARY', (wall, front, b) => {
     const f = on(front), H = b.height, S = 3; // the portal is centred on the steps
-    f.box('#6e747c', 8.4, 10.4, 0.1, S, 5.2, 0.02);
+    if (kit) {
+      f.recess('#6b8794', '#dfe1e5', S - 3.4, S + 3.4, 1.2, 9.6, 2.7, '#6e747c', 'stone');
+      f.box('#8f8e8c', 6.8, 1.1, 0.1, S, 0.6, -0.05);
+      f.box('#e9edf0', 0.12, 2.9, 0.12, S - 1.7, 2.65, -2.5);
+      f.box('#e9edf0', 0.12, 2.9, 0.12, S + 1.7, 2.65, -2.5);
+    } else f.box('#6e747c', 8.4, 10.4, 0.1, S, 5.2, 0.02);
     f.glass('#a9cbd8', 6.8, 8.4, S, 5.3, 0.1);
-    f.lit('#7fa3b2', 3.4, 2.6, S, 2.5, 0.14);
-    for (const k of [-1.7, 0, 1.7]) f.box('#c8cdd2', 0.1, 8.4, 0.12, S + k, 5.3, 0.16);
+    f.lit('#7fa3b2', 3.4, 2.6, S, 2.5, kit ? -2.52 : 0.14);
+    if (!kit) for (const k of [-1.7, 0, 1.7]) f.box('#c8cdd2', 0.1, 8.4, 0.12, S + k, 5.3, 0.16);
     for (const s of [S - 4.75, S + 4.75]) f.box('#f1f2f4', 1.1, H + 0.6, 0.9, s, (H + 0.6) / 2, 0.3);
-    f.box('#e4e5e8', 10.6, 0.9, 1, S, 10.8, 0.4);
-    f.sign('CENTRAL LIBRARY', '#1b5ca8', S, 4.2, 0.26, 4.4, 0.75);
+    if (!kit) f.box('#e4e5e8', 10.6, 0.9, 1, S, 10.8, 0.4);
+    f.sign('CENTRAL LIBRARY', '#1b5ca8', S, 4.2, kit ? -2.38 : 0.26, 4.4, 0.75);
     // Rear mirror wall on its royal-blue base.
     const rear = wall(2);
     rear.box('#1146a8', 15, 0.6, 0.35, 0, 0.3, 0.12);
@@ -177,7 +208,7 @@ function build() {
     yard.box('#e8e9ec', 4.2, H + 1.6, 1.2, 0, (H + 1.6) / 2, 0.5);
     yard.box('#1e70b8', 3.8, H + 0.6, 0.12, 0, (H + 0.6) / 2, 1.12);
     yard.glass('#4d9cc4', 3.3, H, 0, H / 2 + 0.2, 1.2);
-    for (let k = 1; k < 5; k++) for (const s of [-4, 4]) {
+    if (!kit) for (let k = 1; k < 5; k++) for (const s of [-4, 4]) {
       yard.box('#eef0f2', 3, 0.7, 1, s, k * FLOOR + 0.35, 0.4);
       yard.box('#ffffff', 3, 0.06, 0.06, s, k * FLOOR + 0.95, 0.88);
     }
@@ -188,7 +219,11 @@ function build() {
     for (const w of [f, rear]) for (const s of [-22.6, -9, 3, 23.4]) w.box(SLATE, 1.6, H + 0.8, 0.5, s, (H + 0.8) / 2, 0.1);
     for (const e of [1, 3]) wall(e).box(SLATE, 5, H + 0.8, 0.4, 0, (H + 0.8) / 2, 0.1);
     // E-Gallery: a lit ground-floor colonnade above tiled steps.
-    f.lit('#8f8a68', 17.6, 3, 13.5, 2.75, 0.06);
+    f.lit('#8f8a68', 17.6, 3, 13.5, 2.75, kit ? -2.15 : 0.06);
+    if (kit) {
+      f.recess('#d8d2b4', '#d8d2b4', 4.7, 22.3, 1.25, 4.25, 2.2);
+      for (const s of [6.6, 10.9, 16, 20.4]) f.box('#33362f', 2, 2.3, 0.06, s, 2.4, -2.1);
+    }
     f.box('#e8dfc6', 18.4, 0.5, 0.7, 13.5, 4.45, 0.3);
     for (let k = 0; k < 5; k++) f.box('#e8dfc6', 0.6, 3.1, 0.6, 13.5 + (k - 2) * 4.3, 2.75, 0.35);
     for (const y of [1.6, 1.85, 2.1]) for (const k of [-6.45, 6.45]) f.box('#bfc5cc', 3.6, 0.05, 0.05, 13.5 + k, y, 0.4);
@@ -198,7 +233,7 @@ function build() {
     for (let k = 1; k < b.levels; k++) {
       const y = k * FLOOR + 1.4;
       f.box('#f0f2f5', 5, 1, 1.7, 19.6, y, 0.85);
-      f.box('#2e3138', 4.4, 1.7, 0.1, 19.6, y + 1.35, 0.06);
+      if (!kit) f.box('#2e3138', 4.4, 1.7, 0.1, 19.6, y + 1.35, 0.06);
       for (const r of [0.75, 1]) f.box(RAIL, 5, 0.06, 0.06, 19.6, y + r, 1.65);
     }
     // Rear bay facing OYO Garden: fins over glass under a teal canopy.
@@ -239,9 +274,9 @@ function build() {
   return { solid: merge(layers.solid), glass: merge(layers.glass), lit: merge(layers.lit), boards };
 }
 
-export function LandmarkDetails() {
+export function LandmarkDetails({ kit = false }: { kit?: boolean }) {
   const evening = useStore((s) => s.evening), high = useStore((s) => s.quality === 'high');
-  const g = useMemo(build, []);
+  const g = useMemo(() => build(kit), [kit]);
   const plaster = useMemo(() => plasterMaterial(high), [high]);
   useEffect(() => () => plaster.dispose(), [plaster]);
   const curtain = useMemo(curtainWall, []), glow = useMemo(curtainGlow, []);

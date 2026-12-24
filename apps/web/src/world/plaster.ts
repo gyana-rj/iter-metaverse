@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FLOOR } from './facades.ts';
 import { levelled, metresPerTile, scan, scanNormals } from './textures.ts';
 
-/** How a wall is clad. `stained` is plain render that has caught years of rain. */
+/** How a wall is clad. `plain` render has a ledge at every floor and streaks below it; `stained` has none, so its streaks run all the way. */
 export const FINISH = { plain: 0, stone: 1, brick: 2, panels: 3, stained: 4 } as const;
 export type Finish = keyof typeof FINISH;
 /** Every geometry drawn with `plasterMaterial` needs this. */
@@ -43,7 +43,7 @@ export function plasterMaterial(high: boolean) {
       diffuseColor.rgb *= mix( vec3( 1.0 ), grain, 0.7 ) * mix( vec3( 1.0 ), broad, 0.55 );
       float patchy = broad.g - 1.0, streak = texture2D( plaster, vec2( vMetres.x * 0.9, vMetres.y * 0.045 ) ).g * level.g - 1.0;
       float below = fract( vPlace.y / ${FLOOR.toFixed(1)} + 0.02 ); // 1 just under a ledge
-      float drip = vFinish > 3.5 ? 0.3 + patchy : smoothstep( 0.55, 1.0, below );
+      float drip = vFinish > 0.5 ? 0.3 + patchy : smoothstep( 0.55, 1.0, below );
       diffuseColor.rgb *= 1.0 - vUpright * drip * clamp( 0.1 + streak * 1.6, 0.0, 0.3 );
       if ( vUpright > 0.3 ) {
         if ( vFinish > 0.5 && vFinish < 1.5 ) diffuseColor.rgb *= joints( vec2( 1.9, 0.3 ), 0.37, 0.016 );

@@ -15,11 +15,9 @@ import { me } from './net.ts';
 import { LocalPlayer, RemotePlayers } from './players/Players.tsx';
 import { useStore } from './store.ts';
 import { Buildings } from './world/Buildings.tsx';
-import { CafeteriaBuilding } from './world/Cafeteria.tsx';
 import { Courts } from './world/Courts.tsx';
 import { Foliage } from './world/Foliage.tsx';
 import { Ground } from './world/Ground.tsx';
-import { LandmarkDetails } from './world/LandmarkDetails.tsx';
 import { BackGate, Garden, Gate } from './world/Landmarks.tsx';
 import { Lighting } from './world/Lighting.tsx';
 import { Markers } from './world/Markers.tsx';
@@ -59,8 +57,6 @@ export function App() {
         <Lighting />
         <Ground />
         <Buildings />
-        <CafeteriaBuilding />
-        <LandmarkDetails />
         <Courts />
         <Gate />
         <BackGate />

@@ -4,7 +4,7 @@ Run it:  blender --background --python assets/blender/building_kit.py
 
 Units are game metres. Each part sits on a wall at y = 0 with its origin at the bottom middle:
 Blender X runs along the wall, Z is up, -Y sticks out of the wall and +Y goes into the building.
-In the game (+Y up) that is x along, y up, z out. apps/web/src/world/kit.ts places the parts.
+In the game (+Y up) that is x along, y up, z out. apps/web/src/world/kitPlan.ts places the parts.
 
 Colour and ambient occlusion are baked into the vertex colours. Alpha 1 means "take the wall's colour",
 alpha 0 means "keep this colour". Parts ending in _glass hold panes and lights, parts ending in _far are the distant versions.
@@ -269,6 +269,261 @@ def sunshade():
         shapes.panel(key(TRIM), [(s * w, 0, 0), (s * w, -o, 0), (s * w, -o, 0.07), (s * w, 0, 0.14)][::s])
 
 
+# ---------------------------------------------------------------- more windows
+
+def framed(w, h, d, colour, cols, rows, far, bar=0.045):
+    """Window frame with `cols` x `rows` panes at the back of an opening."""
+    x = w / 2
+    y0, y1 = d - 0.08, d - 0.01
+    if not far:
+        for a, b, c, e in ((-x, -x + bar, 0, h), (x - bar, x, 0, h), (-x + bar, x - bar, 0, bar), (-x + bar, x - bar, h - bar, h)):
+            block(colour, (a, b), (y0, y1), (c, e), 0, "Y")
+    for i in range(1, cols):
+        c = -x + i * w / cols
+        block(colour, (c - bar / 2, c + bar / 2), (y0 + 0.02, y1), (0, h), 0, "YzZ")
+    for j in range(1, rows):
+        c = j * h / rows
+        block(colour, (-x, x), (y0 + 0.02, y1), (c - bar / 2, c + bar / 2), 0, "YxX")
+
+
+TALL_W, TALL_H = 0.8, 1.9
+BOX = "#f0f2f5"
+
+
+def tall(far):
+    """Narrow window in a thick white box that stands out of the wall: E-Block, D-Block."""
+    w, h, d, t, o, b = TALL_W, TALL_H, 0.2, 0.15, 0.24, 0 if far else 0.018
+    x = w / 2
+    liner(w, h, d)
+    for s in (-1, 1):
+        block(BOX, tuple(sorted((s * x, s * (x + t)))), (-o, 0), (-t, h + t), b, "Y")
+    block(BOX, (-x, x), (-o, 0), (h, h + t), b, "YxX")
+    block(BOX, (-x, x), (-o, 0), (-t, 0), b, "YxX")
+    framed(w, h, d, FRAME, 1, 1 if far else 2, far)
+    if not far:
+        for i in range(1, 9):  # louvred lower half, as on the bridge side of E-Block
+            block(STEEL, (-x, x), (d - 0.13, d - 0.1), (i * 0.1, i * 0.1 + 0.02), 0, "xXY")
+
+
+PUNCH_W, PUNCH_H, PUNCH_DEEP = 0.85, 2.0, 0.42
+
+
+def punched(far):
+    """Deep plain slot with a sloping sill: A-Block, Library."""
+    w, h, d = PUNCH_W, PUNCH_H, PUNCH_DEEP
+    x = w / 2
+    n = 1 if far else 3
+    liner(w, h, d, cells=n)
+    shapes.panel(key(TRIM), [(-x, 0, 0.0), (x, 0, 0.0), (x, d, 0.14), (-x, d, 0.14)])
+    framed(w, h, d, FRAME, 1, 2, far)
+
+
+GRID_W, GRID_H = 1.6, 1.5
+
+
+def grid(far):
+    """White many-paned window: Admin, Auditorium lobby, F-Block."""
+    w, h, d, b = GRID_W, GRID_H, 0.2, 0 if far else 0.012
+    x = w / 2
+    liner(w, h, d)
+    block(TRIM, (-x - 0.08, x + 0.08), (-0.1, 0.03), (-0.08, 0), b, "Y")
+    framed(w, h, d, "#eef1f4", 2 if far else 4, 2 if far else 3, far, 0.05)
+
+
+VENT_W, VENT_H = 1.3, 0.75
+
+
+def vent(far):
+    """Top-hung window propped open: the stairs of S-Block."""
+    w, h, d = VENT_W, VENT_H, 0.2
+    x = w / 2
+    liner(w, h, d)
+    for s in (-1, 1):
+        c = s * w / 4
+        a = [(c - w / 4 + 0.02, 0.02, h), (c + w / 4 - 0.02, 0.02, h), (c + w / 4 - 0.02, -0.34, 0.12), (c - w / 4 + 0.02, -0.34, 0.12)]
+        shapes.panel(key("#5c7080"), [a[3], a[2], a[1], a[0]])
+        if not far:
+            for p, q in zip(a, a[1:] + a[:1]):
+                tube("#c9d0d6", p, q, 0.02, 4)
+
+
+GLAZING_W = 1.6
+
+
+def glazing(far):
+    """One floor of curtain wall. The bars take the wall colour, so they can be white, blue or black."""
+    x, d = GLAZING_W / 2, 0.02
+    for c, r in ((-x, 0.035), (0, 0.022), (x, 0.035)):
+        block(WALL, (c - r, c + r), (-0.09, d), (0, FLOOR), 0, "YzZ")
+    for j in range(0, 5, 2 if far else 1):
+        z = min(j * FLOOR / 4, FLOOR - 0.03)
+        block(WALL, (-x, x), (-0.07, d), (max(z - 0.025, 0), z + 0.03), 0, "YxX")
+
+
+def glazing_glass():
+    """Panes that lean a hair apart, so their reflections break along the bars."""
+    w, h = GLAZING_W / 2, FLOOR / 4
+    for i, j in product(range(2), range(4)):
+        k = 0.004 * ((i * 3 + j * 2) % 4)
+        x0, z0 = -GLAZING_W / 2 + i * w, j * h
+        sheet(f"#5b6d79>#8fa3ae>{z0}>{z0 + h}", (x0, -0.012 - k, z0), (w, 0, 0), (0, 0.004, h))
+
+
+# ---------------------------------------------------------------- more balconies, stair towers and parapets
+
+def slab(o=BALCONY_OUT, far=False, colour=TRIM):
+    block(colour, (-BALCONY_W / 2, BALCONY_W / 2), (-o, 0), (-0.16, 0.0), 0 if far else 0.015, "YxX")
+
+
+def balcony_bars(far):
+    """Open gallery: upright steel bars along the whole slab, and a slim column at one end. Neighbours join up."""
+    x, y = BALCONY_W / 2, -BALCONY_OUT + 0.08
+    slab(far=far)
+    for z in (0.12, 1.05):
+        block(STEEL, (-x, x), (y - 0.02, y + 0.02), (z - 0.02, z + 0.025), 0, "xX")
+    n = 7 if far else 24
+    for i in range(n):
+        c = -x + (i + 0.5) * BALCONY_W / n
+        block(STEEL, (c - 0.011, c + 0.011), (y - 0.011, y + 0.011), (0.12, 1.05), 0, "zZ")
+    block(TRIM, (-x - 0.11, -x + 0.11), (y - 0.1, y + 0.12), (0, FLOOR - 0.16), 0 if far else 0.015, "zZ")
+
+
+def balcony_jali(far):
+    """Screen of pierced blocks for privacy, under a solid handrail."""
+    x, y0, y1 = BALCONY_W / 2, -BALCONY_OUT, -BALCONY_OUT + 0.12
+    slab(far=far)
+    b = 0 if far else 0.012
+    block(TRIM, (-x, x), (y0 - 0.03, y1 + 0.03), (1.12, 1.22), b, "xX")
+    block(WALL, (-x, x), (y0, y1), (0, 0.12), 0, "zxX")
+    cols, rows = (6, 1) if far else (12, 4)
+    for i in range(cols + 1):
+        c = -x + i * BALCONY_W / cols
+        r = 0.05 if i % (cols // 3) == 0 else 0.022
+        c = min(max(c, -x + r), x - r)
+        block(WALL, (c - r, c + r), (y0, y1), (0.12, 1.12), 0, "zZ")
+    for j in range(1, rows):
+        z = 0.12 + j / rows
+        block(WALL, (-x, x), (y0 + 0.01, y1 - 0.01), (z - 0.022, z + 0.022), 0, "xX")
+    if far:
+        sheet("#4a4340", (-x, y1 - 0.02, 0.12), (BALCONY_W, 0, 0), (0, 0, 1.0))
+    for s in (-1, 1):
+        block(WALL, tuple(sorted((s * x, s * (x - 0.1)))), (y1, 0), (0, 1.12), b, "zYy")
+
+
+def balcony_box(far):
+    """Deep frame round the bay with a coloured panel for a parapet."""
+    x, o, b = BALCONY_W / 2, 0.75, 0 if far else 0.02
+    slab(o, far)
+    for s in (-1, 1):
+        block(TRIM, tuple(sorted((s * x, s * (x - 0.13)))), (-o, 0), (0, FLOOR - 0.16), b, "Yz")
+    block(WALL, (-x + 0.13, x - 0.13), (-o + 0.1, -o + 0.2), (0.06, 0.95), b, "xX")
+    tube(STEEL, (-x + 0.13, -o + 0.15, 1.08), (x - 0.13, -o + 0.15, 1.08), 0.025, 4 if far else 6)
+    if not far:
+        for i in range(4):
+            c = -1.05 + i * 0.7
+            tube(STEEL, (c, -o + 0.15, 0.94), (c, -o + 0.15, 1.08), 0.015, 4)
+
+
+def balcony_tubes(far):
+    """Low kerb under level white tubes: Library courtyard and the newer hostels."""
+    x, o, y = BALCONY_W / 2, BALCONY_OUT, -BALCONY_OUT + 0.07
+    block(TRIM, (-x, x), (-o, 0), (-0.2, 0.22), 0 if far else 0.02, "Y")
+    white = "#eceef0"
+    for z in ((0.62, 1.05) if far else (0.4, 0.56, 0.72, 0.88, 1.05)):
+        r = 0.026 if z > 1 else 0.016
+        tube(white, (-x + 0.05, y, z), (x - 0.05, y, z), r, 3 if far else 5)
+        for s in (-1, 1):
+            tube(white, (s * (x - 0.05), y, z), (s * (x - 0.05), 0, z), r, 3 if far else 5)
+    for i in range(2 if far else 4):
+        c = -x + 0.05 + i * (BALCONY_W - 0.1) / (1 if far else 3)
+        tube(white, (c, y, 0.2), (c, y, 1.05), 0.022, 4)
+
+
+def stair_jali(far):
+    """One floor of pierced screen blocks over a dark stair."""
+    x, y, h = STAIR_W / 2, -0.2, FLOOR
+    sheet("#3a3431", (-x, -0.02, 0), (STAIR_W, 0, 0), (0, 0, h))
+    for s in (-1, 1):
+        block(TRIM, tuple(sorted((s * x, s * (x - 0.14)))), (y - 0.04, 0), (0, h), 0 if far else 0.012, "YzZ")
+    block(TRIM, (-x + 0.14, x - 0.14), (y - 0.04, 0), (0, 0.24), 0 if far else 0.012, "YxX")
+    cols, rows = (4, 3) if far else (8, 9)
+    w, z0 = STAIR_W - 0.28, 0.24
+    for i in range(1, cols):
+        c = -w / 2 + i * w / cols
+        block(WALL, (c - 0.04, c + 0.04), (y, -0.03), (z0, h), 0, "YzZ")
+    for j in range(1, rows):
+        z = z0 + j * (h - z0) / rows
+        block(WALL, (-w / 2, w / 2), (y, -0.03), (z - 0.04, z + 0.04), 0, "YxX")
+    if not far:  # every other block is closed with a small lozenge
+        for i, j in product(range(cols), range(rows)):
+            if (i + j) % 2:
+                continue
+            c, z, r = -w / 2 + (i + 0.5) * w / cols, z0 + (j + 0.5) * (h - z0) / rows, 0.13
+            shapes.panel(key(WALL), [(c - r, y + 0.05, z), (c, y + 0.05, z - r), (c + r, y + 0.05, z), (c, y + 0.05, z + r)])
+
+
+def stair_slit(far):
+    """Tall blind tower with one narrow glazed slit and a landing window beside it."""
+    b = 0 if far else 0.015
+    for a, c in ((-1.05, -0.93), (-0.27, -0.15)):
+        block(TRIM, (a, c), (-0.18, 0), (0, FLOOR), b, "YzZ")
+    for z in ((0.0,) if far else (0.0, 1.2, 2.4)):
+        block(TRIM, (-0.93, -0.27), (-0.08, 0), (z, z + 0.07), 0, "YxX")
+    for a, c, z0, z1 in ((0.45, 1.25, 1.52, 1.6), (0.45, 1.25, 2.4, 2.48), (0.37, 0.45, 1.52, 2.48), (1.25, 1.33, 1.52, 2.48)):
+        block(TRIM, (a, c), (-0.14, 0), (z0, z1), b, "Y")
+    block(SHADE, (-STAIR_W / 2, STAIR_W / 2), (-0.02, 0), (0.02, 0.06), 0, "YxX")  # pour line at each floor
+
+
+def stair_slit_glass():
+    pane(-0.93, -0.27, 0, FLOOR, -0.02)
+    pane(0.45, 1.25, 1.6, 2.4, -0.02)
+
+
+def stair_fins(far):
+    """Upright fins in front of full glazing."""
+    x, n = STAIR_W / 2, 6 if far else 11
+    for i in range(n):
+        c = -x + 0.05 + i * (STAIR_W - 0.1) / (n - 1)
+        block(TRIM, (c - 0.045, c + 0.045), (-0.34, -0.03), (0, FLOOR), 0 if far else 0.01, "YzZ")
+    block(FRAME, (-x, x), (-0.1, 0), (0, 0.22), 0, "YxX")
+
+
+def stair_fins_glass():
+    for i in range(3):
+        pane(-STAIR_W / 2 + i * STAIR_W / 3, -STAIR_W / 2 + (i + 1) * STAIR_W / 3, 0, FLOOR, -0.012 - 0.004 * i)
+
+
+def parapet_rail(far):
+    """Low coping with a pipe rail for a roof people use."""
+    block(TRIM, (-1, 1), (-0.07, 0.25), (0, 0.08), 0 if far else 0.02, "xX")
+    for z in (0.35, 0.62):
+        tube(STEEL, (-1, 0.09, z), (1, 0.09, z), 0.026, 3 if far else 5)
+    for c in ((0,) if far else (-0.5, 0.5)):
+        tube(STEEL, (c, 0.09, 0.08), (c, 0.09, 0.62), 0.026, 4)
+
+
+def parapet_jali(far):
+    """Row of pierced blocks under a second coping."""
+    b = 0 if far else 0.015
+    block(TRIM, (-1, 1), (-0.06, 0.26), (0, 0.08), b, "xX")
+    n = 4 if far else 8
+    for i in range(n):
+        c = -1 + (i + 0.5) * 2 / n
+        block(WALL, (c - 0.05, c + 0.05), (0.02, 0.16), (0.08, 0.46), 0, "zZ")
+    block(TRIM, (-1, 1), (-0.09, 0.27), (0.46, 0.56), b, "xX")
+
+
+def parapet_deep(far):
+    """Flat roof slab that sails out past the wall and throws a deep shadow."""
+    block(TRIM, (-1, 1), (-0.55, 0.29), (-0.02, 0.17), 0 if far else 0.025, "xX")
+    block(SHADE, (-1, 1), (-0.5, -0.46), (-0.05, -0.02), 0, "xXZ")
+
+
+def fin(far):
+    """One floor of upright concrete fin between two bays."""
+    block(TRIM, (-0.07, 0.07), (-0.42, 0), (0, FLOOR), 0 if far else 0.018, "YzZ")
+
+
 def ac_unit(far):
     x, z0, z1, y0, y1 = 0.42, 0, 0.58, -0.44, -0.12
     block("#dcdad2", (-x, x), (y0, y1), (z0, z1), 0 if far else 0.025)
@@ -342,6 +597,19 @@ PARTS = {
     "ac_unit_far": (lambda: ac_unit(True), None),
     "drainpipe": (lambda: drainpipe(False), None),
     "drainpipe_far": (lambda: drainpipe(True), None),
+    **{name + end: ((lambda make=make, far=bool(end): make(far)), hole) for name, make, hole in (
+        ("tall", tall, (TALL_W / 2, 0, TALL_H)), ("punched", punched, (PUNCH_W / 2, 0, PUNCH_H)), ("grid", grid, (GRID_W / 2, 0, GRID_H)), ("vent", vent, (VENT_W / 2, 0, VENT_H)),
+        ("glazing", glazing, None), ("balcony_bars", balcony_bars, None), ("balcony_jali", balcony_jali, None), ("balcony_box", balcony_box, None), ("balcony_tubes", balcony_tubes, None),
+        ("stair_jali", stair_jali, None), ("stair_slit", stair_slit, None), ("stair_fins", stair_fins, None),
+        ("parapet_rail", parapet_rail, "bare"), ("parapet_jali", parapet_jali, "bare"), ("parapet_deep", parapet_deep, "bare"), ("fin", fin, None),
+    ) for end in ("", "_far")},
+    "tall_glass": (lambda: pane(-TALL_W / 2, TALL_W / 2, 0, TALL_H, 0.17), "bare"),
+    "punched_glass": (lambda: pane(-PUNCH_W / 2, PUNCH_W / 2, 0.1, PUNCH_H, PUNCH_DEEP - 0.03), "bare"),
+    "grid_glass": (lambda: pane(-GRID_W / 2, GRID_W / 2, 0, GRID_H, 0.17), "bare"),
+    "vent_glass": (lambda: pane(-VENT_W / 2, VENT_W / 2, 0, VENT_H, 0.18), "bare"),
+    "glazing_glass": (glazing_glass, "bare"),
+    "stair_slit_glass": (stair_slit_glass, "bare"),
+    "stair_fins_glass": (stair_fins_glass, "bare"),
     "water_tank": (lambda: water_tank(False), "bare"),
     "water_tank_far": (lambda: water_tank(True), "bare"),
 }
@@ -457,7 +725,7 @@ def finish():
         o = bpy.data.objects.new(name, mesh)
         group.objects.link(o)
         # Laid out in rows to look at; export puts them back on the origin.
-        o.location = ((slot % 6) * 4.5, -(slot // 6) * 5, 0)
+        o.location = ((slot % 10) * 4.5, -(slot // 10) * 5, 0)
     bpy.context.view_layer.update()
 
 
