@@ -1,4 +1,4 @@
-// Screenshots and costs at the five fixed views of the visual pass. Needs the web dev server and Playwright, which is not a project dependency:
+// Screenshots and costs at the fixed views of the visual pass. Needs the web dev server and Playwright, which is not a project dependency:
 //   PLAYWRIGHT=/path/to/node_modules/playwright node scripts/shots.mjs <out folder> [url]
 // Options (env): QUALITY=high|balanced|both, TIME=day|evening|both, SIZE=1440x810, ONLY=spawn,futsal, HUD=1, COST=0 (pictures only, safe to run several at once), EXTRA='{"name":[x,y,z,lookX,lookY,lookZ,meX,meZ]}'
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,8 @@ const VIEWS = {
   'oyo-garden': [77, 2.4, 87.5, 55, 2.6, 72, 70, 84],
   futsal: [24.5, 3.2, -25.5, 48, 2.6, -37, 27, -27],
   'hostel-street': [40.6, 2.5, -65.5, 45.4, 5.8, -84, 42.2, -73],
+  'e-block': [31.5, 2.4, 27.5, 50, 7.6, 43, 36.5, 34],
+  library: [-20.5, 2.4, -7.5, -14.2, 6.4, 12, -17.8, 0.5],
   ...(EXTRA && JSON.parse(EXTRA)),
 };
 const both = (v, a, b) => (v === 'both' ? [a, b] : [v]);

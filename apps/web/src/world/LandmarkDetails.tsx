@@ -1,10 +1,11 @@
 import { BUILDINGS, PILLARS, STEPS, type Building, type Vec2 } from '@iter/shared';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
 import { Sign } from './Buildings.tsx';
-import { BUMP, FLOOR, curtainWall } from './facades.ts';
+import { BUMP, FLOOR, curtainGlow, curtainWall } from './facades.ts';
 import { box, contains, merge, onWall, tiledPlane, tint, toShape, wallFrames, type Frame } from './geo.ts';
+import { finish, plasterMaterial, type Finish } from './plaster.ts';
 
 /** Everything lands in one of four merged meshes, so all the landmarks together cost four draw calls plus their signs. */
 type Layer = 'solid' | 'glass' | 'lit';
@@ -16,15 +17,25 @@ function build() {
   const boards: Board[] = [];
   const on = (f: Frame) => ({
     /** Box `w` along the wall, `h` high, `d` deep; centred on side/y/out. */
-    box: (color: string, w: number, h: number, d: number, side: number, y: number, out: number, layer: Layer = 'solid') =>
-      layers[layer].push(tint(onWall(box(w, h, d, side, y, out), f), color)),
+    box: (color: string, w: number, h: number, d: number, side: number, y: number, out: number, kind?: Finish) =>
+      layers.solid.push(finish(tint(onWall(box(w, h, d, side, y, out), f), color), kind)),
     glass: (color: string, w: number, h: number, side: number, y: number, out: number) =>
       layers.glass.push(tint(onWall(tiledPlane(w, h, side, y, out, 4.8, 9.6), f), color)),
+    /** Dark mirror glass from `y` up, in slim metal frames. */
+    shopfront: (w: number, h: number, side: number, y: number, out: number, panes: number) => {
+      const bar = (bw: number, bh: number, s: number, by: number) => layers.solid.push(finish(tint(onWall(box(bw, bh, 0.07, side + s, y + by, out + 0.03), f), '#34383d')));
+      // The whole sheet shows one clean pane of the curtain wall texture: the frames here are real.
+      const g = new THREE.PlaneGeometry(w, h).translate(side, y + h / 2, out), uv = g.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.1 + uv.getX(i) * 0.05, 0.55 + uv.getY(i) * 0.05);
+      layers.glass.push(tint(onWall(g, f), '#4a5f6b'));
+      for (let i = 0; i <= panes; i++) bar(0.05, h, (i / panes - 0.5) * w, h / 2);
+      for (const at of [0.03, h * 0.72, h - 0.03]) bar(w, 0.05, 0, at);
+    },
     lit: (color: string, w: number, h: number, side: number, y: number, out: number) =>
       layers.lit.push(tint(onWall(new THREE.PlaneGeometry(w, h).translate(side, y, out), f), color)),
     /** Slab whose plan is a polygon of [along the wall, out from it]. */
     slab: (color: string, plan: Vec2[], y: number, h: number) =>
-      layers.solid.push(tint(onWall(new THREE.ExtrudeGeometry(toShape(plan), { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y, 0), f), color)),
+      layers.solid.push(finish(tint(onWall(new THREE.ExtrudeGeometry(toShape(plan), { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y, 0), f), color))),
     sign: (text: string, bg: string, side: number, y: number, out: number, width: number, height: number) => {
       const s = Math.sin(f.yaw), c = Math.cos(f.yaw);
       boards.push({ text, bg, x: f.x + c * side + s * out, y, z: f.z - s * side + c * out, yaw: f.yaw, width, height });
@@ -38,7 +49,14 @@ function build() {
     draw((edge) => on(edge === b.front ? front : walls[edge] ?? front), front, b);
   };
 
-  for (const p of PILLARS) layers.solid.push(tint(new THREE.CylinderGeometry(p.w / 2, p.w / 2, p.h, 12).translate(p.x, p.h / 2, p.z), '#f0ede6'));
+  for (const p of PILLARS) {
+    const f = on({ ...p, yaw: p.yaw ?? 0, len: p.w }), r = p.w / 2, turn = (r0: number, r1: number, h: number, y: number) => layers.solid.push(finish(tint(new THREE.CylinderGeometry(r1, r0, h, 16).translate(p.x, y + h / 2, p.z), '#f0ede6')));
+    turn(r, r * 0.92, p.h, 0);
+    f.box('#c9c3b6', p.w + 0.22, 0.22, p.w + 0.22, 0, 0.11, 0);
+    turn(r + 0.09, r + 0.02, 0.12, 0.22);
+    // The tall ones pass through the portico, so they get a cap under each beam.
+    for (const top of p.h > 7 ? [3.85, 8.92] : [p.h]) { turn(r * 0.95, r + 0.1, 0.16, top - 0.3); f.box('#e6e2d8', p.w + 0.24, 0.14, p.w + 0.24, 0, top - 0.07, 0); }
+  }
 
   detail('ADMIN BLOCK', (wall, front) => {
     const f = on(front);
@@ -101,13 +119,22 @@ function build() {
 
   detail('C-BLOCK', (_wall, front) => {
     const f = on(front), LAVENDER = '#8f8dab';
-    f.box(LAVENDER, 19.4, 1.1, 4.4, 0, 4.4, 2.2);
-    f.box(LAVENDER, 22, 0.95, 0.6, 0, 9.4, 3.9);
-    for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9);
+    f.box(LAVENDER, 19.4, 1.1, 4.4, 0, 4.4, 2.2, 'stained');
+    f.box(LAVENDER, 22, 0.95, 0.6, 0, 9.4, 3.9, 'stained');
+    // Coping on top, a drip edge below, and joints between the cast panels.
+    f.box('#a9a7bd', 19.6, 0.08, 4.5, 0, 4.98, 2.25);
+    f.box('#7d7a98', 19.5, 0.07, 0.1, 0, 3.83, 4.42);
+    for (const s of [-9.72, 9.72]) f.box('#7d7a98', 0.1, 0.07, 4.4, s, 3.83, 2.2);
+    f.box('#a9a7bd', 22.2, 0.07, 0.72, 0, 9.9, 3.9);
+    f.box('#7d7a98', 22.1, 0.06, 0.08, 0, 8.9, 4.22);
+    for (let s = -7.76; s < 9; s += 3.88) if (Math.abs(s) > 5) f.box('#66647f', 0.03, 1.1, 0.03, s, 4.4, 4.4);
+    for (let s = -8.25; s < 9; s += 2.75) f.box('#66647f', 0.03, 0.95, 0.03, s, 9.4, 4.2);
+    for (const s of [-9.7, 9.7]) for (const o of [1.5, 3]) f.box('#66647f', 0.03, 1.1, 0.03, s, 4.4, o);
+    for (const s of [-10.7, 10.7]) f.box(LAVENDER, 0.6, 0.95, 4, s, 9.4, 1.9, 'stained');
     f.sign('ACADEMIC BLOCK', CLEAR, 0, 4.42, 4.44, 9, 0.95);
     f.box('#22262b', 4.6, 3.6, 0.4, 0, 1.8, 0.1);
     f.lit('#10151b', 3.4, 2.8, 0, 1.4, 0.32);
-    for (const s of [-4.1, 4.1]) f.glass('#3f8fc4', 3.4, 3.2, s, 1.75, 0.12);
+    for (const s of [-4.1, 4.1]) f.shopfront(3.4, 3.2, s, 0.15, 0.12, 3);
     f.sign('COMPUTER SCIENCE & ENGINEERING', '#1e4d92', 0, 3.2, 0.34, 4, 0.4);
     for (const s of [-6, 0, 6]) f.lit('#e9e4d6', 1.4, 0.1, s, 3.86, 4.42);
   });
@@ -213,14 +240,16 @@ function build() {
 }
 
 export function LandmarkDetails() {
-  const evening = useStore((s) => s.evening);
+  const evening = useStore((s) => s.evening), high = useStore((s) => s.quality === 'high');
   const g = useMemo(build, []);
-  const curtain = useMemo(curtainWall, []);
+  const plaster = useMemo(() => plasterMaterial(high), [high]);
+  useEffect(() => () => plaster.dispose(), [plaster]);
+  const curtain = useMemo(curtainWall, []), glow = useMemo(curtainGlow, []);
   return (
     <group>
-      <mesh geometry={g.solid} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.85} /></mesh>
+      <mesh geometry={g.solid} material={plaster} castShadow receiveShadow />
       <mesh geometry={g.glass}>
-        <meshStandardMaterial vertexColors {...curtain} bumpScale={BUMP} emissiveMap={curtain.map} emissive="#5fa8d8" emissiveIntensity={evening ? 0.3 : 0} />
+        <meshStandardMaterial vertexColors {...curtain} bumpScale={BUMP} emissiveMap={glow} emissive="#ffffff" emissiveIntensity={evening ? 0.8 : 0} />
       </mesh>
       <mesh geometry={g.lit}><meshStandardMaterial vertexColors emissive="#ffc27a" emissiveIntensity={evening ? 0.75 : 0.02} roughness={0.5} /></mesh>
       {g.boards.map((b) => <Sign key={b.text} {...b} />)}

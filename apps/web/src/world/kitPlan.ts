@@ -1,4 +1,4 @@
-import type { Building } from '@iter/shared';
+import { AREAS, type Building, lineDistance } from '@iter/shared';
 import { BAY, FLOOR } from './facades.ts';
 import { wallFrames, type Frame } from './geo.ts';
 
@@ -21,6 +21,10 @@ const LOBBY = 6.4;
 
 const chance = (...n: number[]) => { const s = Math.sin(n.reduce((sum, v, i) => sum + v * [12.9898, 78.233, 37.719][i]!, 1)) * 43758.5453; return s - Math.floor(s); };
 
+/** The chase camera squeezes between the futsal cage and the walls round it, so nothing may stick out of those. */
+const PITCH = AREAS.find((a) => a.kind === 'futsal')!.polygon, ALLEY = 9;
+const besidePitch = (f: Frame) => [-0.5, -0.25, 0, 0.25, 0.5].some((t) => lineDistance(f.x + Math.cos(f.yaw) * f.len * t, f.z - Math.sin(f.yaw) * f.len * t, [...PITCH, PITCH[0]!]) < ALLEY);
+
 /** Chooses parts for every wall from its length, the number of floors and which side is the front. */
 export function planWalls(b: Building, towers: readonly Tower[]): Wall[] {
   const frames = wallFrames(b), hostel = b.kind === 'hostel' || b.kind === 'ladies';
@@ -28,7 +32,7 @@ export function planWalls(b: Building, towers: readonly Tower[]): Wall[] {
   const front = frames.indexOf(frames.reduce((a, f) => (near(f) < near(a) ? f : a)));
   const longest = frames.reduce((a, f, i) => (i !== front && f.len > (frames[a]?.len ?? 0) ? i : a), -1);
   return frames.map((frame, n) => {
-    const { len } = frame, isFront = n === front, holes: Hole[] = [], parts: Placed[] = [];
+    const { len } = frame, isFront = n === front, clear = besidePitch(frame), holes: Hole[] = [], parts: Placed[] = [];
     const put = (part: Part, side: number, y: number, wide = 1, out = 0) => parts.push({ part, side, y, out, wide });
     const open = (part: keyof typeof OPENING, side: number, y: number, wide = 1) => {
       const { w, h } = OPENING[part];
@@ -60,14 +64,23 @@ export function planWalls(b: Building, towers: readonly Tower[]): Wall[] {
           continue;
         }
         open('window', side, y + SILL, wide);
-        put('sunshade', side, y + SILL + OPENING.window.h + 0.17, wide);
+        if (!clear) put('sunshade', side, y + SILL + OPENING.window.h + 0.17, wide);
         if (hostel || f === 0) put('grille', side, y + SILL, wide);
-        if (f > 0 && chance(n, i, f) < (hostel ? 0.4 : 0.3)) put('ac_unit', side, y + 0.18);
+        if (!clear && f > 0 && chance(n, i, f) < (hostel ? 0.4 : 0.3)) put('ac_unit', side, y + 0.18);
       }
     }
-    if (len > 6) for (let f = 0; f < b.levels; f++) put('drainpipe', len / 2 - 0.16, f * FLOOR);
+    if (len > 6 && !clear) for (let f = 0; f < b.levels; f++) put('drainpipe', len / 2 - 0.16, f * FLOOR);
     return { frame, front: isFront, holes, parts };
   });
 }
-/** Whether somebody has the light on in the evening. */
-export const lit = (wall: number, p: Placed) => chance(wall, Math.round(p.side * 10), Math.round(p.y)) < 0.55;
+
+const GLAZED = new Set<Part>(['window', 'corridor', 'stair', 'door']), LIT = 0.4;
+/** The panes of one wall with the light on in the evening: two in every five neighbours along a floor, picked at random. */
+export function lights(wall: number, parts: readonly Placed[]) {
+  const panes = parts.filter((p) => GLAZED.has(p.part)).sort((a, b) => a.y - b.y || a.side - b.side), on = new Set<Placed>();
+  for (let i = 0; i < panes.length; i += 5) {
+    const five = panes.slice(i, i + 5).map((p) => ({ p, at: chance(wall, Math.round(p.side * 10), Math.round(p.y)) })).sort((a, b) => a.at - b.at);
+    for (const { p } of five.slice(0, Math.round(five.length * LIT))) on.add(p);
+  }
+  return on;
+}

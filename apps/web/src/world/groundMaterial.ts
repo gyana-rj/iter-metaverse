@@ -5,14 +5,14 @@ import { levelled, metresPerTile, scan, scanNormals } from './textures.ts';
 const col = (c: string) => new THREE.Color(c);
 /** What each surface adds to the shared ground shader. `m` is the ground map: r wear, g patches, b shade. */
 const KINDS = {
-  // Two scales of the same scan, turned against each other, hide the tile. Dry patches and bare earth break up the green.
-  grass: { scan: 'grass', tint: '#7f8150', body: `
+  // Two scales of the same scan, turned against each other, hide the tile. About 15% is dry or bare, mostly along paths and roads.
+  grass: { scan: 'grass', tint: '#66823f', body: `
     vec3 a = tint * mix( detail( p ), detail( turn * p * 0.43 ), 0.45 );
     vec3 straw = strawTint * dry( p );
     float ragged = ( lum( dry( p * 0.31 ) ) - 1.0 ) * 0.55 + ( lum( dry( p ) ) - 1.0 ) * 0.25;
-    a = mix( a, straw, smoothstep( 0.44, 0.7, m.g + ragged * 0.5 - lush ) * 0.72 );
+    a = mix( a, straw, smoothstep( 0.62, 0.86, m.g + m.r * 0.75 + ragged * 0.5 - lush ) * 0.7 );
     vec3 earth = earthTint * dry( p * 0.8 );
-    a = mix( a, earth, smoothstep( 0.24, 0.62, m.r + ragged ) * 0.85 );` },
+    a = mix( a, earth, smoothstep( 0.34, 0.75, m.r + ragged - lush ) * 0.8 );` },
   road: { scan: 'concrete', tint: '#a9a196', body: `
     vec3 a = tint * mix( detail( p ), detail( turn * p * 0.37 ), 0.4 );
     // Slabs were poured on different days; joints are thin and half filled with dust.

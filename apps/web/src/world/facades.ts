@@ -138,7 +138,7 @@ export function glowMap(balcony: boolean) {
     c.fillStyle = '#000';
     c.fillRect(0, 0, S, S);
     for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
-      if ((i * 7 + j * 5) % 5 < 2) continue;
+      if ((i * 7 + j * 5) % 5 > 1) continue; // two rooms in five have the light on
       const x = i * B, y = j * B;
       if (balcony) {
         // The tube light is bright enough to bloom; the room and the wall it washes are not.
@@ -196,6 +196,18 @@ export function curtainWall() {
       r.strokeRect(i * 64, j * 64, 64, 64);
     }
   });
+}
+
+/** Rooms behind the curtain wall in the evening: two panes in five are lit. */
+export function curtainGlow() {
+  return repeating(canvasTexture(64, 128, (c) => {
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 4; i++) {
+      c.fillStyle = (i * 7 + j * 3 + (j >> 1)) % 5 < 2 ? ['#c98c48', '#b0783c'][(i + j) % 2]! : '#141a26';
+      c.fillRect(i * 16, j * 16, 16, 16);
+    }
+    c.fillStyle = '#4e3820'; // the pane that shop fronts stretch over a whole lobby
+    c.fillRect(0, 48, 16, 16);
+  }));
 }
 
 /** Brick shop front with lit shelves. */

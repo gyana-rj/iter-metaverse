@@ -62,7 +62,7 @@ function tree() {
   for (const [x, y, z, r] of crowns) {
     const mid = new THREE.Vector3(x, y, z);
     limb(0.1, 0.04, fork, mid);
-    parts.push(tint(solid(new THREE.IcosahedronGeometry(r * 0.72, 1).scale(1, 0.8, 1).translate(x, y, z)), '#38452a'));
+    parts.push(tint(solid(new THREE.IcosahedronGeometry(r * 0.72, 1).scale(1, 0.8, 1).translate(x, y, z)), '#2f4724'));
     for (let i = 0; i < 15; i++) {
       const up = 1 - (2 * (i + 0.5)) / 15, a = i * 2.39996 + x, flat = Math.sqrt(1 - up * up);
       const out = new THREE.Vector3(Math.cos(a) * flat, up * 0.8, Math.sin(a) * flat), size = r * (1.05 + rnd() * 0.35);
@@ -76,7 +76,7 @@ function tree() {
         uv.setY(k, 0.2 + uv.getY(k) * 0.8);
       }
       const high = (y + out.y * r - 2.4) / 3;
-      parts.push(tint(g, `#${new THREE.Color('#56683a').lerp(new THREE.Color('#98a060'), THREE.MathUtils.clamp(high, 0, 1) * 0.8 + rnd() * 0.2).getHexString()}`));
+      parts.push(tint(g, `#${new THREE.Color('#47682c').lerp(new THREE.Color('#7fa048'), THREE.MathUtils.clamp(high, 0, 1) * 0.8 + rnd() * 0.2).getHexString()}`));
     }
   }
   return merge(parts);
@@ -92,7 +92,7 @@ function frond(yaw: number, tier: number) {
   g.computeVertexNormals();
   const n = g.getAttribute('normal');
   for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
-  return tint(g.rotateY(yaw), ['#67793f', '#7a8a4a', '#566a37'][tier]!);
+  return tint(g.rotateY(yaw), ['#4b7a30', '#5b8c3a', '#3f6a2b'][tier]!);
 }
 
 // shortcut: shadows use three's own depth material, so they do not sway; the drift is a few centimetres. Give the meshes a customDepthMaterial if the wind gets stronger.
@@ -102,7 +102,7 @@ export function Foliage() {
     palm: merge([
       tint(new THREE.CylinderGeometry(0.1, 0.17, 4.4, 9).translate(0, 2.2, 0), '#8d8371'),
       ...Array.from({ length: 9 }, (_, i) => tint(new THREE.CylinderGeometry(0.15 - i * 0.004, 0.13 - i * 0.004, 0.07, 9).translate(0, 0.5 + i * 0.45, 0), '#756b5b')), // leaf scars
-      tint(new THREE.CylinderGeometry(0.11, 0.12, 0.9, 7).translate(0, 4.5, 0), '#7f8c55'),
+      tint(new THREE.CylinderGeometry(0.11, 0.12, 0.9, 7).translate(0, 4.5, 0), '#6d9049'),
       ...Array.from({ length: 14 }, (_, i) => frond((i / 14) * Math.PI * 2 + (i % 2) * 0.2, i % 3)),
     ]),
   }), []);

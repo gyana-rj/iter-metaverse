@@ -62,7 +62,7 @@ Bots play in every match with fewer than two people a side. Keep `GATES` odd: on
 
 ## Graphics presets
 
-The top-left panel has a **Graphics** switch. **High** (the desktop default) adds ambient occlusion, bloom, clouds, sharper shadows and denser grass. **Balanced (Mobile)** (the default on touch screens) skips those and never downloads the post-processing code. Both use the same sky, materials and lighting, all drawn in code. If High is too slow, it first swaps 4x multisampling for SMAA, then lowers the resolution.
+The top-left panel has a **Graphics** switch. **High** (the desktop default) adds ambient occlusion, bloom, evening clouds, sharper shadows and denser grass. **Balanced (Mobile)** (the default on touch screens) skips those and never downloads the post-processing code. Both use the same sky, materials and lighting, all drawn in code. If High is too slow, it first swaps 4x multisampling for SMAA, then lowers the resolution.
 
 `three` is held at 0.187 because `postprocessing` 6.39 does not support 0.188 yet.
 
@@ -83,7 +83,7 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. `apps/web/src/world/kitPlan.ts` decides which part goes where on a wall. Buildings listed in `KIT` (`Buildings.tsx`) use it; if the model cannot load they keep the plain look.
 
-**Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs five fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
+**Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs seven fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
 
 **Everything else** (gates, OYO Garden, cricket ground, Cafeteria stalls and tables): change `PROCEDURAL` at the top of `scripts/convert-map.ts` and run `pnpm map:convert`. It stops with an error if something overlaps a building or road, or cannot be reached on foot.
 

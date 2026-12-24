@@ -55,7 +55,7 @@ export function groundMap() {
   const soft = (pts: readonly Vec2[], inner: number, outer: number, strength: number, channel: 'r' | 'b', closed = false) => {
     for (let i = 0; i < STEPS; i++) s.line(pts, inner + ((outer - inner) * (i + 1)) / STEPS, step(Math.round((255 * strength) / STEPS), channel), closed);
   };
-  for (const r of ROADS) soft(r.points, r.width, r.width + (r.kind === 'path' ? 2.2 : 2.6), r.kind === 'path' ? 0.95 : 0.7, 'r');
+  for (const r of ROADS) soft(r.points, r.width, r.width + 5, r.kind === 'path' ? 0.95 : 0.8, 'r');
   soft(GARDEN.walkway, 1.7, 3, 0.5, 'r');
   for (const b of BUILDINGS) {
     soft(b.polygon, 3, 5.4, 0.4, 'r', true);

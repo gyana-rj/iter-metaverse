@@ -110,7 +110,7 @@ export function Garden() {
   const g = useMemo(() => {
     const slabs = [...GARDEN.terraces, ...GARDEN.platforms], parts: THREE.BufferGeometry[] = [];
     const add = (color: string, geo: THREE.BufferGeometry) => parts.push(tint(geo, color));
-    const hedge = (r: number, x: number, y: number, z: number, color = '#64793c') => add(color, new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z));
+    const hedge = (r: number, x: number, y: number, z: number, color = '#568a30') => add(color, new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z));
     for (const s of slabs) {
       add('#bfb9ac', box(s.w, 0.14, s.d, s.x, s.h - 0.07, s.z));
       add('#585c60', box(s.w - 0.3, s.h - 0.14, s.d - 0.3, s.x, (s.h - 0.14) / 2, s.z)); // recessed toe-kick

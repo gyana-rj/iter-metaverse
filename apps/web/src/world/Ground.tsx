@@ -131,14 +131,14 @@ export function Ground() {
     ]),
     field: new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.06, (z0 + z1) / 2),
     plazaShape: flatPolygon(CAFETERIA.plaza, 0.05),
-    turfPaver: tiles('#ada08c', '#6f7d48', 1),
+    turfPaver: tiles('#ada08c', '#5f8438', 1),
     walk: ribbon(GARDEN.walkway, 1.8, 0.055),
     map: groundMap(),
     render: levelled('plaster').multiply(new THREE.Color('#cbbda2')),
   }), [x0, x1, z0, z1, w, d]);
   const m = useMemo(() => ({
     field: groundMaterial('grass', g.map, high), road: groundMaterial('road', g.map, high), path: groundMaterial('paver', g.map, high),
-    lawn: groundMaterial('grass', g.map, high, { tint: '#78834b', lush: 0.1 }), plaza: groundMaterial('paver', g.map, high, { tint: '#a9705f' }),
+    lawn: groundMaterial('grass', g.map, high, { tint: '#56832f', lush: 0.45 }), plaza: groundMaterial('paver', g.map, high, { tint: '#a9705f' }),
   }), [g, high]);
   useEffect(() => () => Object.values(m).forEach((q) => q.dispose()), [m]);
   return (

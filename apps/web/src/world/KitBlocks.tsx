@@ -7,8 +7,8 @@ import { useStore } from '../store.ts';
 import { Sign, piers, stairhead } from './Buildings.tsx';
 import { FLOOR, LOOKS } from './facades.ts';
 import { flatPolygon, merge, onWall, tiledBox, tint } from './geo.ts';
-import { UPSTAND, lit, planWalls, type Placed, type Tower } from './kitPlan.ts';
-import { levelled, metresPerTile, scan, scanNormals } from './textures.ts';
+import { UPSTAND, lights, planWalls, type Placed, type Tower } from './kitPlan.ts';
+import { finish, plasterMaterial } from './plaster.ts';
 
 const URL = `${import.meta.env.BASE_URL}models/building-kit.glb`;
 const NEAR = 38, CHECK_EVERY = 0.3; // metres, seconds
@@ -31,7 +31,8 @@ function layout(list: readonly Building[]) {
       shell.push(tint(onWall(new THREE.ShapeGeometry(plane), frame), wall));
       shell.push(tint(onWall(tiledBox(len, UPSTAND, 0.18, 0, b.height + UPSTAND / 2, -0.1, 1, 1), frame), wall));
       if (len > 1) for (let f = 1; f < b.levels; f++) shell.push(tint(onWall(tiledBox(len + 0.12, 0.14, 0.1, 0, f * FLOOR - 0.07, 0.03, 1, 1), frame), TRIM));
-      for (const p of parts) place(p, frame, lit(n, p), p.part === 'stair' ? towerColor : wall);
+      const on = lights(n, parts);
+      for (const p of parts) place(p, frame, on.has(p), p.part === 'stair' ? towerColor : wall);
       if (front && b.kind !== 'academic') {
         const out = 0.88, s = Math.sin(frame.yaw), c = Math.cos(frame.yaw);
         signs.push({ text: b.kind === 'ladies' ? `LADIES HOSTEL ${b.label}` : b.label, x: frame.x + s * out, y: FLOOR + 0.2, z: frame.z + c * out, yaw: frame.yaw });
@@ -46,33 +47,7 @@ function layout(list: readonly Building[]) {
     shell.push(tint(tiledBox(head.w, head.h, head.d, cx, b.height + head.h / 2, cz, 1, 1), wall), tint(tiledBox(head.w + 0.4, 0.16, head.d + 0.4, cx, b.height + head.h + 0.08, cz, 1, 1), TRIM));
     for (const s of [-1, 1]) place({ part: 'water_tank', side: 0, y: b.height, out: 0, wide: 1 }, { x: cx + s * (x1 - x0) * 0.32, z: cz, yaw: s });
   }
-  return { shell: merge(shell), items, signs };
-}
-
-/** Plaster in metres, with splashed earth at the foot of the wall and faint streaks under every ledge. */
-function plasterMaterial(high: boolean) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 });
-  m.customProgramCacheKey = () => `kit-plaster-${high}`;
-  if (high) {
-    m.normalMap = scanNormals('plaster');
-    m.normalScale.set(0.5, 0.5);
-  }
-  m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { plaster: { value: scan('plaster') }, level: { value: levelled('plaster') }, earth: { value: new THREE.Color('#8f7657') } });
-    const tile = metresPerTile('plaster').toFixed(2);
-    shader.vertexShader = `varying vec3 vPlace; varying float vUpright; varying vec2 vMetres;\n${shader.vertexShader
-      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMetres = uv;${high ? `\nvNormalMapUv = uv / ${tile};` : ''}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position; vUpright = 1.0 - abs( normal.y );')}`;
-    shader.fragmentShader = `varying vec3 vPlace; varying float vUpright; varying vec2 vMetres; uniform sampler2D plaster; uniform vec3 level; uniform vec3 earth;\n${shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 q = vMetres / ${tile};
-      vec3 grain = texture2D( plaster, q ).rgb * level, broad = texture2D( plaster, q.yx * 0.17 ).rgb * level;
-      diffuseColor.rgb *= mix( vec3( 1.0 ), grain, 0.7 ) * mix( vec3( 1.0 ), broad, 0.55 );
-      float patchy = broad.g - 1.0, streak = texture2D( plaster, vec2( vMetres.x * 0.9, vMetres.y * 0.045 ) ).g * level.g - 1.0;
-      float below = fract( vPlace.y / ${FLOOR.toFixed(1)} + 0.02 ); // 1 just under a ledge
-      diffuseColor.rgb *= 1.0 - vUpright * smoothstep( 0.55, 1.0, below ) * clamp( 0.1 + streak * 1.6, 0.0, 0.3 );
-      diffuseColor.rgb = mix( diffuseColor.rgb, earth, vUpright * 0.5 * smoothstep( 0.75, 0.0, vPlace.y + patchy * 1.6 ) );`)}`;
-  };
-  return m;
+  return { shell: finish(merge(shell)), items, signs };
 }
 
 /**

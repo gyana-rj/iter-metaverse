@@ -12,12 +12,12 @@ import { random } from './labels.ts';
 const MOVE = 3; // walk this far before the patch around you is laid out again
 const { polygon: GARDEN_LAWN } = AREAS.find((a) => a.kind === 'garden')!;
 
-/** Seven blades, dark at the root. */
-function tuft() {
-  const pos: number[] = [], nor: number[] = [], color: number[] = [], rnd = random(9);
-  const root = new THREE.Color('#4d5a30'), tip = new THREE.Color('#a3a868');
-  for (let i = 0; i < 7; i++) {
-    const a = rnd() * 6.28, x = (rnd() - 0.5) * 0.24, z = (rnd() - 0.5) * 0.24, h = 0.08 + rnd() * 0.13, w = 0.011, lean = 0.04 + rnd() * 0.07;
+/** Seven blades, dark at the root. The watered garden grows them taller and wider. */
+function tuft(garden: boolean) {
+  const pos: number[] = [], nor: number[] = [], color: number[] = [], rnd = random(9), grow = garden ? 1.9 : 1;
+  const root = new THREE.Color(garden ? '#3c6a20' : '#466029'), tip = new THREE.Color(garden ? '#8fc04a' : '#8fab58');
+  for (let i = 0; i < 7 * grow; i++) {
+    const a = rnd() * 6.28, x = (rnd() - 0.5) * 0.24 * grow, z = (rnd() - 0.5) * 0.24 * grow, h = (0.08 + rnd() * 0.13) * (garden ? 1.4 : 1), w = 0.011 * (garden ? 1.5 : 1), lean = 0.04 + rnd() * 0.07;
     pos.push(x - Math.cos(a) * w, 0, z - Math.sin(a) * w, x + Math.cos(a) * w, 0, z + Math.sin(a) * w, x - Math.sin(a) * lean, h, z + Math.cos(a) * lean);
     nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
     color.push(...root.toArray(), ...root.toArray(), ...tip.toArray());
@@ -64,7 +64,7 @@ function Patch({ geometry, reach, cell, max, want, size, y, wind }: { geometry: 
     let count = 0;
     for (let i = ci - n; i <= ci + n && count < max; i++) for (let j = cj - n; j <= cj + n && count < max; j++) {
       const [a, b, c] = hash(i, j), x = (i + a - 0.5) * cell, z = (j + b - 0.5) * cell;
-      if (Math.hypot(x - me.x, z - me.z) > reach + MOVE || c > want(x, z)) continue;
+      if (Math.hypot(x - me.x, z - me.z) > reach + MOVE || c >= want(x, z)) continue;
       o.position.set(x, y, z);
       o.rotation.y = a * 40;
       o.scale.setScalar(size * (0.7 + b * 0.7));
@@ -90,11 +90,12 @@ function Patch({ geometry, reach, cell, max, want, size, y, wind }: { geometry: 
 /** Grass and fallen leaves on open ground, near the player only. */
 export function Scatter() {
   const high = useStore((s) => s.quality === 'high');
-  const g = useMemo(() => ({ tuft: tuft(), litter: litter(), open: openGround() }), []);
-  const [grass, leaves] = useMemo(() => {
+  const g = useMemo(() => ({ tuft: tuft(false), lush: tuft(true), litter: litter(), open: openGround() }), []);
+  const [grass, garden, leaves] = useMemo(() => {
     const open: Open = g.open, trees = PROPS.trees;
     return [
-      (x: number, z: number) => { const o = open(x, z); return !o.grass ? 0 : o.edge ? 0.25 : contains(GARDEN_LAWN, x, z) ? 0.95 : 0.5; },
+      (x: number, z: number) => { const o = open(x, z); return !o.grass || contains(GARDEN_LAWN, x, z) ? 0 : o.edge ? 0.25 : 0.5; },
+      (x: number, z: number) => (contains(GARDEN_LAWN, x, z) && open(x, z).grass ? 1 : 0),
       (x: number, z: number) => { const o = open(x, z), near = trees.some((t) => (t[0] - x) ** 2 + (t[1] - z) ** 2 < 14); return !o.grass && !o.edge ? 0 : near ? 0.75 : o.edge ? 0.12 : 0.03; },
     ];
   }, [g]);
@@ -102,6 +103,7 @@ export function Scatter() {
   return (
     <group key={reach}>
       <Patch geometry={g.tuft} reach={reach} cell={high ? 0.5 : 0.6} max={high ? 6500 : 1900} want={grass} size={1} y={0} wind />
+      <Patch geometry={g.lush} reach={reach} cell={high ? 0.42 : 0.5} max={high ? 8000 : 2600} want={garden} size={1} y={0.04} wind />
       <Patch geometry={g.litter} reach={reach} cell={1.1} max={high ? 900 : 400} want={leaves} size={1} y={0.045} wind={false} />
     </group>
   );
