@@ -1,6 +1,6 @@
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactNode, Suspense } from 'react';
 import type { Mesh, MeshStandardMaterial } from 'three';
 import { useStore } from '../store.ts';
 import { LAMP_GLOW } from './facades.ts';
@@ -37,3 +37,6 @@ export class ModelBoundary extends Component<{ fallback: ReactNode; children: Re
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
+
+/** Shows `plain` until the model has loaded, and for good if it cannot. */
+export const Loaded = ({ plain, children }: { plain: ReactNode; children: ReactNode }) => <ModelBoundary fallback={plain}><Suspense fallback={plain}>{children}</Suspense></ModelBoundary>;

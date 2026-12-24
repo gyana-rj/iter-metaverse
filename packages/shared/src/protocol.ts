@@ -11,6 +11,9 @@ export const RELICS_LIVE = 12;
 export const MAX_TEXT = 140;
 
 export const HOODIE_COLORS = ['#e4572e', '#2e86ab', '#f2b134', '#3a7d44', '#7b4fa3', '#d1495b', '#1f2a44', '#e8e4da'] as const;
+export const HAIR_STYLES = ['short', 'wavy', 'long'] as const;
+/** Natural tones, light to deep. */
+export const SKIN_TONES = ['#e6b48a', '#d9a274', '#bd8459', '#9c6340', '#74442c', '#4f2d1f'] as const;
 export const HOSTELS = ['Day Scholar', 'BH-1', 'BH-2', 'BH-3', 'BH-4', 'BH-5', 'BH-6', 'BH-7', 'BH-8', 'BH-9', 'BH-10', 'LH-1', 'LH-2'] as const;
 export const BRANCHES = ['CSE', 'CSIT', 'CS-AI', 'CS-DS', 'ECE', 'EEE', 'EE', 'ME', 'CE', 'MCA', 'MBA'] as const;
 export const YEARS = ['26', '27', '28', '29', '30'] as const;
@@ -29,6 +32,9 @@ export const ProfileSchema = z.object({
   badge: z.string().regex(/^[A-Z-]{2,6} '\d\d$/),
   hostel: z.enum(HOSTELS),
   color: z.enum(HOODIE_COLORS),
+  // Defaults, because profiles saved before these existed do not have them.
+  hair: z.enum(HAIR_STYLES).default('short'),
+  skin: z.enum(SKIN_TONES).default('#bd8459'),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 

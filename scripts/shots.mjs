@@ -32,7 +32,7 @@ if (!HUD) await page.addStyleTag({ content: 'main > :not(:first-child) { display
 // Join without a server, so nothing but this player moves.
 await page.evaluate(async () => {
   const { set } = await import('/src/store.ts');
-  const p = { id: 1, name: 'Tester', badge: "CSE '27", hostel: 'BH-3', color: '#e4572e', x: 0, y: 0, z: 0, yaw: 0, anim: 0, riding: false, level: 1, look: {} };
+  const p = { id: 1, name: 'Tester', badge: "CSE '27", hostel: 'BH-3', color: '#e4572e', hair: 'short', skin: '#bd8459', x: 0, y: 0, z: 0, yaw: 0, anim: 0, riding: false, level: 1, look: {} };
   set({ status: 'online', myId: 1, profile: p, players: [p] });
 });
 await page.waitForTimeout(2500);

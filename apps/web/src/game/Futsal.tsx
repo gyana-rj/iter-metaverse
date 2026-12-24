@@ -1,13 +1,14 @@
-import { BALL_RADIUS, FUTSAL_RANGE, PITCH, TEAMS } from '@iter/shared';
+import { BALL_RADIUS, FUTSAL_RANGE, HAIR_STYLES, PITCH, SKIN_TONES, TEAMS, type FutsalSlot } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { angleDelta, ball, me, remotes } from '../net.ts';
-import { bodyParts, paint } from '../players/Avatar.tsx';
+import { ball, me, remotes } from '../net.ts';
+import { Student } from '../players/Avatar.tsx';
+import type { Outfit } from '../players/model.ts';
 import { get, useStore } from '../store.ts';
 import { canvasTexture, makeLabel } from '../world/labels.ts';
 
-const MAX_BOTS = 4, MAX_RINGS = 14;
+const MAX_RINGS = 14;
 const COLORS = TEAMS.map((t) => new THREE.Color(t.color));
 
 /** White with dark patches, so you can see it roll. */
@@ -30,57 +31,19 @@ function Ball() {
   return <mesh ref={ref}><sphereGeometry args={[BALL_RADIUS, 20, 14]} /><meshStandardMaterial map={map} roughness={0.5} /></mesh>;
 }
 
-/** A stick figure of empty joints. It is posed once per bot and copied into three instanced meshes, so all bots cost three draw calls. */
-function makeRig() {
-  const root = new THREE.Object3D(), joint = (x: number, y: number) => { const o = new THREE.Object3D(); o.position.set(x, y, 0); root.add(o); return o; };
-  return { root, arms: [joint(0.3, 1.36), joint(-0.3, 1.36)], legs: [joint(0.12, 0.8), joint(-0.12, 0.8)] };
-}
-
-function Bots() {
-  const slots = useStore((s) => s.futsal.slots), bots = useMemo(() => slots.filter((s) => s.id < 0), [slots]);
-  const parts = useMemo(() => bodyParts('#ffffff', 0), []), rig = useMemo(makeRig, []);
-  const torso = useRef<THREE.InstancedMesh>(null), arms = useRef<THREE.InstancedMesh>(null), legs = useRef<THREE.InstancedMesh>(null), names = useRef<THREE.Group>(null);
-  const labels = useMemo(() => bots.map((b) => makeLabel(b.name, { bg: 'rgba(8,14,28,0.92)', fg: TEAMS[b.team].color })), [bots]);
-  useEffect(() => () => labels.forEach((l) => l.texture.dispose()), [labels]);
-  const phases = useRef<Record<number, number>>({}), yaws = useRef<Record<number, number>>({});
-  useFrame((_, dtRaw) => {
-    const dt = Math.min(dtRaw, 0.1), now = performance.now();
-    bots.forEach(({ id, team }, i) => {
-      const b = remotes.get(id);
-      if (!b) return;
-      if (b.anim) phases.current[id] = (phases.current[id] ?? 0) + dt * 8.5;
-      const yaw = yaws.current[id] ?? b.yaw, swing = b.anim ? Math.sin(phases.current[id]!) * 0.6 : 0, kicked = (now - b.kickAt) / 260;
-      rig.root.position.set(b.x, b.y, b.z);
-      rig.root.rotation.y = yaws.current[id] = yaw + angleDelta(yaw, b.yaw) * (1 - Math.exp(-12 * dt));
-      rig.arms.forEach((o, k) => o.rotation.set(k ? swing : -swing, 0, k ? -0.1 : 0.1));
-      rig.legs.forEach((o, k) => { o.rotation.x = k && kicked < 1 ? -1.6 * Math.sin(kicked * Math.PI) : k ? -swing : swing; });
-      rig.root.updateMatrixWorld(true);
-      torso.current!.setMatrixAt(i, rig.root.matrixWorld);
-      torso.current!.setColorAt(i, COLORS[team]!);
-      for (const k of [0, 1]) {
-        arms.current!.setMatrixAt(i * 2 + k, rig.arms[k]!.matrixWorld);
-        arms.current!.setColorAt(i * 2 + k, COLORS[team]!);
-        legs.current!.setMatrixAt(i * 2 + k, rig.legs[k]!.matrixWorld);
-      }
-      names.current!.children[i]?.position.set(b.x, b.y + 2.2, b.z);
-    });
-    for (const [m, n] of [[torso.current!, 1], [arms.current!, 2], [legs.current!, 2]] as const) {
-      m.count = bots.length * n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-  });
-  return (
-    <>
-      <instancedMesh ref={torso} args={[parts.torso, paint, MAX_BOTS]} castShadow frustumCulled={false} />
-      <instancedMesh ref={arms} args={[parts.arm, paint, MAX_BOTS * 2]} frustumCulled={false} />
-      <instancedMesh ref={legs} args={[parts.leg, paint, MAX_BOTS * 2]} frustumCulled={false} />
-      <group ref={names}>
-        {bots.map((b, i) => <sprite key={b.id} scale={[0.36 * labels[i]!.aspect, 0.36, 1]}><spriteMaterial key={labels[i]!.texture.uuid} map={labels[i]!.texture} toneMapped={false} depthWrite={false} /></sprite>)}
-      </group>
-    </>
+/** Hair and skin picked from the bot's number, so everyone sees the same one. */
+function Bot({ id, name, team }: FutsalSlot) {
+  const body = remotes.get(id), { color } = TEAMS[team], pick = (id * 2654435761) >>> 0; // scatters -1, -2, -3... well apart
+  const outfit = useMemo(() => ({ id, color: color as Outfit['color'], look: {}, hair: HAIR_STYLES[pick % HAIR_STYLES.length]!, skin: SKIN_TONES[(pick >>> 8) % SKIN_TONES.length]! }), [id, color, pick]);
+  const label = useMemo(() => makeLabel(name, { bg: 'rgba(8,14,28,0.92)', fg: color }), [name, color]);
+  useEffect(() => () => label.texture.dispose(), [label]);
+  return body && (
+    <Student outfit={outfit} body={body}>
+      <sprite position={[0, 2.2, 0]} scale={[0.36 * label.aspect, 0.36, 1]}><spriteMaterial key={label.texture.uuid} map={label.texture} toneMapped={false} depthWrite={false} /></sprite>
+    </Student>
   );
 }
+const Bots = () => useStore((s) => s.futsal.slots).filter((s) => s.id < 0).map((s) => <Bot key={s.id} {...s} />);
 
 /** A ring in team colours under each player. */
 function Rings() {

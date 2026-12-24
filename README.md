@@ -58,7 +58,7 @@ There are no logins. Each browser keeps a random secret that identifies the play
 
 Bots play in every match with fewer than two people a side. Keep `GATES` odd: one checkpoint must sit on the hairpin at half way, or riders can cut it.
 
-`node apps/server/test/load.ts 30 60` runs 30 simulated players for 60 seconds and prints tick times and bandwidth.
+`node apps/server/test/load.ts 30 60` runs 30 simulated players for 60 seconds and prints tick times and bandwidth. Add a port (`30 60 8787`) and they all walk about the main gate instead, so you can join from the dev site and look.
 
 ## Graphics presets
 
@@ -80,6 +80,8 @@ The top-left panel has a **Graphics** switch. **High** (the desktop default) add
 Overrides replace a building by name, may lie outside the current map (it grows to fit), and only warn about overlaps. The file is plain GeoJSON, so a polygon traced in another tool works too. To add a building, use a new `name` such as `LH-3` with `"kind": "ladies"` (or `hostel`, `academic`).
 
 **Main Gate model**: edit `assets/blender/main_gate.py` and run `blender --background --python assets/blender/main_gate.py`. It rebuilds `main_gate.blend` and `apps/web/public/models/main-gate.glb`, and stops if the model breaks its size limits. Keep its sizes in step with `GATE`, which sets the colliders.
+
+**Student, scooter and bus**: edit `student.py`, `scooter.py` or `bus.py` in `assets/blender/` and run it the same way; they share `smooth.py`. In `apps/web/src/players/`, `model.ts` colours and merges one student into a single mesh, `pose.ts` decides where every joint goes, and `rig.ts` moves the bones there. Hair styles and skin tones are `HAIR_STYLES` and `SKIN_TONES` in `packages/shared/src/protocol.ts`; a new hair style also needs its shapes in `student.py`. Beyond 25 m a simpler student and scooter are drawn. If a model cannot load, the old simple figure is shown.
 
 **Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. Beyond 38 m parts get simpler, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`). If the model cannot load, every building keeps the plain look.
 

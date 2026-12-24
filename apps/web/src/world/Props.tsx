@@ -1,9 +1,14 @@
-import { PROPS } from '@iter/shared';
-import { useMemo } from 'react';
+import { PROPS, START, type Prop } from '@iter/shared';
+import { useGLTF } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { scooterModel, useKit } from '../players/model.ts';
+import { gloss } from '../players/rig.ts';
 import { useStore } from '../store.ts';
 import { LAMP_GLOW } from './facades.ts';
 import { box, merge, tint } from './geo.ts';
+import { Loaded } from './HeroGate.tsx';
 import { Instances } from './Instances.tsx';
 import { canvasTexture, makeLabel } from './labels.ts';
 import { scooterGeometry } from './scooter.ts';
@@ -11,7 +16,10 @@ import { scooterGeometry } from './scooter.ts';
 // The first seven stand in the green EV bay; the rest are students' own.
 const PAINT = [...Array<string>(7).fill('#ffffff'), ...Array.from({ length: PROPS.scooters.length - 7 }, (_, i) => ['#c23a34', '#4a5058', '#3f6fb8', '#f2f2f2', '#d9a531', '#6e7a80', '#2f7f77'][(i * 3) % 7]!)];
 
-/** Yellow and blue college bus, 8 m long, facing +x. */
+/** Built by assets/blender/bus.py. */
+const BUS_URL = `${import.meta.env.BASE_URL}models/bus.glb`;
+
+/** Yellow and blue college bus, 8 m long, facing +x. Shown until the model has loaded, or if it cannot. */
 function bus() {
   const YELLOW = '#e0b52c', BLUE = '#1b4c9e', GLASS = '#26323d', parts: THREE.BufferGeometry[] = [];
   const add = (color: string, w: number, h: number, d: number, x: number, y: number, z = 0) => parts.push(tint(box(w, h, d, x, y, z), color));
@@ -38,6 +46,51 @@ function bus() {
   return merge(parts);
 }
 
+// One more to borrow at the race start line, where Racing.tsx paints the chequer.
+const LENT = new THREE.Vector3(3.9, 0, 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), START.yaw);
+const PARKED: Prop[] = [...PROPS.scooters, [START.x + LENT.x, START.z + LENT.z, START.yaw + 0.5, 1]];
+PAINT.push('#ffffff');
+
+const PlainScooters = () => <Instances items={PARKED} geometry={useMemo(() => scooterGeometry(), [])} colors={PAINT}><meshStandardMaterial vertexColors roughness={0.35} /></Instances>;
+
+const NEAR = 25, LOOK_EVERY = 15; // metres, and frames between checks
+/** Every parked scooter in one draw call, each at the detail its distance needs. */
+function ModelScooters() {
+  const kit = useKit();
+  const { mesh, parked } = useMemo(() => {
+    const plain = (paint: string, far: boolean) => scooterModel(kit, paint, far).clone().deleteAttribute('skinIndex').deleteAttribute('skinWeight');
+    const models = new Map([...new Set(PAINT)].map((c) => [c, [plain(c, false), plain(c, true)] as const])), all = [...models.values()].flat();
+    const mesh = new THREE.BatchedMesh(PARKED.length, all.reduce((n, g) => n + g.getAttribute('position').count, 0), all.reduce((n, g) => n + g.index!.count, 0), gloss);
+    const ids = new Map([...models].map(([c, gs]) => [c, gs.map((g) => mesh.addGeometry(g))])), o = new THREE.Object3D();
+    const parked = PARKED.map(([x, z, yaw, scale], i) => {
+      const [near, far] = ids.get(PAINT[i]!) as [number, number], id = mesh.addInstance(far);
+      o.position.set(x, 0, z);
+      o.rotation.y = yaw;
+      o.scale.setScalar(scale);
+      o.updateMatrix();
+      mesh.setMatrixAt(id, o.matrix);
+      return { id, x, z, near, far };
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.sortObjects = false;
+    all.forEach((g) => g.dispose());
+    return { mesh, parked };
+  }, [kit]);
+  useEffect(() => () => { mesh.dispose(); }, [mesh]);
+  const frame = useRef(0);
+  useFrame(({ camera }) => {
+    if (frame.current++ % LOOK_EVERY) return;
+    for (const p of parked) mesh.setGeometryIdAt(p.id, Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < NEAR ? p.near : p.far);
+  });
+  return <primitive object={mesh} />;
+}
+
+const PlainBuses = () => <Instances items={PROPS.buses} geometry={useMemo(bus, [])}><meshStandardMaterial vertexColors roughness={0.3} /></Instances>;
+function ModelBuses() {
+  const { nodes } = useGLTF(BUS_URL, false, false); // no Draco or Meshopt: drei would fetch the decoder from a CDN
+  return <Instances items={PROPS.buses} geometry={(nodes.bus as THREE.Mesh).geometry}><meshStandardMaterial vertexColors roughness={0.3} /></Instances>;
+}
+
 export function Props() {
   const evening = useStore((s) => s.evening);
   const g = useMemo(() => ({
@@ -49,9 +102,8 @@ export function Props() {
       new THREE.SphereGeometry(0.2, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.85, 0.6, 2).translate(0, 5.28, 1.1),
     ]),
     head: new THREE.SphereGeometry(0.15, 10, 6).scale(0.85, 0.4, 2).translate(0, 5.27, 1.1),
-    bus: bus(),
     busSign: merge([1, -1].map((k) => new THREE.PlaneGeometry(5, 0.42).rotateY(k > 0 ? 0 : Math.PI).translate(-0.4, 1.05, k * 1.112))),
-    busText: makeLabel("SIKSHA 'O' ANUSANDHAN", { bg: 'rgba(0,0,0,0)', fg: '#1b4c9e', size: 48 }),
+    busText: makeLabel("SIKSHA 'O' ANUSANDHAN", { bg: 'rgba(0,0,0,0)', fg: '#ffffff', size: 48 }),
     pool: new THREE.CircleGeometry(5, 24).rotateX(-Math.PI / 2).translate(0, 0, 1.1),
     bench: merge([
       tint(box(1.8, 0.1, 0.5, 0, 0.48, 0), '#8a5a35'), tint(box(1.8, 0.45, 0.08, 0, 0.85, -0.24), '#8a5a35'),
@@ -61,7 +113,6 @@ export function Props() {
     ringPole: new THREE.CylinderGeometry(0.05, 0.09, 4.2, 6).translate(0, 2.1, 0),
     ring: new THREE.TorusGeometry(0.42, 0.05, 6, 20).rotateX(Math.PI / 2).translate(0, 4.25, 0),
     ringPool: new THREE.CircleGeometry(4, 24).rotateX(-Math.PI / 2),
-    scooter: scooterGeometry(),
     glow: canvasTexture(128, 128, (c) => {
       const r = c.createRadialGradient(64, 64, 0, 64, 64, 64);
       r.addColorStop(0, 'rgba(255,190,105,0.5)');
@@ -76,8 +127,8 @@ export function Props() {
       <Instances items={PROPS.lamps} geometry={g.pole} shadow={false}><meshStandardMaterial color="#9aa2a8" roughness={0.45} metalness={0.6} /></Instances>
       <Instances items={PROPS.lamps} geometry={g.head} shadow={false}><meshStandardMaterial color="#f3ead6" emissive="#ffb866" emissiveIntensity={evening ? LAMP_GLOW : 0} /></Instances>
       <Instances items={PROPS.benches} geometry={g.bench}><meshStandardMaterial vertexColors roughness={0.9} /></Instances>
-      <Instances items={PROPS.scooters} geometry={g.scooter} colors={PAINT}><meshStandardMaterial vertexColors roughness={0.35} /></Instances>
-      <Instances items={PROPS.buses} geometry={g.bus}><meshStandardMaterial vertexColors roughness={0.3} /></Instances>
+      <Loaded plain={<PlainScooters />}><ModelScooters /></Loaded>
+      <Loaded plain={<PlainBuses />}><ModelBuses /></Loaded>
       <Instances items={PROPS.buses} geometry={g.busSign} shadow={false}><meshStandardMaterial map={g.busText.texture} transparent roughness={0.5} depthWrite={false} /></Instances>
       <Instances items={PROPS.rings} geometry={g.ringPole} shadow={false}><meshStandardMaterial color="#3a4149" roughness={0.6} /></Instances>
       <Instances items={PROPS.rings} geometry={g.ring} shadow={false}><meshStandardMaterial color="#f3ead6" emissive="#ffc67a" emissiveIntensity={evening ? LAMP_GLOW : 0} /></Instances>

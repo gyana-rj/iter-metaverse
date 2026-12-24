@@ -53,6 +53,19 @@ test('two players see each other move, chat, emote, post and leave', async () =>
   a.ws.close();
 });
 
+test('hair and skin reach the others, and joining without them still works', async () => {
+  const a = await join('Old client', 'looks');
+  assert.deepEqual([a.me.hair, a.me.skin], ['short', '#bd8459']);
+  const ws = new WebSocket(`ws://localhost:${server.port}/ws`), look = { badge: "CSE '27", hostel: 'BH-1', color: '#e4572e', room: 'looks', hair: 'long', skin: '#74442c' };
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ t: 'join', name: 'Bad', ...look, hair: 'mohawk' }));
+  ws.send(JSON.stringify({ t: 'join', name: 'New', ...look }));
+  const { player } = await a.wait('joined');
+  assert.deepEqual([player.name, player.hair, player.skin], ['New', 'long', '#74442c'], 'the invalid join was turned away');
+  ws.close();
+  a.ws.close();
+});
+
 test('speed hacks, wall clips and junk are rejected; teleport works', async () => {
   const a = await join('Cheat', 'cheat');
   a.send({ t: 'move', seq: 0, x: a.me.x, y: 0, z: a.me.z + 200, yaw: 0, anim: 2 });

@@ -5,3 +5,4 @@ dist
 refs/
 apps/server/data/
 *.blend1
+__pycache__

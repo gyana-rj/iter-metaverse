@@ -1,17 +1,17 @@
-/** Load check: `node apps/server/test/load.ts [clients] [seconds]`. Clients run in their own process so they do not slow the ticks they measure. */
+/** Load check: `node apps/server/test/load.ts [clients] [seconds] [port]`. With a port (8787 for the dev site) everyone walks about the main gate, so a browser can join and look. Clients run in their own process so they do not slow the ticks they measure. */
 import { fork } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ClientMessage, ServerMessage } from '@iter/shared';
+import { HAIR_STYLES, SKIN_TONES, type ClientMessage, type ServerMessage } from '@iter/shared';
 import { WebSocket } from 'ws';
 import { startServer } from '../src/index.ts';
 import { autopilot } from './autopilot.ts';
 
-const CLIENTS = Number(process.argv[2]) || 30, SECONDS = Number(process.argv[3]) || 60;
+const CLIENTS = Number(process.argv[2]) || 30, SECONDS = Number(process.argv[3]) || 60, PORT = Number(process.argv[4]) || 0;
 
 async function client(i: number, port: number, bytes: number[], counts: Record<string, number>) {
-  const ws = new WebSocket(`ws://localhost:${port}/ws`), kind = i % 3; // footballers, riders, walkers
+  const ws = new WebSocket(`ws://localhost:${port}/ws`), kind = PORT ? 2 : i % 3; // footballers, riders, walkers
   const say = (m: ClientMessage) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
   let seq = 0, me = { x: 0, z: 0 }, home = me, t = i, rider = autopilot(), ball = [0, 0, 0];
   bytes[i] = 0;
@@ -29,7 +29,7 @@ async function client(i: number, port: number, bytes: number[], counts: Record<s
     if (m.t === 'futsal:snap') ({ ball } = m);
   });
   await new Promise((r) => ws.once('open', r));
-  say({ t: 'join', name: `Load ${i}`, badge: "CSE '27", hostel: 'BH-1', color: '#e4572e', room: 'campus', token: i.toString(16).padStart(32, '0') });
+  say({ t: 'join', name: `Load ${i}`, badge: "CSE '27", hostel: 'BH-1', color: '#e4572e', hair: HAIR_STYLES[i % 3]!, skin: SKIN_TONES[i % 6]!, room: 'campus', token: i.toString(16).padStart(32, '0') });
   setTimeout(() => say({ t: 'teleport', zoneId: ['futsal', 'race-start', 'main-gate'][kind]! }), 300);
   setTimeout(() => say(kind === 0 ? { t: 'futsal:join' } : kind === 1 ? { t: 'ride', on: true } : { t: 'rush:start' }), 1000);
   setInterval(() => {
@@ -58,7 +58,7 @@ if (process.send) {
   });
 } else {
   const ticks: number[] = [], dir = mkdtempSync(join(tmpdir(), 'iter-load-'));
-  const server = await startServer({ port: 0, profilesFile: join(dir, 'profiles.json'), noticesFile: join(dir, 'notices.json'), onTick: (ms) => ticks.push(ms) });
+  const server = await startServer({ port: PORT, profilesFile: join(dir, 'profiles.json'), noticesFile: join(dir, 'notices.json'), onTick: (ms) => ticks.push(ms) });
   const child = fork(import.meta.filename, process.argv.slice(2));
   child.send({ port: server.port });
   child.once('message', ({ bytes, counts }: { bytes: number[]; counts: Record<string, number> }) => {

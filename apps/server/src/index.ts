@@ -187,7 +187,7 @@ class Room {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding, level, look }: Player): PlayerInfo => ({ id, name, badge, hostel, color, x, y, z, yaw, anim, riding, level, look });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look }: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -279,7 +279,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel };
         const gate = ZONES.find((z) => z.id === 'main-gate')!;
         player = {
-          id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, level: known.level, look: known.look, key, ws, room, seq: 0,
+          id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, ws, room, seq: 0,
           x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),

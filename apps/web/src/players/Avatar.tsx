@@ -1,12 +1,16 @@
 import { ANIM, cosmetic, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
 import { type Body, angleDelta } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
+import { Loaded } from '../world/HeroGate.tsx';
 import { makeLabel } from '../world/labels.ts';
 import { scooterGeometry } from '../world/scooter.ts';
+import { type Outfit, dress, scooterModel, useKit } from './model.ts';
+import { still, step } from './pose.ts';
+import { Rig, cloth, gloss } from './rig.ts';
 
 const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
 export const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
@@ -50,33 +54,19 @@ export function bodyParts(color: string, id: number, look: Look = {}) {
   };
 }
 
-export interface AvatarProps { info: PlayerInfo; body: Body }
+const RING = new THREE.RingGeometry(0.55, 0.75, 32);
 
-export function Avatar({ info: { id, color, name, badge, hostel, level, look }, body }: AvatarProps) {
-  const root = useRef<THREE.Group>(null), hips = useRef<THREE.Group>(null);
+interface StudentProps { outfit: Outfit; body: Body; children?: ReactNode }
+
+/** The simple figure shown until the model has loaded, or if it cannot: five meshes with their joints at the origin. */
+function PlainStudent({ outfit: { color, id, look }, body }: StudentProps) {
+  const hips = useRef<THREE.Group>(null), phase = useRef(0), bike = useRef<THREE.Mesh>(null);
   const armL = useRef<THREE.Mesh>(null), armR = useRef<THREE.Mesh>(null), legL = useRef<THREE.Mesh>(null), legR = useRef<THREE.Mesh>(null);
-  const phase = useRef(0), bike = useRef<THREE.Mesh>(null), burst = useRef<THREE.Mesh>(null);
-  const parts = useMemo(() => bodyParts(color, id, look), [color, id, look]);
+  const parts = useMemo(() => bodyParts(color, Math.abs(id), look), [color, id, look]);
   useEffect(() => () => Object.values(parts).forEach((g) => g.dispose()), [parts]);
-
   useFrame((_, dtRaw) => {
-    const dt = Math.min(dtRaw, 0.1), k = 1 - Math.exp(-14 * dt), now = performance.now(), t = now / 1000;
-    const r = root.current!, h = hips.current!;
-    r.position.set(body.x, body.y, body.z);
-    const turned = angleDelta(r.rotation.y, body.yaw) * k;
-    r.rotation.y += turned;
-    // Lean into bends while riding.
-    const lean = body.riding && dt > 0 ? Math.max(-0.35, Math.min(0.35, (-turned / dt) * 0.2)) : 0;
-    r.rotation.z += (lean - r.rotation.z) * (1 - Math.exp(-7 * dt));
+    const dt = Math.min(dtRaw, 0.1), k = 1 - Math.exp(-14 * dt), now = performance.now(), t = now / 1000, h = hips.current!;
     bike.current!.visible = body.riding;
-    // A gold ring sweeps up from the ground on a new level.
-    const up = (now - body.levelAt) / LEVEL_MS, ring = burst.current!;
-    ring.visible = up < 1;
-    if (up < 1) {
-      ring.position.y = 0.1 + up * 2;
-      ring.scale.setScalar(1 + up * 0.8);
-      (ring.material as THREE.MeshBasicMaterial).opacity = 1 - up;
-    }
     const moving = body.anim === ANIM.walk || body.anim === ANIM.run, run = body.anim === ANIM.run;
     if (moving) phase.current += dt * (run ? 13 : 8.5);
     const swing = moving ? Math.sin(phase.current) * (run ? 1.05 : 0.6) : 0;
@@ -112,7 +102,7 @@ export function Avatar({ info: { id, color, name, badge, hostel, level, look }, 
   });
 
   return (
-    <group ref={root}>
+    <>
       <group ref={hips}>
         <mesh geometry={parts.torso} material={paint} castShadow />
         <mesh ref={armL} geometry={parts.arm} material={paint} position={[0.3, 1.36, 0]} castShadow />
@@ -121,10 +111,80 @@ export function Avatar({ info: { id, color, name, badge, hostel, level, look }, 
         <mesh ref={legR} geometry={parts.leg} material={paint} position={[-0.12, 0.8, 0]} castShadow />
       </group>
       <mesh ref={bike} geometry={scooterFor(cosmetic(look, 'scooter')?.value)} material={paint} visible={false} castShadow />
-      <mesh ref={burst} rotation-x={-Math.PI / 2} visible={false}><ringGeometry args={[0.55, 0.75, 32]} /><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
+    </>
+  );
+}
+
+const FAR = 25, WHEEL = 0.225;
+const spot = new THREE.Vector3();
+
+/** The Blender student: one mesh nearby, a simpler one far away, and a scooter while riding. */
+function ModelStudent({ outfit, body }: StudentProps) {
+  const kit = useKit(), { color, hair, skin, id, look } = outfit, paint = cosmetic(look, 'scooter')?.value;
+  const [near, far] = useMemo(() => [false, true].map((f) => dress(kit, { color, hair, skin, id, look }, f)) as [THREE.BufferGeometry, THREE.BufferGeometry], [kit, color, hair, skin, id, look]);
+  useEffect(() => () => { near.dispose(); far.dispose(); }, [near, far]);
+  const rig = useMemo(() => new Rig(kit), [kit]);
+  const mesh = useMemo(() => ({ near: rig.mesh(near, cloth), far: rig.mesh(far, cloth), bike: rig.mesh(scooterModel(kit, paint), gloss) }), [rig]);
+  mesh.near.geometry = near;
+  mesh.far.geometry = far;
+  mesh.bike.geometry = scooterModel(kit, paint);
+  useEffect(() => () => rig.skeleton.dispose(), [rig]);
+  const motion = useMemo(() => still(body), [body]), wheels = useRef({ roll: 0, steer: 0, yaw: body.yaw });
+  useFrame(({ camera }, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.1), now = performance.now(), w = wheels.current, x = motion.x, z = motion.z;
+    const pose = step(motion, body, id, dt, now), moved = (body.x - x) * Math.sin(body.yaw) + (body.z - z) * Math.cos(body.yaw);
+    if (Math.abs(moved) < 3) w.roll = (w.roll + moved / WHEEL) % (Math.PI * 2);
+    const turn = dt > 0 ? Math.max(-0.45, Math.min(0.45, (angleDelta(w.yaw, body.yaw) / dt) * 0.25)) : 0;
+    w.steer += (turn - w.steer) * (1 - Math.exp(-8 * dt));
+    w.yaw = body.yaw;
+    const away = rig.root.getWorldPosition(spot).distanceTo(camera.position), simple = away > (mesh.far.visible ? FAR - 1 : FAR);
+    mesh.far.visible = simple;
+    mesh.near.visible = !simple;
+    mesh.bike.visible = body.riding && !simple;
+    rig.pose(pose, body.riding, w.steer, w.roll, (now / 1000 + id * 1.3) % (3.4 + (Math.abs(id) % 4) * 0.5) < 0.13);
+  });
+  return <primitive object={rig.root} />;
+}
+
+/** A student where `body` says, facing and leaning the right way. Used by players, bots and the join screen. */
+export function Student({ outfit, body, children }: StudentProps) {
+  const root = useRef<THREE.Group>(null);
+  useFrame((_, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.1), r = root.current!;
+    r.position.set(body.x, body.y, body.z);
+    const turned = angleDelta(r.rotation.y, body.yaw) * (1 - Math.exp(-14 * dt));
+    r.rotation.y += turned;
+    // Lean into bends while riding.
+    const lean = body.riding && dt > 0 ? Math.max(-0.35, Math.min(0.35, (-turned / dt) * 0.2)) : 0;
+    r.rotation.z += (lean - r.rotation.z) * (1 - Math.exp(-7 * dt));
+  });
+  return (
+    <group ref={root}>
+      <Loaded plain={<PlainStudent outfit={outfit} body={body} />}><ModelStudent outfit={outfit} body={body} /></Loaded>
+      {children}
+    </group>
+  );
+}
+
+export interface AvatarProps { info: PlayerInfo; body: Body }
+
+export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look }, body }: AvatarProps) {
+  const burst = useRef<THREE.Mesh>(null), outfit = useMemo(() => ({ id, color, hair, skin, look }), [id, color, hair, skin, look]);
+  useFrame(() => {
+    // A gold ring sweeps up from the ground on a new level.
+    const up = (performance.now() - body.levelAt) / LEVEL_MS, ring = burst.current!;
+    ring.visible = up < 1;
+    if (up >= 1) return;
+    ring.position.y = 0.1 + up * 2;
+    ring.scale.setScalar(1 + up * 0.8);
+    (ring.material as THREE.MeshBasicMaterial).opacity = 1 - up;
+  });
+  return (
+    <Student outfit={outfit} body={body}>
+      <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
       <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} />
       <Bubble id={id} />
-    </group>
+    </Student>
   );
 }
 

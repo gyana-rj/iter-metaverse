@@ -1,0 +1,109 @@
+import { cosmetic, type Look, type Profile } from '@iter/shared';
+import { useGLTF } from '@react-three/drei';
+import * as THREE from 'three';
+
+/** Built by assets/blender/student.py and scooter.py. */
+const URLS = ['student', 'scooter'].map((n) => `${import.meta.env.BASE_URL}models/${n}.glb`);
+export type Outfit = Pick<Profile, 'color' | 'hair' | 'skin'> & { look: Look; id: number };
+
+/** What the game may recolour, by the number baked into each vertex. Same order as in assets/blender/smooth.py. */
+const REGIONS = ['fixed', 'cloth', 'skin', 'jeans', 'cap', 'pattern', 'paint'] as const;
+type Tints = Partial<Record<(typeof REGIONS)[number], string>>;
+const JEANS = ['#46597f', '#4b4d55', '#6b86ad'];
+
+export interface Bone { name: string; parent: string | null; /** Where it sits in the model. */ rest: THREE.Matrix4 }
+interface Piece { geometry: THREE.BufferGeometry; joints: (i: number, k: number) => number; weights: (i: number, k: number) => number }
+export interface Kit { bones: Bone[]; pieces: Record<string, Piece[]>; grip: THREE.Vector3 }
+
+const DOWN = new THREE.Vector3(0, -1, 0);
+/** Limbs are turned so that zero rotation hangs them straight down, whatever pose they were modelled in. */
+const NEXT: Record<string, string> = { upper_arm: 'lower_arm', lower_arm: 'hand', hand: '', upper_leg: 'lower_leg', lower_leg: 'foot' };
+
+let kit: Kit | undefined;
+function open(student: THREE.Object3D, scooter: THREE.Object3D): Kit {
+  student.updateMatrixWorld(true);
+  scooter.updateMatrixWorld(true);
+  const pieces: Kit['pieces'] = {}, found: THREE.Bone[] = [], skinned: THREE.SkinnedMesh[] = [];
+  student.traverse((o) => { if ((o as THREE.Bone).isBone) found.push(o as THREE.Bone); if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh); });
+  const at = (name: string) => new THREE.Vector3().setFromMatrixPosition(found.find((b) => b.name === name)!.matrixWorld);
+  const bones: Bone[] = found.map((b) => {
+    const side = b.name.slice(-2), part = b.name.slice(0, -2), turn = new THREE.Quaternion();
+    const from = part === 'hand' ? at(`lower_arm${side}`) : at(b.name), to = part === 'hand' ? at(b.name) : NEXT[part] && at(NEXT[part] + side);
+    if (to) turn.setFromUnitVectors(DOWN, to.sub(from).normalize());
+    return { name: b.name, parent: (b.parent as THREE.Bone).isBone ? b.parent!.name : null, rest: new THREE.Matrix4().compose(at(b.name), turn, new THREE.Vector3(1, 1, 1)) };
+  });
+  const index = new Map(bones.map((b, i) => [b.name, i]));
+  const add = (name: string, p: Piece) => (pieces[name] ??= []).push(p);
+  for (const m of skinned) {
+    const joints = m.geometry.getAttribute('skinIndex'), weights = m.geometry.getAttribute('skinWeight'), order = m.skeleton.bones.map((b) => index.get(b.name)!);
+    // Two materials arrive as two meshes in a group named after the object.
+    add((/^student(_far)?$/.test(m.parent!.name) ? m.parent! : m).name, { geometry: m.geometry, joints: (i, k) => order[joints.getComponent(i, k)]!, weights: (i, k) => weights.getComponent(i, k) });
+  }
+  const stiff = (name: string, geometry: THREE.BufferGeometry, bone: string) => add(name, { geometry, joints: (_, k) => (k ? 0 : index.get(bone)!), weights: (_, k) => (k ? 0 : 1) });
+  student.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) stiff(o.name, (o as THREE.Mesh).geometry.clone().applyMatrix4(o.matrixWorld), 'head'); });
+
+  const node = (name: string) => scooter.getObjectByName(name)!, front = node('wheel_front').matrixWorld, rear = node('wheel_rear').matrixWorld;
+  for (const [name, parent, rest] of [['scooter', null, new THREE.Matrix4()], ['steer', 'scooter', node('steer').matrixWorld], ['wheel_front', 'steer', front], ['wheel_rear', 'scooter', rear]] as const) {
+    index.set(name, bones.length);
+    bones.push({ name, parent, rest: rest.clone() });
+  }
+  for (const far of ['', '_far']) for (const [part, bone, to] of [['body', 'scooter', node('body').matrixWorld], ['steer', 'steer', node('steer').matrixWorld], ['wheel', 'wheel_front', front], ['wheel', 'wheel_rear', rear]] as const)
+    stiff(`scooter${far}`, (node(part + far) as THREE.Mesh).geometry.clone().applyMatrix4(to), bone);
+  return { bones, pieces, grip: new THREE.Vector3().setFromMatrixPosition(node('grip').matrixWorld) };
+}
+
+/** Both models, opened once. Suspends while they load and throws if they cannot. */
+export function useKit(): Kit {
+  const [student, scooter] = useGLTF(URLS, false, false) as unknown as { scene: THREE.Object3D }[]; // no Draco or Meshopt: drei would fetch the decoder from a CDN
+  return (kit ??= open(student!.scene, scooter!.scene));
+}
+
+/** Merges pieces into one geometry with its colours baked in, so a whole player is one draw call. */
+function assemble(k: Kit, names: readonly string[], tints: Tints) {
+  const parts = names.flatMap((n) => { if (!k.pieces[n]) throw new Error(`No ${n} in the model`); return k.pieces[n]; });
+  const count = parts.reduce((n, p) => n + p.geometry.getAttribute('position').count, 0), size = parts.reduce((n, p) => n + p.geometry.index!.count, 0);
+  const position = new Float32Array(count * 3), normal = new Float32Array(count * 3), color = new Uint16Array(count * 3), joints = new Uint8Array(count * 4), weights = new Float32Array(count * 4), index = new Uint16Array(size);
+  const tint = REGIONS.map((r) => new THREE.Color(tints[r] ?? '#ffffff').toArray());
+  let v = 0, f = 0;
+  for (const { geometry: g, joints: joint, weights: weight } of parts) {
+    const [p, n, c, region] = ['position', 'normal', 'color', '_region'].map((a) => g.getAttribute(a)) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
+    for (let i = 0; i < p.count; i++) {
+      const t = tint[Math.round(region.getX(i))]!, o = v + i;
+      for (let a = 0; a < 3; a++) {
+        position[o * 3 + a] = p.getComponent(i, a);
+        normal[o * 3 + a] = n.getComponent(i, a);
+        color[o * 3 + a] = Math.min(1, c.getComponent(i, a) * t[a]!) * 65535;
+      }
+      for (let a = 0; a < 4; a++) {
+        joints[o * 4 + a] = joint(i, a);
+        weights[o * 4 + a] = weight(i, a);
+      }
+    }
+    for (let i = 0; i < g.index!.count; i++) index[f + i] = g.index!.getX(i) + v;
+    v += p.count;
+    f += g.index!.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(color, 3, true));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+  out.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
+  return out;
+}
+
+/** Everything one player wears. The far version carries its scooter with it, folded away until they ride. */
+export function dress(k: Kit, { color, hair, skin, look, id }: Outfit, far: boolean) {
+  const cap = cosmetic(look, 'cap'), pattern = cosmetic(look, 'pattern'), paint = cosmetic(look, 'scooter');
+  const names = ['student', ...(pattern ? [pattern.id] : []), `hair_${hair}${cap ? '_cap' : ''}`, ...(cap ? ['cap'] : []), ...(far ? ['scooter'] : [])];
+  return assemble(k, far ? names.map((n) => `${n}_far`) : names, { cloth: color, skin, jeans: JEANS[Math.abs(id) % JEANS.length]!, ...(cap && { cap: cap.value }), ...(pattern && { pattern: pattern.value }), ...(paint && { paint: paint.value }) });
+}
+
+const scooters = new Map<string, THREE.BufferGeometry>();
+/** One geometry per paint, shared by everyone who rides or parks it. */
+export function scooterModel(k: Kit, paint = '#ffffff', far = false) {
+  const key = paint + far, g = scooters.get(key) ?? assemble(k, [far ? 'scooter_far' : 'scooter'], { paint });
+  scooters.set(key, g);
+  return g;
+}

@@ -10,6 +10,6 @@ Ground and wall textures come from [Poly Haven](https://polyhaven.com), released
 | `paver`, `paver-n` | [herringbone_pavement_03](https://polyhaven.com/a/herringbone_pavement_03) |
 | `plaster`, `plaster-n` | [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) |
 
-Models in `apps/web/public/models/` are made for this project by the scripts in `assets/blender/`.
+Models in `apps/web/public/models/` (gate, building kit, student, scooter, bus) are made for this project by the scripts in `assets/blender/`. No downloaded or generated models are used.
 
 Map data © OpenStreetMap contributors.
