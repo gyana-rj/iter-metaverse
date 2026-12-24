@@ -16,7 +16,8 @@ const PHASES = [
 ] as const;
 type Key<T> = { [K in keyof (typeof PHASES)[0]]: (typeof PHASES)[0][K] extends T ? K : never }[keyof (typeof PHASES)[0]];
 const DUSK_SECONDS = 45; // from golden hour to twilight
-const REACH = 70; // half the width of the shadowed square around the player
+const REACH = { high: 70, balanced: 70, low: 35 }; // half the width of the shadowed square around the player
+const SHADOW_MAP = { high: 2048, balanced: 1024, low: 512 };
 const LAMPS = [...PROPS.lamps, ...PROPS.rings];
 
 /** three.js's physical sky for the evening. By day it only supplies the clouds: its scattering whites out half the sky round a low sun, so the blue is painted. */
@@ -60,7 +61,7 @@ function Reflections({ evening, high }: { evening: boolean; high: boolean }) {
 }
 
 export function Lighting() {
-  const evening = useStore((s) => s.evening), high = useStore((s) => s.quality === 'high');
+  const evening = useStore((s) => s.evening), quality = useStore((s) => s.quality), high = quality === 'high', reach = REACH[quality];
   const scene = useThree((s) => s.scene);
   const sun = useRef<THREE.DirectionalLight>(null), hemi = useRef<THREE.HemisphereLight>(null), fog = useRef<THREE.FogExp2>(null);
   const lamps = useRef<THREE.Group>(null), stars = useRef<THREE.Group>(null);
@@ -117,12 +118,12 @@ export function Lighting() {
       <Reflections evening={evening} high={high} />
       <hemisphereLight ref={hemi} args={['#cfdff2', '#97886a', 0.75]} />
       {/* Seen from a sun this low, the same ground fills only half the height, plus room for the roofs. */}
-      <directionalLight key={String(high)} ref={sun} castShadow shadow-mapSize={high ? [2048, 2048] : [1024, 1024]}
+      <directionalLight key={quality} ref={sun} castShadow shadow-mapSize={[SHADOW_MAP[quality], SHADOW_MAP[quality]]}
         shadow-bias={-0.0004} shadow-normalBias={high ? 0.06 : 0.12} shadow-radius={high ? 3.5 : 2}>
-        <orthographicCamera attach="shadow-camera" args={[-REACH, REACH, REACH * 0.75, -REACH * 0.55, 10, 300]} />
+        <orthographicCamera attach="shadow-camera" args={[-reach, reach, reach * 0.75, -reach * 0.55, 10, 300]} />
       </directionalLight>
-      {/* A few real lights hop between the nearest lamps; the count is fixed so shaders never recompile while walking. */}
-      <group ref={lamps}>
+      {/* A few real lights hop between the nearest lamps; the count is fixed so shaders never recompile while walking. By day they are off: every pixel would still pay for them. */}
+      <group ref={lamps} visible={evening}>
         {Array.from({ length: high ? 4 : 2 }, (_, i) => <pointLight key={i} color="#ffb26b" intensity={evening ? 42 : 0} distance={18} decay={1.8} />)}
       </group>
     </>

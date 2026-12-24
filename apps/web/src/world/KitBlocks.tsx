@@ -3,6 +3,7 @@ import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useStore } from '../store.ts';
 import { DETAILED, Sign, piers, stairhead } from './Buildings.tsx';
 import { cafeteriaRooms, cafeteriaShell } from './Cafeteria.tsx';
@@ -14,13 +15,17 @@ import { finish, plasterMaterial, type Finish } from './plaster.ts';
 import { sketch } from './sketch.ts';
 
 const URL = `${import.meta.env.BASE_URL}models/building-kit.glb`;
-const NEAR = 38, FAR = 60, CHECK_EVERY = 0.3; // metres, metres, seconds
-const CHUNK = 12; // metres of wall that turn into one simple piece beyond FAR
+/** Metres at which parts get simpler, and at which a stretch of wall becomes one simple piece. */
+const RANGE = { high: [38, 60], balanced: [20, 36], low: [10, 20] } as const;
+const CHECK_EVERY = 0.3; // seconds
+const CHUNK = 12; // metres of wall in one stretch
 const ROOF = '#a8a296';
 
-/** `at` is the stretch of wall the part belongs to: beyond FAR it is swapped for that stretch's sketch. */
+/** `at` is the stretch of wall the part belongs to: far away it is swapped for that stretch's sketch. */
 interface Item { name: string; matrix: THREE.Matrix4; wall: string; glass: string; glow: number; at: number }
 interface Stretch { x: number; z: number; geometry: THREE.BufferGeometry }
+/** One building, so that whatever is off screen is skipped in one go. The first `walls` corners of the shell are its walls. */
+interface Area { shell: THREE.BufferGeometry; walls: number; sketch: THREE.BufferGeometry }
 
 /** A flat wall `len` long and `top` high with openings, facing +z. */
 function pierced(len: number, y0: number, top: number, holes: readonly Hole[]) {
@@ -33,7 +38,23 @@ function pierced(len: number, y0: number, top: number, holes: readonly Hole[]) {
 }
 
 function layout(list: readonly Building[]) {
-  const shell: THREE.BufferGeometry[] = [], items: Item[] = [], stretches: Stretch[] = [], signs: { text: string; x: number; y: number; z: number; yaw: number; bg: string; width: number }[] = [];
+  const areas: Area[] = [], items: Item[] = [], stretches: Stretch[] = [], signs: { text: string; x: number; y: number; z: number; yaw: number; bg: string; width: number }[] = [];
+  let shell: THREE.BufferGeometry[] = [];
+  let first = 0;
+  const close = () => {
+    const walls = shell.reduce((n, g) => n + (g.index ?? g.getAttribute('position')).count, 0);
+    const own = stretches.slice(first);
+    for (const { x, z, geometry } of own) geometry.setAttribute('middle', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2).map((_, i) => (i % 2 ? z : x)), 2));
+    // The sketches also go behind the walls: only the shadow pass draws that far. Its pixels are 7 to 14 cm wide, too coarse for real parts.
+    for (const { geometry } of own) {
+      const g = geometry.clone().deleteAttribute('middle');
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
+      solid(g, ROOF);
+    }
+    first = stretches.length;
+    areas.push({ shell: merge(shell), walls, sketch: mergeGeometries(own.map((o) => o.geometry)) });
+    shell = [];
+  };
   const solid = (g: THREE.BufferGeometry, color: string, kind: Finish = 'plain') => shell.push(finish(tint(g, color), kind));
   const place = (p: Placed, f: { x: number; z: number; yaw: number }, wall: string, glass = '#ffffff', glow = 0, at = -1) => {
     const s = Math.sin(f.yaw), c = Math.cos(f.yaw);
@@ -82,6 +103,7 @@ function layout(list: readonly Building[]) {
     solid(tiledBox(head.w, head.h, head.d, cx, b.height + head.h / 2, cz, 1, 1), d.wall);
     solid(tiledBox(head.w + 0.4, 0.16, head.d + 0.4, cx, b.height + head.h + 0.08, cz, 1, 1), d.trim);
     for (const s of [-1, 1]) place({ part: 'water_tank', side: 0, y: b.height, out: 0, wide: 1 }, { x: cx + s * (x1 - x0) * 0.32, z: cz, yaw: s }, d.wall);
+    close();
   }
   // The Cafeteria has a shape of its own; the kit gives it panelled walls and windows behind the open corridors.
   const rooms = cafeteriaRooms(), white = LOOKS.panel.wall, bays = Math.round(rooms.len / 3.4), windows: Placed[] = [], holes: Hole[] = [];
@@ -93,20 +115,29 @@ function layout(list: readonly Building[]) {
   solid(cafeteriaShell(), white, 'panels');
   solid(onWall(pierced(rooms.len, FLOOR, rooms.levels * FLOOR, holes), rooms), white);
   dress(rooms, 0, windows, { wall: white, tower: white, glass: '#a9bccb' });
-  return { shell: merge(shell), items, stretches, signs };
+  close();
+  return { areas, items, stretches, signs };
 }
 
 /**
- * Solid parts and glass in one material, so they share a draw call. The batch colour is the wall colour for solid parts
- * and the tint for panes; its fourth number is 0 for solids and 1 + the evening light for panes. Vertex alpha says how
- * much wall colour a part takes. In the sketches, where one piece holds both, 0.5 marks a dark pane and 0.75 a lit one.
+ * Solid parts and glass in one material. `own` is the wall colour for solid parts and the tint for panes; its fourth number
+ * is 0 for solids and 1 + the evening light for panes. Vertex alpha says how much wall colour a part takes. In the sketches,
+ * where one piece holds both, 0.5 marks a dark pane and 0.75 a lit one; a stretch closer to `eye` than `reach` folds away.
  */
 function partMaterial() {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide }), glow = { value: 0 };
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide }), glow = { value: 0 }, eye = { value: new THREE.Vector2() }, reach = { value: 0 };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.glow = glow;
-    shader.vertexShader = `varying vec2 vPane;\n${shader.vertexShader.replace('#include <color_vertex>', `
-      vec4 own = getBatchingColor( getIndirectIndex( gl_DrawID ) );
+    Object.assign(shader.uniforms, { glow, eye, reach });
+    shader.vertexShader = `varying vec2 vPane;
+      #ifdef USE_INSTANCING
+        attribute vec4 own;
+      #else
+        const vec4 own = vec4( 1.0, 1.0, 1.0, 0.0 );
+        attribute vec2 middle; uniform vec2 eye; uniform float reach;
+      #endif\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifndef USE_INSTANCING
+        transformed *= step( reach, distance( middle, eye ) );
+      #endif`).replace('#include <color_vertex>', `
       float glass = step( 0.5, own.a ), drawn = step( 0.3, color.a ) * step( color.a, 0.9 );
       vColor = vec4( color.rgb * mix( vec3( 1.0 ), own.rgb, max( color.a, glass ) ), 1.0 );
       vPane = vec2( max( glass, drawn ), max( ( own.a - 1.0 ) * glass, 0.85 * drawn * step( 0.6, color.a ) ) );`)}`;
@@ -117,69 +148,88 @@ function partMaterial() {
       // The scene dims reflections for walls and grass; glass shows them in full.
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= 1.0 + 1.5 * vPane.x;')}`;
   };
-  return { material, glow };
+  return { material, glow, eye, reach };
 }
 
-/** One batch, so any number of parts costs a single draw call. */
-function batch(items: readonly Item[], stretches: readonly Stretch[], models: Record<string, THREE.BufferGeometry>) {
-  const { material, glow } = partMaterial(), all = [...Object.values(models), ...stretches.map((s) => s.geometry)], color = new THREE.Color();
-  const pieces = items.flatMap((i) => [{ ...i, model: i.name, pane: false }, ...(models[`${i.name}_glass`] ? [{ ...i, model: `${i.name}_glass`, pane: true }] : [])]);
-  const mesh = new THREE.BatchedMesh(pieces.length + stretches.length, all.reduce((n, g) => n + g.getAttribute('position').count, 0), all.reduce((n, g) => n + g.index!.count, 0), material);
-  const ids = Object.fromEntries(Object.entries(models).map(([name, g]) => [name, mesh.addGeometry(g)]));
-  const walls = stretches.map(({ x, z, geometry }) => {
-    const id = mesh.addInstance(mesh.addGeometry(geometry));
-    mesh.setColorAt(id, new THREE.Vector4(1, 1, 1, 0));
-    mesh.setVisibleAt(id, false);
-    return { id, x, z, drawn: false };
-  });
-  const placed = pieces.map(({ model, pane, matrix, wall, glass, glow: light, at }) => {
-    const id = mesh.addInstance(ids[model]!);
-    color.set(pane ? glass : wall);
+/** Every kind of part is drawn once for all its copies. (A BatchedMesh looks cheaper, but issues one draw per copy behind a single call.) */
+function parts(items: readonly Item[], stretches: readonly Stretch[], models: Record<string, THREE.BufferGeometry>, material: THREE.Material) {
+  const color = new THREE.Color(), kinds = new Map<string, { mesh: THREE.InstancedMesh; own: THREE.InstancedBufferAttribute }>();
+  const pieces = items.flatMap((i) => [i.name, `${i.name}_glass`].filter((n) => models[n]).map((model) => {
+    const pane = model.endsWith('_glass');
+    color.set(pane ? i.glass : i.wall);
     // White glass keeps the model's own grey; a tint is lifted to show through it.
-    if (pane && glass !== '#ffffff') color.multiplyScalar(1.5);
-    mesh.setMatrixAt(id, matrix);
-    mesh.setColorAt(id, new THREE.Vector4(color.r, color.g, color.b, pane ? 1 + light : 0));
-    return { id, at, x: matrix.elements[12]!, z: matrix.elements[14]!, near: ids[model]!, far: ids[`${model}_far`], hides: model === 'grille', close: true, shown: true };
-  });
-  mesh.sortObjects = false;
-  return { mesh, placed, walls, glow };
+    if (pane && i.glass !== '#ffffff') color.multiplyScalar(1.5);
+    return { model, far: models[`${model}_far`] ? `${model}_far` : model === 'grille' ? null : model, matrix: i.matrix, own: [color.r, color.g, color.b, pane ? 1 + i.glow : 0], at: stretches[i.at], x: i.matrix.elements[12]!, z: i.matrix.elements[14]!, shows: null as string | null };
+  }));
+  for (const name of new Set(pieces.flatMap((p) => [p.model, p.far]))) {
+    if (!name) continue;
+    const count = pieces.filter((p) => p.model === name || p.far === name).length, own = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
+    const mesh = new THREE.InstancedMesh(models[name]!.clone().setAttribute('own', own), material, count);
+    mesh.frustumCulled = false; // its copies stand all round the player
+    mesh.receiveShadow = true;
+    mesh.count = 0;
+    kinds.set(name, { mesh, own });
+  }
+  /** Decides what shows from (x, z), and refills the lists only if that changed. */
+  const update = (x: number, z: number, near: number, far: number) => {
+    const away = (p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z);
+    let changed = false;
+    for (const p of pieces) {
+      // The gap stops parts from flickering at the edge.
+      const shows = away(p.at ?? p) >= far ? null : away(p) < near + (p.shows === p.model ? 3 : 0) ? p.model : p.far;
+      if (shows !== p.shows) { p.shows = shows; changed = true; }
+    }
+    if (!changed) return;
+    for (const { mesh } of kinds.values()) mesh.count = 0;
+    for (const p of pieces) {
+      if (!p.shows) continue;
+      const { mesh, own } = kinds.get(p.shows)!;
+      own.set(p.own, mesh.count * 4);
+      mesh.setMatrixAt(mesh.count++, p.matrix);
+    }
+    for (const { mesh, own } of kinds.values()) {
+      mesh.visible = mesh.count > 0;
+      for (const a of [mesh.instanceMatrix, own]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, mesh.count * a.itemSize);
+        a.needsUpdate = true;
+      }
+    }
+  };
+  return { meshes: [...kinds.values()].map((k) => k.mesh), update };
 }
 
 /** Buildings assembled from the Blender kit. Everything is placed from their outline, so they can be moved like the others. */
 export function KitBlocks({ list }: { list: readonly Building[] }) {
-  const evening = useStore((s) => s.evening), high = useStore((s) => s.quality === 'high');
+  const evening = useStore((s) => s.evening), quality = useStore((s) => s.quality), high = quality === 'high';
   const { nodes } = useGLTF(URL, false, false); // no Draco or Meshopt: drei would fetch the decoder from a CDN
   const g = useMemo(() => layout(list), [list]);
   const kit = useMemo(() => {
     const models = Object.fromEntries(Object.values(nodes).filter((n): n is THREE.Mesh => 'isMesh' in n).map((n) => [n.name, n.geometry]));
-    return batch(g.items, g.stretches, models);
+    const look = partMaterial();
+    return { ...look, ...parts(g.items, g.stretches, models, look.material) };
   }, [g, nodes]);
   const plaster = useMemo(() => plasterMaterial(high), [high]);
   useEffect(() => () => plaster.dispose(), [plaster]);
-  useEffect(() => () => { kit.mesh.dispose(); (kit.mesh.material as THREE.Material).dispose(); }, [kit]);
+  useEffect(() => () => { for (const m of kit.meshes) { m.geometry.dispose(); m.dispose(); } kit.material.dispose(); }, [kit]);
   const next = useRef(0);
   useFrame(({ clock, camera }) => {
     kit.glow.value = evening ? 0.75 : 0;
     if (clock.elapsedTime < next.current) return;
     next.current = clock.elapsedTime + CHECK_EVERY;
-    const { mesh, placed, walls } = kit, away = (p: { x: number; z: number }) => Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
-    // The gap between the two limits stops parts from flickering at the edge.
-    for (const w of walls) {
-      const drawn = away(w) > (w.drawn ? FAR - 3 : FAR);
-      if (drawn !== w.drawn) mesh.setVisibleAt(w.id, w.drawn = drawn);
-    }
-    for (const p of placed) {
-      const close = away(p) < (p.close ? NEAR + 3 : NEAR), shown = !walls[p.at]?.drawn && (close || !p.hides);
-      if (shown !== p.shown) mesh.setVisibleAt(p.id, p.shown = shown);
-      if (close === p.close) continue;
-      p.close = close;
-      if (p.far !== undefined) mesh.setGeometryIdAt(p.id, close ? p.near : p.far);
-    }
+    const [near, far] = RANGE[quality], { x, z } = camera.position;
+    kit.update(x, z, near, far);
+    kit.eye.value.set(x, z);
+    kit.reach.value = far;
   });
   return (
     <group>
-      <mesh geometry={g.shell} material={plaster} castShadow receiveShadow />
-      <primitive object={kit.mesh} castShadow receiveShadow />
+      {g.areas.map(({ shell, walls }, i) => (
+        <mesh key={i} geometry={shell} geometry-drawRange-count={walls} material={plaster} castShadow receiveShadow
+          onBeforeShadow={() => { shell.setDrawRange(0, Infinity); }} onAfterShadow={() => { shell.setDrawRange(0, walls); }} />
+      ))}
+      {g.areas.map(({ sketch }, i) => <mesh key={i} geometry={sketch} material={kit.material} receiveShadow />)}
+      {kit.meshes.map((m, i) => <primitive key={i} object={m} />)}
       {g.signs.map((s) => <Sign key={s.text} {...s} height={0.8} />)}
     </group>
   );

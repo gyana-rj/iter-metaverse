@@ -39,7 +39,7 @@ function TopLeft() {
       {open && <>
         <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />
         <p className="mt-2 text-xs">Graphics</p>
-        <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced (Mobile)']]} onPick={(v) => set({ quality: v })} />
+        <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']]} onPick={(v) => set({ quality: v })} />
       </>}
     </header>
   );

@@ -4,7 +4,7 @@ import { type BestLap, loadBest } from './laps.ts';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
 export interface ChatLine { key: number; id: number; name: string; text: string }
-export type Quality = 'high' | 'balanced';
+export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
 export type Modal = 'none' | 'notices' | 'help' | 'ranks';
@@ -84,10 +84,10 @@ export const set = useStore.setState;
 export const get = useStore.getState;
 
 let toastTimer = 0;
-export function toast(message: string) {
+export function toast(message: string, ms = 3000) {
   set({ toast: message });
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => set({ toast: '' }), 3000);
+  toastTimer = window.setTimeout(() => set({ toast: '' }), ms);
 }
 
 let bannerTimer = 0;

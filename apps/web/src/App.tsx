@@ -13,6 +13,7 @@ import { JoinModal } from './hud/JoinModal.tsx';
 import { listenKeyboard } from './input.ts';
 import { me } from './net.ts';
 import { LocalPlayer, RemotePlayers } from './players/Players.tsx';
+import { SlowPhone, Stats, showStats } from './speed.tsx';
 import { useStore } from './store.ts';
 import { Buildings } from './world/Buildings.tsx';
 import { Courts } from './world/Courts.tsx';
@@ -41,19 +42,19 @@ function Debug() {
 }
 
 export function App() {
-  const high = useStore((s) => s.quality === 'high');
+  const quality = useStore((s) => s.quality), high = quality === 'high';
   const [msaa, setMsaa] = useState(true);
   // A machine that had to give up multisampling cannot hold more than one pixel per point either.
-  const max = Math.min(devicePixelRatio, high && !msaa ? 1 : 1.5);
+  const max = Math.min(devicePixelRatio, quality === 'low' ? 0.75 : high && !msaa ? 1 : 1.5), min = Math.min(max, quality === 'low' ? 0.5 : 0.75);
   const [dpr, setDpr] = useState(max);
   useEffect(listenKeyboard, []);
   return (
     <main className="relative h-full">
       <Canvas shadows="percentage" dpr={Math.min(dpr, max)} camera={{ fov: 55, near: 0.3, far: 900 }} gl={{ powerPreference: 'high-performance', toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace }}>
         {/* Too slow: first trade multisampling for cheaper edge smoothing, then lower the resolution. */}
-        <PerformanceMonitor key={String(high && msaa)} factor={1} step={0.2} iterations={6} bounds={(hz) => (hz > 100 ? [55, 90] : [47, 58])}
+        <PerformanceMonitor key={`${quality}${high && msaa}`} factor={1} step={0.2} iterations={6} bounds={(hz) => (hz > 100 ? [55, 90] : [47, 58])}
           onDecline={() => high && setMsaa(false)}
-          onChange={({ factor }) => { if (!high || !msaa) setDpr(Math.round((0.75 + (max - 0.75) * factor) * 4) / 4); }} />
+          onChange={({ factor }) => { if (!high || !msaa) setDpr(Math.round((min + (max - min) * factor) * 4) / 4); }} />
         <Lighting />
         <Ground />
         <Buildings />
@@ -63,7 +64,7 @@ export function App() {
         <Garden />
         <Props />
         <Foliage />
-        <Scatter />
+        {quality !== 'low' && <Scatter />}
         <Markers />
         <Noticeboard />
         <Leaderboard />
@@ -74,6 +75,8 @@ export function App() {
         <LocalPlayer />
         <RemotePlayers />
         {high && <Suspense><Effects msaa={msaa} /></Suspense>}
+        <SlowPhone />
+        {showStats && <Stats />}
         {import.meta.env.DEV && <Debug />}
       </Canvas>
       <Hud />

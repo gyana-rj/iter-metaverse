@@ -72,7 +72,7 @@ function ModelScooters() {
       return { id, x, z, near, far };
     });
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.sortObjects = false;
+    mesh.sortObjects = mesh.perObjectFrustumCulled = false; // either would upload the list again for every pass
     all.forEach((g) => g.dispose());
     return { mesh, parked };
   }, [kit]);

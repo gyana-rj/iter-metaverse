@@ -21,7 +21,7 @@ const SHAPES: Partial<Record<Part, Quad[]>> = {
   balcony_jali: [[0, 0, 0.78, 3, 1.15, 'wall'], ...slab], balcony_box: [[0, 0.05, 0.62, 2.8, 0.9, 'wall'], [-1.44, 0, 0.75, 0.13, FLOOR, TRIM], [1.44, 0, 0.75, 0.13, FLOOR, TRIM], ...slab],
   balcony_bars: [[0, 1, 0.76, 3, 0.06, RAIL], [-1.5, 0, 0.8, 0.22, FLOOR, TRIM], ...slab], balcony_tubes: [[0, -0.2, 0.8, 3, 0.42, TRIM], [0, 1, 0.76, 3, 0.05, '#eceef0'], ...slab.slice(1)],
   stair: [[0, 0, 0.05, 3.2, FLOOR - 0.2, 'pane'], [0, 0, 0.08, 0.12, FLOOR, TRIM]], stair_jali: [[0, 0, 0.05, 3.2, FLOOR - 0.25, '#8d7a6c']],
-  stair_slit: [[-0.6, 0, 0.05, 0.66, FLOOR, 'pane'], [0.85, 1.6, 0.05, 0.8, 0.8, 'pane']], stair_fins: [[0, 0.2, 0.05, 3.3, FLOOR - 0.2, 'pane'], ...[-1.3, -0.45, 0.45, 1.3].map((x): Quad => [x, 0, 0.3, 0.12, FLOOR, TRIM])],
+  stair_slit: [[-0.6, 0, 0.05, 0.66, FLOOR, 'pane'], [0.85, 1.6, 0.05, 0.8, 0.8, 'pane']], stair_fins: [[0, 0, 0.05, 3.3, FLOOR, 'wall'], ...[-1.4, -0.7, 0, 0.7, 1.4].map((x): Quad => [x, 0, 0.3, 0.12, FLOOR, SHADE])],
   parapet: [[0, 0, 0.09, 2, 0.14, TRIM]], parapet_rail: [[0, 0, 0.09, 2, 0.08, TRIM], [0, 0.6, 0, 2, 0.05, RAIL]], parapet_jali: [[0, 0, 0.09, 2, 0.56, TRIM]], parapet_deep: [[0, 0, 0.55, 2, 0.18, TRIM], [0, 0, 0.27, 2, 0, SHADE, 0.55]],
 };
 
@@ -34,7 +34,7 @@ export function sketch(parts: readonly Drawn[]) {
     const g = new THREE.PlaneGeometry(w * p.wide, h ? h * (p.high ?? 1) : deep).rotateX(h ? 0 : -Math.PI / 2);
     g.translate(p.side + x * p.wide, p.y + (y + h / 2) * (p.high ?? 1), p.out + out);
     const tinted = p.glass !== '#ffffff';
-    color.set(paint === 'wall' ? p.color : paint === 'pane' ? '#75899a' : paint);
+    color.set(paint === 'wall' ? p.color : paint === 'pane' ? '#4a5966' : paint);
     if (paint === 'pane' && tinted) color.multiply(new THREE.Color(p.glass)).multiplyScalar(1.5);
     for (const c of ['r', 'g', 'b'] as const) color[c] = Math.min(1, color[c]);
     const alpha = paint !== 'pane' ? 0 : p.glow ? 0.75 : 0.5;
