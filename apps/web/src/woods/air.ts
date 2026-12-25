@@ -1,5 +1,6 @@
 import { BRIDGE, CLEARING, HUT, MEADOW, smooth } from '@iter/shared';
 import * as THREE from 'three';
+import '../world/grading.ts'; // adds the chunks the shaders of the woods end with
 
 /** What every shader of the woods shares. Air.tsx moves these once a frame. */
 export const air = {
@@ -31,7 +32,8 @@ export const MIST_FRAGMENT = `
   float mistUp = vMist.y - mistBase, mistFar = length( mistWay );
   float drift = sin( vMist.x * 0.045 + mistTime * 0.11 + sin( vMist.z * 0.06 ) ) * 0.5 + sin( vMist.z * 0.07 - mistTime * 0.08 ) * 0.5;
   float thick = fogDensity * ( 0.78 + 0.6 * exp( - max( mistUp, 0.0 ) * 0.4 ) * ( 1.0 + 0.55 * drift ) + ( 1.0 - 0.75 * mistOpen ) * 0.8 * smoothstep( 6.0, 18.0, mistUp ) );
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, 1.0 - exp( - thick * thick * mistFar * mistFar ) );`;
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, 1.0 - exp( - thick * thick * mistFar * mistFar ) );
+  #include <grade_fragment>`;
 export const MIST_PARS = 'varying vec3 vMist; uniform float mistTime; uniform float mistBase; uniform float mistOpen;';
 export const mistUniforms = { mistTime: air.time, mistBase: air.base, mistOpen: air.open };
 

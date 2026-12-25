@@ -8,6 +8,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { me } from '../net.ts';
 import { useStore } from '../store.ts';
 import { DAY_SUN, sunBounce } from './bakedLight.ts';
+import { gradeUniforms, showGrade } from './grading.ts';
 import { Loaded } from './HeroGate.tsx';
 
 const col = (c: string) => new THREE.Color(c);
@@ -26,9 +27,9 @@ const LAMPS = [...PROPS.lamps, ...PROPS.rings];
 /** three.js's physical sky for the evening. By day it only supplies the clouds: its scattering whites out half the sky round a low sun, so the blue is painted. */
 function makeSky() {
   const sky = new Sky(), m = sky.material, was = 'gl_FragColor = vec4( texColor, 1.0 );', cloud = 'texColor = mix( texColor, cloudAerial, alpha );';
-  Object.assign(m.uniforms, { gain: { value: 1 }, day: { value: 0 }, night: { value: new THREE.Color() }, haze: { value: new THREE.Color() } });
+  Object.assign(m.uniforms, gradeUniforms, { gain: { value: 1 }, day: { value: 0 }, night: { value: new THREE.Color() }, haze: { value: new THREE.Color() } });
   if (!m.fragmentShader.includes(was) || !m.fragmentShader.includes(cloud)) throw new Error('three.js changed its Sky shader');
-  m.fragmentShader = `uniform float gain; uniform float day; uniform vec3 night; uniform vec3 haze; float cloudy = 0.0;\n${m.fragmentShader.replace(cloud, `${cloud}\ncloudy = alpha;`).replace(was, `
+  m.fragmentShader = `#include <grade_pars_fragment>\nuniform float gain; uniform float day; uniform vec3 night; uniform vec3 haze; float cloudy = 0.0;\n${m.fragmentShader.replace(cloud, `${cloud}\ncloudy = alpha;`).replace(was, `
     texColor *= gain;
     texColor /= 1.0 + 0.55 * max( texColor.r, max( texColor.g, texColor.b ) ); // soft shoulder: no white hole round the sun
     texColor += night * ( 0.35 + 0.65 * sqrt( max( direction.y, 0.0 ) ) );
@@ -38,6 +39,7 @@ function makeSky() {
     blue = mix( blue, vec3( 1.05, 1.02, 0.98 ), cloudy * 0.8 );
     texColor = mix( texColor, blue, day );
     gl_FragColor = vec4( mix( haze, texColor, smoothstep( -0.01, 0.2, direction.y ) ), 1.0 );`)}`;
+  m.fragmentShader = m.fragmentShader.replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\n#include <grade_fragment>');
   sky.scale.setScalar(800);
   sky.frustumCulled = false;
   Object.assign(m.uniforms.cloudElevation!, { value: 0.6 });
@@ -108,6 +110,7 @@ export function Lighting() {
     hemi.current!.intensity = num('hemi') * (photo ? PHOTO.hemi : 1);
     scene.environmentIntensity = num('env') * (photo ? THREE.MathUtils.lerp(PHOTO.day, PHOTO.evening, Math.min(1, phase.current)) : 1);
     stars.current!.visible = phase.current > 1.5;
+    showGrade('day', 'evening', Math.min(1, phase.current));
 
     // Snap to a grid so shadow edges do not shimmer while walking.
     const x = Math.round(me.x / 4) * 4, z = Math.round(me.z / 4) * 4;

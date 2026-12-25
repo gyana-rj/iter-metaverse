@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { me } from '../net.ts';
 import { useStore } from '../store.ts';
+import { showGrade } from '../world/grading.ts';
 import { air, openness } from './air.ts';
 
 const col = (c: string) => new THREE.Color(c);
@@ -26,6 +27,7 @@ export function Air() {
     air.open.value += (openness(x, z) - air.open.value) * slow;
     air.base.value += (woodsHeight(x, z) - air.base.value) * slow;
     const n = air.night.value, o = air.open.value;
+    showGrade('woods');
     scene.fog = fog; // every frame, because the campus takes its own fog away after this has mounted
     fogs[0].copy(DAY.shut.fog).lerp(DAY.open.fog, o);
     fogs[1].copy(NIGHT.shut.fog).lerp(NIGHT.open.fog, o);
@@ -94,7 +96,9 @@ export function Sheets({ count }: { count: number }) {
           gl_Position = projectionMatrix * viewMatrix * vec4( at + vec3( d.y * p.x, p.y, - d.x * p.x ), 1.0 );
         }`,
       fragmentShader: `uniform sampler2D spot; uniform float open; uniform float night; varying vec2 vUv; varying float vShow;\n#include <fog_pars_fragment>
-        void main() { gl_FragColor = vec4( fogColor * mix( 1.06, 1.35, night ), texture2D( spot, vUv ).a * vShow * mix( 0.3, 0.16, open ) * mix( 1.0, 0.6, night ) ); }`,
+        void main() { gl_FragColor = vec4( fogColor * mix( 1.06, 1.35, night ), texture2D( spot, vUv ).a * vShow * mix( 0.3, 0.16, open ) * mix( 1.0, 0.6, night ) );
+          #include <grade_fragment>
+        }`,
     });
     return { geometry, material };
   }, [count]);
