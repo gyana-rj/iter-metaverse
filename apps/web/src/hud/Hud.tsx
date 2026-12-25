@@ -5,6 +5,7 @@ import { ACTIONS, inMatch } from '../input.ts';
 import { choose, emote, send } from '../net.ts';
 import type { Channel } from '../levels.ts';
 import { saveLevel, set, useStore, type Quality } from '../store.ts';
+import { BusNotice } from './Bus.tsx';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
@@ -122,6 +123,7 @@ function TopCentre() {
   const touch = useStore((s) => s.touch), message = useStore((s) => s.toast), woods = useStore((s) => s.woods);
   return (
     <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 ${touch ? 'top-44 left-3 items-start short:top-3 short:left-1/2 short:-translate-x-1/2 short:items-center' : 'top-3 left-1/2 -translate-x-1/2 items-center'}`}>
+      {!woods && <BusNotice />}
       {!woods && <Rush />}
       <Scoreboard />
       <LapTimer />

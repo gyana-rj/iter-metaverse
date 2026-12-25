@@ -225,7 +225,7 @@ let arranged = 0;
 /** Once for everybody: the nearest few tags are shown in full, and the rest make room for the ones in front of them. */
 function arrange(camera: THREE.Camera, size: { width: number; height: number }) {
   const near = [...plates].sort((a, b) => a.away - b.away), scale = size.height / (2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)));
-  const sits = me.seat !== undefined;
+  const sits = me.seat !== undefined || !!me.bus;
   for (const p of near) if (p.mine) p.full(!sits);
   near.filter((p) => !p.mine).forEach((p, i) => p.full(i < FULL && !sits));
   const seen = near.flatMap((p) => {
@@ -259,7 +259,7 @@ function Nameplate({ name, tag, color, mine, body, speaks }: { name: string; tag
     const metresPerPx = (2 * Math.min(TAG_FAR, p.away) * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
     // Without its second line a tag is only as tall as the name.
     // From a seat everyone is close, so tags are all small, and your own is not needed.
-    const h = (me.seat === undefined ? Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) : TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7), foot = TAG_FOOT - (body.seat === undefined ? 0 : SAT);
+    const h = (me.seat === undefined && !me.bus ? Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) : TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7), foot = TAG_FOOT - (body.seat === undefined && !body.bus ? 0 : SAT);
     Object.assign(p, { h, foot, aspect: label.aspect });
     sprite.scale.set(h * label.aspect, h, 1);
     if (Math.abs(clock.elapsedTime - arranged) > ARRANGE_EVERY) { arranged = clock.elapsedTime; arrange(camera, size); }
@@ -319,7 +319,7 @@ function spreadBubbles(camera: THREE.Camera, { width, height }: { width: number;
     if (p) taken.push({ x: p.x, y: p.y, w: h * aspect * p.px, h: h * p.px });
   }
   const list = [...talks].sort((a, b) => b.key - a.key).flatMap((t) => {
-    const { body, w, h } = t, p = body.y > -50 && on(at.set(body.x, body.y + (body.seat === undefined ? 2 : 1.5), body.z));
+    const { body, w, h } = t, p = body.y > -50 && on(at.set(body.x, body.y + (body.seat === undefined && !body.bus ? 2 : 1.5), body.z));
     t.el.style.visibility = 'hidden';
     if (!p || Math.abs(p.x) > width / 2 || p.px * TAG_FAR < scale) return [];
     // Up where the panels in the corners are, it keeps between them.

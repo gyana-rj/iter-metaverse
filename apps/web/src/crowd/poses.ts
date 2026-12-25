@@ -26,7 +26,7 @@ export const CLIPS = {
   'walk-slow': walking(WALK, 0, (p) => ({ ...p, armLx: p.armLx * 0.35, armRx: p.armRx * 0.35, armLz: 0.02, armRz: -0.02, elbowL: 0.75, elbowR: 0.75, bend: p.bend + 0.09, nod: p.nod + 0.1 })), 'walk-book': walking(WALK, 0, book), 'walk-phone': walking(WALK, 0, phone), 'walk-plate': walking(WALK, 0, plate), hurry: walking(HURRY, 0.35),
   stand: { frames: 14, turn: 9, pose: stand }, 'stand-book': { frames: 14, turn: 9, pose: (k) => book(stand(k)) }, folded: { frames: 14, turn: 8, pose: folded }, phone: { frames: 10, turn: 7, pose: (k) => phone(stand(k), k) },
   talk: { frames: 28, turn: 6, pose: (k) => gesture(stand(k), k) }, plate: { frames: 10, turn: 9, pose: (k) => plate(stand(k)) }, eat: { frames: 22, turn: 6.5, pose: (k) => bite(plate(stand(k)), k) },
-  sit: { frames: 12, turn: 9, pose: sit }, 'sit-phone': { frames: 10, turn: 8, pose: (k) => phone({ ...sit(k), look: 0 }, k) }, 'sit-talk': { frames: 28, turn: 6, pose: (k) => gesture({ ...sit(k), armRx: -0.35, elbowR: 0.6 }, k) }, 'sit-eat': { frames: 22, turn: 6.5, pose: (k) => bite(plate({ ...sit(k), bend: 0.08 }), k) },
+  sit: { frames: 12, turn: 9, pose: sit }, 'sit-wave': { frames: 16, turn: 1.1, pose: (k) => { const s = sin(k * TAU), p = sit(k); return { ...p, look: 0.5, armRx: -1.5, armRz: -0.5 - 0.25 * s, elbowR: 1.0 - 0.35 * s }; } }, 'sit-phone': { frames: 10, turn: 8, pose: (k) => phone({ ...sit(k), look: 0 }, k) }, 'sit-talk': { frames: 28, turn: 6, pose: (k) => gesture({ ...sit(k), armRx: -0.35, elbowR: 0.6 }, k) }, 'sit-eat': { frames: 22, turn: 6.5, pose: (k) => bite(plate({ ...sit(k), bend: 0.08 }), k) },
 } as const satisfies Record<string, Clip>;
 export type ClipId = keyof typeof CLIPS;
 export const clipOf = (id: ClipId): Clip => CLIPS[id];

@@ -1,3 +1,4 @@
+import { busNear } from '../bus/state.ts';
 import { crowd } from '../crowd/state.ts';
 import { BARRIER, GATE_FENCES } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
@@ -42,7 +43,9 @@ function Guard({ n }: { n: number }) {
   const mind = useMemo(() => ({ motion: still(body), saluted: new Map<number, number>(), what: 'idle' as Duty, since: 0, from: STAND, shown: STAND }), [body]);
   useFrame(({ camera }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), root = rig.root, side = n < 2 ? (n as 0 | 1) : null;
-    const { what, to } = duty(body, side, callers(), now, mind.saluted);
+    let { what, to } = duty(body, side, callers(), now, mind.saluted);
+    const bus = n < 2 ? busNear(body.x, body.z, 20) : undefined;
+    if (bus && what !== 'check') { what = n ? 'idle' : 'wave'; to = { id: 0, x: bus.pose.x, z: bus.pose.z, cleared: true }; } // one waves it through, the other watches
     if (n === 3) {
       const b = beat(Date.now() / 1000);
       Object.assign(body, { x: b.x, yaw: b.yaw, anim: b.walking ? 1 : 0 });
@@ -74,7 +77,7 @@ function Works() {
   const { nodes } = useGLTF(URL, false, false) as unknown as { nodes: Record<string, THREE.Mesh> }; // no Draco or Meshopt: drei would fetch the decoder from a CDN
   const booms = useRef<(THREE.Mesh | null)[]>([]), up = useRef(0);
   useFrame((_, dt) => {
-    const want = isOpen(callers(), me.cleared) || crowd.atGate ? 1 : 0; // students who are not players only lift the boom, which stops nobody by itself
+    const want = isOpen(callers(), me.cleared) || crowd.atGate || busNear(BARRIER.x, BARRIER.z, 17) ? 1 : 0; // students who are not players only lift the boom, which stops nobody by itself
     up.current += Math.max(-dt / 0.9, Math.min(dt / 0.6, want - up.current));
     const a = up.current * up.current * (3 - 2 * up.current) * 1.42;
     booms.current.forEach((b, i) => b?.rotation.set(0, i ? Math.PI : 0, a, 'YXZ'));

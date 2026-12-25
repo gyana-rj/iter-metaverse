@@ -1,3 +1,4 @@
+import { BUS, BUSES, type BusPose, fromBus, parkedPose, toBus } from './bus.ts';
 import { BOUNDS, COLLIDERS, OVERHANGS, type Solid } from './campusLayout.ts';
 import { GATE_FENCES, GATE_FURNITURE } from './gate.ts';
 import { HALL_SOLIDS, fromHall, hitsHallCeiling, inBlock, nearBlock, toHall } from './hall.ts';
@@ -9,8 +10,14 @@ export const PLAYER_RADIUS = 0.45;
 export const LEADERBOARD = { x: 91.4, z: 81.6 } as const;
 /** One leaf of the Back Gate stands open, so the wall pieces across it are left out. */
 const inOpening = ([x0, z0, x1, z1]: Solid) => { const { out, along } = fromBackGate((x0 + x1) / 2, (z0 + z1) / 2); return Math.abs(out) < 1 && Math.abs(along - OPEN_LEAF.s) < OPEN_LEAF.half; };
+/** The college buses as they stand or drive now: whoever knows sets it. They come and go, so the map's pieces of them are left out. */
+export const busesHere: BusPose[] = BUSES.map(parkedPose);
+const BUS_SOLID: readonly Solid[] = [[-BUS.tail, -BUS.half, BUS.nose, BUS.half, BUS.height]];
+const parked = [...busesHere];
+const isBus = ([x0, z0, x1, z1, top]: Solid) => top === 3 && parked.some((p) => { const { ahead, left } = toBus(p, (x0 + x1) / 2, (z0 + z1) / 2); return Math.abs(ahead) < 4.4 && Math.abs(left) < 1.5; });
+const nearBus = (p: BusPose, x: number, z: number) => Math.abs(x - p.x) < 6 && Math.abs(z - p.z) < 6;
 /** Both places share one grid: they are far apart. */
-const SOLIDS: readonly Solid[] = [...WOODS_SOLIDS, ...COLLIDERS.filter((s) => !inOpening(s) && !inBlock(s)), ...GATE_FENCES.map((f) => f.solid), ...GATE_FURNITURE, [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
+const SOLIDS: readonly Solid[] = [...WOODS_SOLIDS, ...COLLIDERS.filter((s) => !inOpening(s) && !inBlock(s) && !isBus(s)), ...GATE_FENCES.map((f) => f.solid), ...GATE_FURNITURE, [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
 /** Anything this much higher than your feet is a step, not a wall. */
 export const STEP_HEIGHT = 0.5;
 const CELL = 8;
@@ -49,6 +56,7 @@ export function isBlocked(x: number, z: number, y: number, radius = PLAYER_RADIU
   const hits = (list: readonly Solid[], a: number, c: number) => list.some((s) => s[4] > y + STEP_HEIGHT && Math.hypot(a - clamp(a, s[0], s[2]), c - clamp(c, s[1], s[3])) < radius);
   if (hits(near(x, z), x, z)) return true;
   for (const s of SHOPS) if (nearShop(s, x, z)) { const { u, out } = toShop(s, x, z); if (hits(SHOP_SOLIDS[s.id], u, out)) return true; }
+  for (const p of busesHere) if (nearBus(p, x, z)) { const { ahead, left } = toBus(p, x, z); if (hits(BUS_SOLID, ahead, left)) return true; }
   if (!nearBlock(x, z)) return false;
   const { u, v } = toHall(x, z);
   return hits(HALL_SOLIDS, u, v);
@@ -80,6 +88,7 @@ export function moveWithCollision(p: { x: number; y: number; z: number }, dx: nu
     for (let pass = 0; pass < 2; pass++) {
       [p.x, p.z] = pushOut(near(p.x, p.z), p.x, p.z, p.y);
       for (const s of SHOPS) if (nearShop(s, p.x, p.z)) { const { u, out } = toShop(s, p.x, p.z); Object.assign(p, fromShop(s, ...pushOut(SHOP_SOLIDS[s.id], u, out, p.y))); }
+      for (const b of busesHere) if (nearBus(b, p.x, p.z)) { const { ahead, left } = toBus(b, p.x, p.z); Object.assign(p, fromBus(b, ...pushOut(BUS_SOLID, ahead, left, p.y))); }
       if (!nearBlock(p.x, p.z)) continue;
       const { u, v } = toHall(p.x, p.z);
       Object.assign(p, fromHall(...pushOut(HALL_SOLIDS, u, v, p.y)));

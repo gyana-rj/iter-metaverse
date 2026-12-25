@@ -18,6 +18,7 @@ export function stance(b: Body, id: number, now: number): string {
   if (d) return `react${d.n}`;
   if (b.held === 'stick') return b.item?.over ? 'toast' : 'stick';
   if (b.held) return b.held;
+  if (b.bus) return 'knees';
   // Empty hands: now on the knees, now held out to the fire, now leaning forward. Everyone at their own time.
   return ['warm', 'knees', 'warm', 'lean'][Math.floor(now / 7000 + id * 1.7) % 4]!;
 }

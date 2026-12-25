@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, CARRY_SPEED, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, REACH, SCOOTER, SHOPS, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
   MOST_BLOCKS, HOURS, atCamp, atCounter, atCrossing, atStart, canMount, canWear, gridSpot, hourText, inFeeHall, isOpen, itemOf, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
-  istStart, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Goods, type Notice, type ItemId, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
+  istStart, BUS_STOP, boarding, fromBus, parkedPose, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Goods, type Notice, type ItemId, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { Buses } from './bus.ts';
 import { Camp, besideSeat } from './camp.ts';
 import { Counters, type Order } from './counters.ts';
 import { FeeHall } from './fees.ts';
@@ -37,6 +38,8 @@ const NOT_ALLOWED = 'has a word that is not allowed here';
 const BOARD_EVERY = 5_000;
 /** Someone whose connection drops in the woods comes back to the same spot if they return this soon. */
 const WOODS_MEMORY_MS = 120_000;
+const RIDE_CARE = 'A college bus is on the road. Ride with care and keep to the side.';
+const BUS_ON_ROAD = 'A college bus is on the road, so group races wait until it has gone';
 /** Animals and the Watcher are sent this often. */
 const WILD_EVERY = 200;
 const WAKE_MS = 1_400;
@@ -71,8 +74,8 @@ interface Player extends PlayerInfo {
   shared: Set<number>;
 }
 
-/** What the shops need from the server around a room. */
-interface Office { bank: Profiles; /** Campus time. */ hour: () => number; /** Real time. */ now: () => number; /** Puts a notice up, or says why not. */ post: (p: Player, text: string, poster?: true) => boolean }
+/** What the shops and the buses need from the server around a room. */
+interface Office { bank: Profiles; /** Campus time. */ hour: () => number; clock: () => ClockState; /** Real time. */ now: () => number; /** Puts a notice up, or says why not. */ post: (p: Player, text: string, poster?: true) => boolean }
 
 class Room {
   players = new Map<number, Player>();
@@ -95,6 +98,9 @@ class Room {
   fees = new FeeHall();
   counters = new Counters();
   ice = new Ice();
+  buses = new Buses();
+  /** Players whose bus has left the map, and when they stand at the Main Gate. */
+  private arriving = new Map<number, number>();
   private office: Office;
   /** Null when this server has no voice chat. */
   voice: Voice | null;
@@ -122,6 +128,7 @@ class Room {
     for (const p of this.players.values()) if (to(p) && p.ws.readyState === p.ws.OPEN) p.ws.send(data);
   }
   tick(now: number) {
+    this.tickBuses(now);
     for (const { id, pass } of this.gate.tick(now, this.players)) {
       const p = this.players.get(id)!;
       p.pass = pass;
@@ -150,6 +157,62 @@ class Room {
       const rows = [...this.players.values()].filter((p) => p.woods === woods).map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
       if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
     }
+  }
+  private tickBuses(now: number) {
+    const { buses } = this, all = [...this.players.values()], onFoot = all.filter((p) => !p.woods && !buses.seats.has(p.id)), wasMoving = buses.moving;
+    for (const ev of buses.tick(now, this.office.clock(), onFoot)) {
+      if (ev.e === 'horn') this.broadcast({ t: 'horn', bus: ev.bus }, (p) => !p.woods);
+      if (ev.e === 'led') { const p = this.players.get(ev.id)!; p.anim = ANIM.walk; place(p, ev.x, 0, ev.z, p.yaw); }
+      if (ev.e === 'edge') for (const id of ev.ids) if (!this.arriving.has(id)) { this.arriving.set(id, now + WAKE_MS); send(this.players.get(id)!.ws, { t: 'edge' }); }
+    }
+    if (buses.moving && !wasMoving) {
+      for (const p of all) if (p.riding) send(p.ws, { t: 'info', message: RIDE_CARE });
+      if (this.race.phase === 'lobby') { for (const id of this.race.ids) { this.race.quit(id); const p = this.players.get(id); if (p) send(p.ws, { t: 'info', message: BUS_ON_ROAD }); } }
+    }
+    for (const [id, at] of this.arriving) {
+      const p = this.players.get(id);
+      if (p && now < at) continue;
+      this.arriving.delete(id);
+      if (p) this.toGate(p);
+    }
+    for (const id of buses.seats.keys()) { const p = this.players.get(id)!, at = buses.placeOf(id); if (at) Object.assign(p, at, { anim: ANIM.idle }); }
+    const rows = buses.news(now);
+    if (rows) this.broadcast({ t: 'bus', rows }, (p) => !p.woods);
+    this.tellSeats();
+    buses.stand();
+  }
+  private tellSeats() {
+    if (this.buses.changed) this.broadcast({ t: 'seats', rows: this.buses.seated() });
+    this.buses.changed = false;
+  }
+  /** Off the bus at the end of the ride: at the Main Gate, still let in. */
+  private toGate(p: Player) {
+    this.leaveBus(p);
+    const gate = ZONES.find((z) => z.id === 'main-gate')!;
+    place(p, gate.x + (Math.random() - 0.5) * 3, 0, gate.z + (Math.random() - 0.5) * 3, gate.yaw + Math.PI);
+  }
+  /** Remembered with their purse, for when a connection drops or the server starts again. */
+  sit(p: Player, bus: 0 | 1, seat: number) {
+    const no = this.buses.sit(p, bus, seat, this.office.hour());
+    if (no) return send(p.ws, { t: 'info', message: no });
+    this.ride(p, false);
+    this.setDown(p);
+    this.futsal.leave(p.id);
+    this.keepSeat(p);
+  }
+  keepSeat(p: Player) {
+    const purse = this.office.bank.purse(p.who, this.office.now()), at = this.buses.seats.get(p.id);
+    if (at) purse.seat = { ...at, day: istDay(this.office.hour()), room: this.name };
+    else delete purse.seat;
+    this.office.bank.spent();
+  }
+  leaveBus(p: Player) {
+    const sat = this.buses.seats.has(p.id);
+    this.buses.leave(p.id); // on foot too: whoever travels away is no longer led aside
+    if (!sat) return;
+    this.tellSeats(); // before they are placed elsewhere, or their own screen would put them back on the seat
+    this.arriving.delete(p.id);
+    this.keepSeat(p);
   }
   private tickFees(now: number) {
     for (const { id, e } of this.fees.tick(now, this.players)) {
@@ -191,6 +254,8 @@ class Room {
     const now = performance.now();
     for (const { id } of SHOPS) send(p.ws, this.counterNow(id, now));
     send(p.ws, { t: 'ice', blocks: this.ice.rows(now) });
+    send(p.ws, { t: 'bus', rows: this.buses.rows() });
+    send(p.ws, { t: 'seats', rows: this.buses.seated() });
   }
   tellPurse(p: Player) { const { coins, own } = this.office.bank.purse(p.who, this.office.now()); send(p.ws, { t: 'wallet', coins, own }); }
   /** Into their hands, or out of them. What they held before is in their bag, eaten, or on the ground. */
@@ -539,7 +604,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   const voice = !!turn || !!directVoice, letIn = (key: string, pass: Pass) => profiles.letIn(key, pass, Date.now()), main = new Room(MAIN_ROOM, timings, voice, letIn, office(), profiles);
   if (saved.length) main.notices = saved;
   rooms.set(MAIN_ROOM, main);
-  function office(): Office { return { bank: profiles, hour: () => clock().now, now: realNow, post }; }
+  function office(): Office { return { bank: profiles, hour: () => clock().now, clock, now: realNow, post }; }
   function maySay(p: Player, text: string): boolean {
     if (mod.silenced.has(p.who)) send(p.ws, { t: 'error', code: 'silenced', message: 'An admin has muted you' });
     else if (isAbusive(text)) send(p.ws, { t: 'error', code: 'words', message: `That ${NOT_ALLOWED}` });
@@ -564,6 +629,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     if (woods && key) room.lostInWoods.set(key, { x, y, z, yaw, pass, ...(seat >= 0 && besideSeat(seat)), until: now + WOODS_MEMORY_MS });
     room.counters.remove(id); // nothing was paid yet
     if (room.ice.carriedBy(id)) room.ice.take(id); // the coins come back when they do
+    room.buses.leave(id); // the seat itself is remembered with their purse
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
@@ -676,7 +742,14 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (kept.item !== 'block') player.goods = { ...kept };
           else { purse.coins += itemOf('block').price; delete purse.goods; profiles.spent(); }
         }
-        for (const to of room.players.values()) send(to.ws, { t: 'joined', player: publicInfo(player, to) });
+        // Back on the bus they were in, if it is still on campus. Otherwise they stand at the Main Gate, still let in.
+        const sat = purse.seat;
+        if (sat && !elsewhere) {
+          if (sat.room === room.name && sat.day === istDay(clock().now) && room.buses.resume(player, sat, clock().now)) Object.assign(player, room.buses.placeOf(player.id));
+          room.players.set(player.id, player);
+          room.keepSeat(player);
+        }
+        for (const to of room.players.values()) if (to !== player) send(to.ws, { t: 'joined', player: publicInfo(player, to) });
         room.players.set(player.id, player);
         send(ws, {
           t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map((p) => publicInfo(p, player!)),
@@ -703,6 +776,8 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         if (!p.pass) send(ws, { t: 'error', code: 'gate', message: 'Show your ID card or gate pass at the Main Gate first' });
         return !p.pass;
       };
+      // From a seat you can talk, wave, eat and look things up; the rest waits until you get off.
+      if (room.buses.seats.has(p.id) && ['ride', 'race', 'futsal:join', 'buy', 'gate', 'fees', 'kick', 'camp'].includes(m.t) && !(m.t === 'ride' && !m.on)) return;
       switch (m.t) {
         case 'gate': {
           const pass: Pass = m.card === 'visitor' ? { card: 'visitor', reason: m.reason ?? 'other' } : { card: 'college' };
@@ -750,7 +825,8 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (p.pass && p.limits.action.take()) room.broadcast({ t: 'gate', id: p.id, e: 'show', pass: p.pass }, (o) => o.woods === p.woods && !mod.ignores(o.who, p.who));
           return;
         case 'move':
-          if (m.seq !== p.seq || room.camp.seatOf(p.id) >= 0) return; // sitting: standing up comes first
+          if (m.seq !== p.seq || room.camp.seatOf(p.id) >= 0 || room.buses.seats.has(p.id)) return; // sitting: standing up comes first
+          room.buses.stand();
           if (!legalMove(p, m.x, m.y, m.z)) return place(p, p.x, p.y, p.z, p.yaw);
           if (room.race.phase === 'countdown' && room.race.has(p.id)) return; // held on the grid
           Object.assign(p, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: m.anim });
@@ -786,7 +862,8 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           room.recent = [...room.recent, { id: p.id, who: p.who, name: p.name, text: m.text }].slice(-REPORT_LINES);
           return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text, camp: m.camp }, (o) => (!m.camp || atFire(o)) && !mod.ignores(o.who, p.who));
         case 'teleport': {
-          const zone = TRAVEL.find((z) => z.id === m.zoneId);
+          const next = m.zoneId === BUS_STOP ? boarding(clock().now) : undefined, bus = next !== undefined && parkedPose(next);
+          const zone = bus ? { ...fromBus(bus, 6.6, 3), yaw: bus.yaw - 0.72 } : TRAVEL.find((z) => z.id === m.zoneId);
           if (!zone || !p.limits.teleport.take()) return;
           if (!inYard(zone.x, zone.z) && mustShow()) return;
           // Spread arrivals out so a group does not land in one stack.
@@ -794,8 +871,17 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           const free = !isBlocked(x, z, 0);
           room.futsal.leave(p.id);
           room.ride(p, false);
+          room.leaveBus(p);
           place(p, free ? x : zone.x, 0, free ? z : zone.z, zone.yaw + Math.PI);
           return;
+        }
+        case 'bus': {
+          if (p.woods || !p.limits.action.take() || mustShow()) return;
+          if (m.act === 'sit') return room.sit(p, m.bus, m.seat);
+          const at = room.buses.off(p.id);
+          if (!at) return room.buses.seats.has(p.id) && send(ws, { t: 'info', message: 'You can get off when the bus stops' });
+          room.leaveBus(p);
+          return place(p, at.x, 0, at.z, at.yaw);
         }
         case 'notice':
           if (!p.limits.notice.take()) return tooFast('You can post one notice every 15 seconds');
@@ -811,7 +897,9 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (p.limits.kick.take()) room.futsal.kick(p.id, m.power, performance.now());
           return;
         case 'ride':
-          if (p.limits.action.take() && (!m.on || (canMount(p.x, p.z) && !mustShow()))) room.ride(p, m.on);
+          if (!p.limits.action.take() || (m.on && (!canMount(p.x, p.z) || mustShow()))) return;
+          if (m.on && !p.riding && room.buses.moving) send(ws, { t: 'info', message: RIDE_CARE });
+          room.ride(p, m.on);
           return;
         case 'look':
           if (!p.limits.action.take()) return tooFast('Slow down a little');
@@ -819,6 +907,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           return room.wear(p, m.look);
         case 'race':
           if (!p.limits.action.take() || mustShow() || !atStart(p.x, p.z)) return;
+          if (room.buses.moving && (room.race.phase === 'idle' || room.race.phase === 'lobby')) return send(ws, { t: 'info', message: BUS_ON_ROAD });
           if (room.race.enter(p, performance.now())) room.ride(p, true);
           return;
         case 'mute': {

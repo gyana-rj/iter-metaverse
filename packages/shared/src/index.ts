@@ -17,3 +17,5 @@ export * from './camp.ts';
 export * from './shops.ts';
 export * from './trade.ts';
 export * from './crowd.ts';
+export * from './bus.ts';
+export * from './riders.ts';

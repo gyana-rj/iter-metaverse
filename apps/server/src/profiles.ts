@@ -20,7 +20,7 @@ interface Career {
   fees?: string;
 }
 /** Campus Coins and what they bought. Coins and goods sit in one object that is saved in one go, so neither can be lost without the other. */
-export interface Purse { coins: number; own: ItemId[]; /** What they held when last seen. */ goods?: Goods; /** The last day they got their coins, and how many of that day's challenges were paid for. */ day: number; paid: number }
+export interface Purse { coins: number; own: ItemId[]; /** What they held when last seen. */ goods?: Goods; /** Their seat in a college bus when last seen, and on which campus day. */ seat?: { bus: 0 | 1; seat: number; day: number; room: string }; /** The last day they got their coins, and how many of that day's challenges were paid for. */ day: number; paid: number }
 export const SAVE_EVERY = 5_000;
 const TOP = 10;
 
@@ -35,7 +35,7 @@ function isCareer(c: Partial<Career> | null): c is Career {
 }
 const isPass = (p: Partial<Pass & { day: number }> | null): p is Pass & { day: number } => !!p && (p.card === 'college' || p.card === 'visitor') && count(p.day) && (p.reason === undefined || Object.hasOwn(PASS_REASONS, p.reason));
 const isItem = (i: unknown): i is ItemId => typeof i === 'string' && Object.hasOwn(ITEMS, i);
-const isPurse = (p: Partial<Purse> | null): p is Purse => !!p && [p.coins, p.day, p.paid].every(count) && Array.isArray(p.own) && p.own.every(isItem) && (p.goods === undefined || (!!p.goods && isItem(p.goods.item) && (p.goods.left === undefined || count(p.goods.left))));
+const isPurse = (p: Partial<Purse> | null): p is Purse => !!p && [p.coins, p.day, p.paid].every(count) && Array.isArray(p.own) && p.own.every(isItem) && (p.goods === undefined || (!!p.goods && isItem(p.goods.item) && (p.goods.left === undefined || count(p.goods.left)))) && (p.seat === undefined || (!!p.seat && (p.seat.bus === 0 || p.seat.bus === 1) && count(p.seat.seat) && count(p.seat.day)));
 const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
 
 /** Everyone's progress, by hashed token. Wall-clock time is passed in, because days and weeks matter here. */

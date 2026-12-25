@@ -1,4 +1,4 @@
-import { BACK_GATE, BOUNDS, NEIGHBOURS, ROADS, lineDistance, type Prop, type Vec2 } from '@iter/shared';
+import { BACK_GATE, BOUNDS, NEIGHBOURS, OUTSIDE, ROADS, lineDistance, type Prop, type Vec2 } from '@iter/shared';
 import { contains } from './geo.ts';
 import { random } from './labels.ts';
 
@@ -19,6 +19,6 @@ const roadEnds = [...ROADS.flatMap((r) => [r.points[0]!, r.points.at(-1)!]).filt
 export const TREE_LINE: readonly Prop[] = (() => {
   const rnd = random(83);
   return [[5, 9], [15, 12]].flatMap(([out, step]) => around(out!, step!)).map(([x, z]): Prop => [x + (rnd() - 0.5) * 4, z + (rnd() - 0.5) * 4, rnd() * 6.28, 1.15 + rnd() * 0.7])
-    .filter(([x, z]) => roadEnds.every(([ex, ez]) => Math.hypot(ex - x, ez - z) > 9) && !(x > X0 - 3 && x < X1 + 3 && z > Z0 - 3 && z < Z1 + 3)
+    .filter(([x, z]) => roadEnds.every(([ex, ez]) => Math.hypot(ex - x, ez - z) > 9) && lineDistance(x, z, OUTSIDE.road) > OUTSIDE.width / 2 + 2.5 && !(x > X0 - 3 && x < X1 + 3 && z > Z0 - 3 && z < Z1 + 3)
       && NEIGHBOURS.every(({ polygon }) => !contains(polygon, x, z) && lineDistance(x, z, polygon) > 3));
 })();

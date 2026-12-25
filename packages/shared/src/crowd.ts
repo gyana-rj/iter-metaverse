@@ -1,3 +1,4 @@
+import { BUS, BUSES, type BusPose, fromBus, parkedPose } from './bus.ts';
 import { BUILDINGS, CAFETERIA, GARDEN, PROPS, ROADS, STEPS, ZONES } from './campusLayout.ts';
 import { groundAt, isBlocked } from './collision.ts';
 import { PITCH, fromPitch } from './pitch.ts';
@@ -11,7 +12,7 @@ import { SHOPS, type ShopId, fromShop } from './shops.ts';
  */
 
 /** Everything random comes from here, so that a seed always gives the same day. */
-function dice(seed: number) {
+export function dice(seed: number) {
   let a = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) | 0;
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -102,10 +103,10 @@ function smooth(points: Point[]): Point[] {
 
 // ---------------------------------------------------------------- where people go
 
-export type Doing = 'walk' | 'hurry' | 'talk' | 'listen' | 'phone' | 'wait' | 'eat' | 'sit' | 'sit-talk' | 'sit-phone' | 'sit-eat';
+export type Doing = 'sit-wave' | 'walk' | 'hurry' | 'talk' | 'listen' | 'phone' | 'wait' | 'eat' | 'sit' | 'sit-talk' | 'sit-phone' | 'sit-eat';
 interface Spot extends Point { yaw: number; /** They sit here. */ seat?: true }
 type Sort = 'door' | 'queue' | 'table' | 'seats' | 'stand' | 'watch';
-type Area = 'gate' | 'hostel' | 'class' | 'library' | 'cafeteria' | 'garden' | 'shops' | 'futsal' | 'bench';
+type Area = 'gate' | 'hostel' | 'class' | 'library' | 'cafeteria' | 'garden' | 'shops' | 'futsal' | 'bench' | 'bus';
 interface Place extends Point { id: string; sort: Sort; area: Area; yaw: number; spots: Spot[]; shop?: ShopId; /** For doors: the way out, starting deep inside. */ inside?: Point[]; links: { n: number; cost: number }[]; busy: [number, number][] }
 /** Deep enough inside a building for the last row of a group. */
 const DEEP = 3.2, HIDDEN = 1;
@@ -161,6 +162,9 @@ function makePlaces(): Place[] {
 
   /** Room for a circle of friends on their feet. */
   const stand = (id: string, area: Area, x: number, z: number) => { const c = { x, z }; if (ring(c, 8, 0.9).every((s) => free(s)) && free(c)) add({ id, sort: 'stand', area, x: x + 1.6, z, yaw: 0, spots: ring(c, 5, 0.72) }); };
+  // Beside the open door of each bus, past the nose of the first one. Only riders.ts sends people there.
+  const [one, two] = BUSES.map(parkedPose) as [BusPose, BusPose], nose = fromBus(one, 5.4, 1.5), aside = fromBus(one, 4.4, 3), further = [fromBus(two, 4.4, 3), fromBus(one, -3.9, 3)];
+  for (const b of BUSES) add({ id: `bus${b}`, sort: 'queue', area: 'bus', ...nose, yaw: 0, inside: b ? [...further, aside] : [aside], spots: Array.from({ length: 7 }, (_, i) => { const p = b ? two : one; return { ...fromBus(p, BUS.doorAt - i * 0.75, 1.95), yaw: p.yaw + (i ? 0 : -Math.PI / 2) }; }) });
   const f = CAFETERIA.front;
   for (const [u, o] of [[-15.5, 6], [-13, 3.4], [-12.6, 6.6], [-10, 5.2], [-6.5, 3.2], [-6.6, 6.8], [-3.5, 5.5], [-0.5, 3.4], [0, 7.4], [3, 8.5], [6.4, 9.6]] as const) { const p = ahead(f, f.yaw, o, u); stand(`plaza${u}`, 'cafeteria', p.x, p.z); }
   for (const [x, z] of [[28, 66], [47, 82], [54.5, 75], [62, 82.5], [69, 77.3], [78, 82]] as const) stand(`garden${x}`, 'garden', x, z);
@@ -229,7 +233,7 @@ export interface CrowdLook { cloth: number; jeans: number; skin: number; hair: n
 export const WEAR = { cap: 1, stripes: 2, checks: 4, bag: 8, specs: 16, kurta: 32, books: 64 } as const;
 export const CLOTHS = 16, TROUSERS = 7, SKINS = 6, BAGS = 6;
 
-type Bit = { t0: number; t1: number } & (
+export type Bit = { t0: number; t1: number } & (
   | { is: 'path'; path: Path; /** Where they stood before they set off. */ start?: Point; /** Metres walked at t0. */ s0: number; v: number; lat: number; /** They stop existing past this, inside a building. */ until: number; from: number; doing: 'walk' | 'hurry'; food: boolean }
   | { is: 'line'; a: Point; b: Point; doing: 'walk' | 'hurry'; food: boolean }
   | { is: 'spot'; at: Spot; doing: Doing; food: boolean }
@@ -237,12 +241,12 @@ type Bit = { t0: number; t1: number } & (
 export interface Member { id: number; look: CrowdLook; bits: Bit[] }
 export interface Group { id: number; t0: number; t1: number; members: Member[]; /** 0 to 1: a device that shows part of the crowd takes the low ones. */ rank: number }
 /** The people in one line today. `out` is when each has been served. */
-interface Queue { place: Place; came: number[]; out: number[] }
+export interface Queue { place: Place; came: number[]; out: number[] }
 
-export interface Person { id: number; group: number; rank: number; look: CrowdLook; x: number; z: number; yaw: number; speed: number; doing: Doing; food: boolean; seat: boolean }
+export interface Person { id: number; group: number; rank: number; look: CrowdLook; x: number; z: number; yaw: number; speed: number; doing: Doing; food: boolean; seat: boolean; /** Height of the floor they are on, for those in a bus: it carries them. */ floor?: number | undefined }
 
 const STEP_UP = 900; // ms to move up one place in a line
-function personAt(m: Member, t: number, into: Person): boolean {
+export function personAt(m: Member, t: number, into: Person): boolean {
   const b = m.bits.find((q) => t < q.t1);
   if (!b || t < b.t0) return false;
   into.food = b.is !== 'queue' && b.food;
@@ -461,6 +465,7 @@ export function peopleIn(groups: readonly Group[], now: number, out: Person[]): 
     p.group = g.id;
     p.rank = g.rank;
     p.look = m.look;
+    p.floor = undefined;
     n++;
   }
   return n;

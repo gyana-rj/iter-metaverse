@@ -11,10 +11,10 @@ import { Ranks } from './Ranks.tsx';
 import { GateBox } from './WoodsHud.tsx';
 
 export function Dialog({ title, wide, children }: { title: string; /** Two columns on a phone held sideways. */ wide?: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDialogElement>(null), outside = useRef(false);
   useEffect(() => ref.current!.showModal(), []);
   return (
-    <dialog ref={ref} onClose={() => set({ modal: 'none' })} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}
+    <dialog ref={ref} onClose={() => set({ modal: 'none' })} onPointerDown={(e) => { outside.current = e.target === ref.current; }} onClick={(e) => outside.current && e.target === ref.current && ref.current.close() /* the tap that opened the box ends here too, and must not close it */} aria-label={title}
       className={`glass !bg-ink/95 m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-0 backdrop:bg-black/40 ${wide ? 'short:w-[min(42rem,calc(100vw-2rem))]' : ''}`}>
       <div className="p-5">
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">{title}</h2><button className="btn text-sm" onClick={() => ref.current!.close()}>Close</button></div>
@@ -54,7 +54,7 @@ function Notices() {
 
 const CONTROLS = [
   ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'], ['Lantern', 'F, in The Woods'], ['Guitar', '1 to 6 for chords, E to strum'],
-  ['ID card', 'E at the Main Gate, C to look at a friend\'s'], ['Pay fees', 'E at the Fee Counter in A-Block'], ['Shops', 'E for the menu, then E to eat, R to take a momo or read, F to put away'], ['Ice block', 'F to put it down, walk into it to push'], ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Voice at the camp', 'Hold V'], ['Leave a box', 'Esc'],
+  ['ID card', 'E at the Main Gate, C to look at a friend\'s'], ['Pay fees', 'E at the Fee Counter in A-Block'], ['College bus', 'E at the open door to board, E to get off when it stands still, R for another seat'], ['Shops', 'E for the menu, then E to eat, R to take a momo or read, F to put away'], ['Ice block', 'F to put it down, walk into it to push'], ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Voice at the camp', 'Hold V'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);

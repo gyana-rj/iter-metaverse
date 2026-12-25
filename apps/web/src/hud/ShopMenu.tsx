@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { send } from '../net.ts';
 import { keepPrint, printed, shopHere, useOpen } from '../shops/state.ts';
 import { set, useStore } from '../store.ts';
+import { BusSeats } from './Bus.tsx';
 import { Receipt } from './FeeSlip.tsx';
 import { useSeconds } from './Hud.tsx';
 import { IdCard } from './IdCard.tsx';
@@ -54,7 +55,7 @@ function Paper() {
 /** Beside the other boxes in Modals.tsx. */
 export function ShopModals() {
   const modal = useStore((s) => s.modal);
-  return modal === 'shop' ? <ShopMenu /> : modal === 'paper' ? <Paper /> : null;
+  return modal === 'bus' ? <BusSeats /> : modal === 'shop' ? <ShopMenu /> : modal === 'paper' ? <Paper /> : null;
 }
 
 export const Coins = () => <span className="whitespace-nowrap tabular-nums">{useStore((s) => s.wallet.coins)} coins</span>;

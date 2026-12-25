@@ -6,7 +6,7 @@ import { talk } from '../voice.ts';
 const R = 52;
 const BIG = 'glass size-20 touch-none rounded-full font-semibold active:bg-stone/40';
 export function MobileControls() {
-  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding), sits = useStore((s) => s.woods && s.camp.seats.includes(s.myId));
+  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding), sits = useStore((s) => (s.woods && s.camp.seats.includes(s.myId)) || s.seats.some(([id]) => id === s.myId));
   // In voice, holding to talk takes the place of Jump.
   const talkButton = useStore((s) => s.voice.on && !s.voice.always), live = useStore((s) => s.voice.live);
   const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);

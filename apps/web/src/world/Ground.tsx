@@ -1,4 +1,4 @@
-import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, ROADS, lineDistance } from '@iter/shared';
+import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, OUTSIDE, ROADS, lineDistance } from '@iter/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
@@ -122,7 +122,7 @@ export function Ground() {
       const uv = skirt.getAttribute('uv');
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 5, uv.getY(i) / 2.5);
       return skirt;
-    }))),
+    })).concat(ribbon(OUTSIDE.spur, 4.6, 0.03), ribbon(OUTSIDE.road, OUTSIDE.width, 0.02))),
     path: merge([
       ...WAYS.filter((r) => r.kind === 'path').map((r) => ribbon(r.points, r.width, 0.015)),
       ...LAWNS.pads.map((p) => new THREE.CircleGeometry(PAD, 28).rotateX(-Math.PI / 2).translate(p.x, 0.02, p.z)),
@@ -130,7 +130,8 @@ export function Ground() {
     lawn: flatPolygon(AREAS.find((a) => a.kind === 'garden')!.polygon, 0.04),
     areas: merge(AREAS.filter((a) => a.kind !== 'garden').map((a) => tint(flatPolygon(a.polygon, 0.04), { garden: '', basketball: '#b9695f', futsal: '#4a7a50', cricket: '#c6a785' }[a.kind]))),
     wall: merge([
-      tiledBox(w, 2, 0.3, (x0 + x1) / 2, 1, z0, 2.6, 2.6), tiledBox(w, 2, 0.3, (x0 + x1) / 2, 1, z1, 2.6, 2.6),
+      ...[[x0, OUTSIDE.gap[0] - OUTSIDE.half], [OUTSIDE.gap[0] + OUTSIDE.half, x1]].map(([a, b]) => tiledBox(b! - a!, 2, 0.3, (a! + b!) / 2, 1, z0, 2.6, 2.6)),
+      ...[-1, 1].map((k) => tiledBox(0.6, 2.5, 0.6, OUTSIDE.gap[0] + k * OUTSIDE.half, 1.25, z0, 2.6, 2.6)), tiledBox(w, 2, 0.3, (x0 + x1) / 2, 1, z1, 2.6, 2.6),
       tiledBox(0.3, 2, d, x0, 1, (z0 + z1) / 2, 2.6, 2.6), tiledBox(0.3, 2, d, x1, 1, (z0 + z1) / 2, 2.6, 2.6),
     ]),
     field: new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.06, (z0 + z1) / 2),

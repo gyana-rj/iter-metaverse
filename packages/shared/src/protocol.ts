@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BusNo, BusRow, Seated } from './bus.ts';
 import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { PASS_REASONS, type Pass, type PassReason } from './gate.ts';
 import type { FeeLines } from './hall.ts';
@@ -63,6 +64,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('hold'), item: z.enum(ITEM_IDS) }), // out of my bag
   z.object({ t: z.literal('take'), id: z.int() }), // one momo from a friend's plate
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('bus'), act: z.enum(['sit', 'off']), bus: z.literal([0, 1]).default(0), seat: z.int().min(0).max(27).default(0) }), // take a seat, another one, or get off
   z.object({ t: z.literal('rush:start') }),
   z.object({ t: z.literal('futsal:join') }),
   z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
@@ -153,6 +155,13 @@ export type ServerMessage =
   | { t: 'counter'; shop: ShopId; line: [id: number, item: ItemId][]; ms: number }
   /** Every block of ice on campus. */
   | { t: 'ice'; blocks: IceRow[] }
+  /** Where the college buses are: a few times a second while one drives. */
+  | { t: 'bus'; rows: BusRow[] }
+  /** Every player who sits in one. */
+  | { t: 'seats'; rows: Seated[] }
+  | { t: 'horn'; bus: BusNo }
+  /** Your bus leaves the map: you are about to stand at the Main Gate. */
+  | { t: 'edge' }
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
   /** Where the animals are, and the Watcher for those who may see it. */

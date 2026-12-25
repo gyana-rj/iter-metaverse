@@ -1,4 +1,4 @@
-import { QUIET, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState, type ItemId, type ShopId, type Wallet } from '@iter/shared';
+import { QUIET, type Seated, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState, type ItemId, type ShopId, type Wallet } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 import { type Channel, type LEVELS, readLevels } from './levels.ts';
@@ -7,8 +7,8 @@ import { type Channel, type LEVELS, readLevels } from './levels.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'shop' | 'bite' | 'take' | 'read' | 'away' | 'ice-down' | 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
-export type Modal = 'none' | 'shop' | 'paper' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
+export type Action = 'bus-on' | 'bus-off' | 'bus-seat' | 'shop' | 'bite' | 'take' | 'read' | 'away' | 'ice-down' | 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
+export type Modal = 'none' | 'bus' | 'shop' | 'paper' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -24,6 +24,8 @@ interface State {
   nearMatch: boolean;
   onPitch: boolean;
   riding: boolean;
+  /** Every player in a college bus. */
+  seats: Seated[];
   /** In The Woods instead of on campus. */
   woods: boolean;
   /** What this player chose at the Back Gate: scares, or calm mode. Null until they have. */
@@ -120,6 +122,7 @@ export const useStore = create<State>(() => ({
   nearMatch: false,
   onPitch: false,
   riding: false,
+  seats: [],
   woods: false,
   courage: loadCourage(),
   light: { lanterns: [], ms: 0, done: false, heard: 0 },

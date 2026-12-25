@@ -136,7 +136,7 @@ export function step(m: Motion, body: Body, id: number, dt: number, now: number)
   m.z = body.z;
   const moving = body.anim === ANIM.walk || body.anim === ANIM.run, emote = body.emote && now < body.emoteUntil ? body.emote : 0;
   const k = (now - body.kickAt) / KICK_MS, kick = k >= 0 && k < 1 && !body.riding;
-  const seat = body.seat === undefined ? '' : stance(body, id, now);
+  const seat = body.seat === undefined && !body.bus ? '' : stance(body, id, now);
   const what = seat ? `sit ${seat}` : body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
   if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : kick ? 0.05 : seat ? 0.45 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
   if (moving) m.phase = (m.phase + dt * cadence(m.speed)) % TAU;

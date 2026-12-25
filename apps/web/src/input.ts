@@ -1,6 +1,7 @@
 import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, atBarrier, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
+import { busActions } from './bus/ride.ts';
 import { doCamp, emote, kick, me, playChord, remotes, send, tellBusy, toggleLantern } from './net.ts';
 import { askFees, feeActions } from './fees/state.ts';
 import { lookAtCard, shown } from './gate/state.ts';
@@ -79,6 +80,9 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   queue: { key: 'E', label: 'Join a line', run: () => askFees('join') },
   pay: { key: 'E', label: 'Give the slip to the clerk', run: () => askFees('pay') },
   unqueue: { key: 'F', label: 'Leave the line', run: () => askFees('leave') },
+  'bus-on': { key: 'E', label: 'Board the bus', run: () => set({ modal: 'bus' }) },
+  'bus-off': { key: 'E', label: 'Get off the bus', run: () => send({ t: 'bus', act: 'off' }) },
+  'bus-seat': { key: 'R', label: 'Change seat', run: () => set({ modal: 'bus' }) },
   shop: { key: 'E', label: 'Shop menu', run: () => set({ modal: 'shop' }) },
   bite: { key: 'E', label: 'Eat one', run: () => send({ t: 'goods', act: 'bite' }) },
   take: { key: 'R', label: 'Take a momo', run: takeOne },
@@ -104,6 +108,7 @@ export function updateActions() {
   tellBusy(paused());
   const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
+  if (me.bus) { const list = busActions(); if (list.join() !== s.actions.join()) set({ actions: list }); return; }
   const list: Action[] = me.seat !== undefined ? seatActions(s) : s.woods && !me.held ? ['lantern'] : [];
   if (me.seat === undefined && s.woods && !me.held && atCamp(me)) {
     if (!nearSpot(me, WOODPILE) && freeSeat(me, s.camp.seats) >= 0) list.push('sit');
@@ -115,7 +120,7 @@ export function updateActions() {
   if (me.held === 'brand') list.push('douse');
   if (!me.cleared && !s.woods && atBarrier(me) && !(me.card && me.card.to > performance.now())) list.push('show-pass');
   if (shown() !== undefined) list.push('see-card');
-  list.push(...feeActions(), ...shopActions());
+  list.push(...feeActions(), ...shopActions(), ...busActions());
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');

@@ -1,6 +1,9 @@
-import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type Goods, type ItemId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, type BusNo, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type Goods, type ItemId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
+import { horn } from './bus/sound.ts';
+import { heardSeats } from './bus/ride.ts';
+import { heardBus, seatPlace } from './bus/state.ts';
 import { heardClock, wantedClock } from './clock.ts';
 import { clap, clink, strum } from './camp/sound.ts';
 import { heardFee, heardLines } from './fees/state.ts';
@@ -18,11 +21,11 @@ export interface Body { x: number; y: number; z: number; yaw: number; anim: numb
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
   /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
   /** From one of the shops, in the right hand or both arms. */ goods?: Goods | undefined; /** The last piece they ate. */ bite?: { at: number; item: ItemId };
-  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number }; /** An ID card in their hand: for a guard, or for friends. */ card?: { from: number; to: number; pass: Pass; check: boolean } }
+  /** Their seat in a college bus. */ bus?: { bus: BusNo; seat: number } | undefined; /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number }; /** An ID card in their hand: for a guard, or for friends. */ card?: { from: number; to: number; pass: Pass; check: boolean } }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me: Body & { speed: number; vy: number; seq: number; camYaw: number; camPitch: number; /** Let in at the Main Gate today. */ cleared: boolean } = { cleared: false, x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, lantern: true, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me: Body & { speed: number; vy: number; seq: number; camYaw: number; camPitch: number; /** Let in at the Main Gate today. */ cleared: boolean; /** The server walks me out of a bus's way until then. */ ledUntil: number } = { cleared: false, ledUntil: 0, x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, lantern: true, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
 /** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
 const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, lantern: true, snaps: [] });
@@ -145,6 +148,7 @@ function handle(m: ServerMessage) {
     }
     case 'correct':
       me.seq = m.seq;
+      me.ledUntil = !me.riding && Math.hypot(m.x - me.x, m.z - me.z) < 0.5 ? performance.now() + 150 : 0;
       return teleport(m);
     case 'place': {
       const r = remotes.get(m.id);
@@ -161,6 +165,16 @@ function handle(m: ServerMessage) {
       return heardCounter(m);
     case 'ice':
       return heardIce(m.blocks);
+    case 'bus':
+      return heardBus(m.rows);
+    case 'seats':
+      return heardSeats(m.rows);
+    case 'horn':
+      return horn(m.bus);
+    case 'edge':
+      still.wokenAt = performance.now(); // the same fade as when the Watcher takes you
+      setTimeout(() => toast('End of the ride. You are back at the Main Gate.', 6000), 2600);
+      return;
     case 'gate':
       return heardGate(m);
     case 'fees':
@@ -424,6 +438,7 @@ export const sendMove = () => send({ t: 'move', seq: me.seq, x: me.x, y: Math.ma
 export function interpolateRemotes() {
   const t = performance.now() - clockOffset - INTERP_DELAY;
   for (const r of [ball, ...remotes.values()]) {
+    if (r.bus) { Object.assign(r, seatPlace(r.bus), { anim: ANIM.idle, riding: false, snaps: r.snaps.slice(-1) }); continue; }
     while (r.snaps.length > 2 && r.snaps[1]!.t <= t) r.snaps.shift();
     const [a, b] = r.snaps;
     if (!a) continue;

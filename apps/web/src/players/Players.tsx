@@ -2,6 +2,7 @@ import { ANIM, CARRY_SPEED, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, S
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { eyeAt, seatPlace } from '../bus/state.ts';
 import { selfWalk } from '../fees/self.ts';
 import { readInput, updateActions } from '../input.ts';
 import { shift } from '../hud/keyboard.ts';
@@ -10,7 +11,7 @@ import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
 const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
-const cam = { dist: 8, shown: 8, lift: 0, sit: 0, upAt: 0, x: 0, y: 0 };
+const cam = { bus: 0, dist: 8, shown: 8, lift: 0, sit: 0, upAt: 0, x: 0, y: 0 };
 /** In the woods the camera looks straight through trunks (they turn see-through), so only the ground and the hut are in its way. */
 const blocksCamera = (x: number, y: number, z: number) => (inWoods(x)
   ? y < woodsHeight(x, z) + 0.35 || (y < woodsHeight(x, z) + 4.2 && Math.abs(x - HUT.x) < HUT.w / 2 + 0.6 && Math.abs(z - HUT.z) < HUT.d / 2 + 0.6)
@@ -65,6 +66,15 @@ function askAtGate(fromX: number, fromZ: number) {
 
 function stepLocal(dt: number) {
   const inp = readInput();
+  if (me.bus) { // the bus carries me, and what I look at turns with it
+    const { yaw } = seatPlace(me.bus);
+    if (cam.bus) me.camYaw += angleDelta(cam.bus, yaw);
+    cam.bus = yaw || 1e-9;
+    inp.jump = false;
+    Object.assign(me, seatPlace(me.bus), { anim: ANIM.idle, vy: 0, speed: 0 });
+    return;
+  }
+  cam.bus = 0;
   const { race, myId } = get();
   if (race.phase === 'countdown' && race.racers.some((r) => r.id === myId)) Object.assign(inp, { x: 0, y: 0, jump: false }); // held on the grid
   const mag = me.riding ? 0 : Math.min(1, Math.hypot(inp.x, inp.y));
@@ -112,12 +122,13 @@ function stepLocal(dt: number) {
     }
   }
   const air = me.y > floor + 0.05 && !me.riding;
-  me.anim = air ? ANIM.jump : led ? ANIM.walk : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
+  me.anim = air ? ANIM.jump : led || performance.now() < me.ledUntil ? ANIM.walk : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
 }
 
 export function LocalPlayer() {
   useOrbit();
   const mine = useStore((s) => s.players.find((p) => p.id === s.myId)), online = useStore((s) => s.status === 'online');
+  const aboard = useStore((s) => s.seats.some(([id]) => id === s.myId)); // from my seat I see the bus and not myself
   const since = useRef(0), looks = useRef(0), look = useRef(new THREE.Vector3());
 
   useFrame(({ camera, clock, size }, dtRaw) => {
@@ -159,6 +170,7 @@ export function LocalPlayer() {
     const px = cx + hx * cam.shown, pz = cz + hz * cam.shown;
     camera.position.set(px, Math.max(inWoods(px) ? woodsHeight(px, pz) + 0.3 : 0.3, ty + hy * cam.shown), pz);
     camera.lookAt(look.current.set(cx, ty, cz));
+    if (me.bus) { const e = eyeAt(me.bus); camera.position.set(e.x, e.y, e.z); camera.lookAt(e.x - hx, e.y - hy, e.z - hz); }
     // While a phone's keyboard is up, the middle of the picture moves to where it can be seen.
     cam.x += (shift.x - cam.x) * (1 - Math.exp(-10 * dt));
     cam.y += (shift.y - cam.y) * (1 - Math.exp(-10 * dt));
@@ -167,7 +179,7 @@ export function LocalPlayer() {
     else if (view.view?.enabled) view.clearViewOffset();
   }, -1);
 
-  return online && mine ? <Avatar info={mine} body={me} /> : null;
+  return online && mine && !aboard ? <Avatar info={mine} body={me} /> : null;
 }
 
 export function RemotePlayers() {
