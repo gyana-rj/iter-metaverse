@@ -1,12 +1,12 @@
 import { BEASTS, MOOD, type Beast, smooth, woodsHeight } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { use, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { angleDelta, me } from '../net.ts';
 import { fogBehind, setFog, softSpot } from './Air.tsx';
-import { addMist, air, picture, swap } from './air.ts';
+import { addMist, air, picture, prepare, swap } from './air.ts';
 import { DEER, FOX, type Pose, pose, stride } from './gait.ts';
 import { beasts, dim, place, watcher } from './wild.ts';
 
@@ -156,6 +156,7 @@ function owl(id: number, nodes: Nodes, coat: THREE.Material, dark: THREE.Materia
 function colonies(nodes: Nodes, coat: THREE.Material) {
   const ids = BEASTS.flatMap((k, i) => (k === 'bats' ? [i] : [])), mesh = new THREE.InstancedMesh((nodes.bat as THREE.Mesh).geometry, coat, ids.length * BATS), out = ids.map(() => 0);
   mesh.frustumCulled = false;
+  (coat as THREE.MeshLambertMaterial).emissive.set('#363d3b'); // the sky on their wings
   const at = (t: number, n: number, burst: number) => { const w = t * (1.5 + (n % 5) * 0.23) + n * 2.4, r = 2.2 + (n % 4) * 0.7 + burst * 4 + sin(t * 2.1 + n) * 0.8; return v.set(sin(w) * r, 0.5 + sin(t * 1.7 + n * 1.3) * 0.9 - burst * 1.6 * (n % 3 === 0 ? 1 : 0.2), cos(w * (n % 2 ? 1 : -1)) * r); };
   return {
     mesh,
@@ -174,7 +175,7 @@ function colonies(nodes: Nodes, coat: THREE.Material) {
           o.position.copy(at(t, i + c * 20, out[c]!));
           o.rotation.set(0, atan2(way.x - o.position.x, way.z - o.position.z), sin(t * 3 + i) * 0.4);
           o.position.add(v.set(a.x, a.y, a.z));
-          o.scale.setScalar(i > 3 ? shown : 1);
+          o.scale.setScalar(2.7 * (i > 3 ? shown : 1)); // Indian fruit bats, 80 cm across
           o.updateMatrix();
           mesh.setMatrixAt(n++, o.matrix);
         }
@@ -188,7 +189,7 @@ function colonies(nodes: Nodes, coat: THREE.Material) {
 
 /** Like a dead tree with its arms up as branches, until they are not. It is only ever posed or moved while it is off your screen. */
 function theWatcher(nodes: Nodes, coat: THREE.Material & { gone: { value: number } }) {
-  const rig = new Rigged(nodes.watcher_rig!, coat), s = { x: 0, z: 0, gone: 1, was: false, seed: 0 }, view = new THREE.Frustum(), m = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 2.4), pale = fogBehind(12, 8);
+  const rig = new Rigged(nodes.watcher_rig!, coat), s = { x: 0, z: 0, gone: 1, was: false, seed: 0 }, view = new THREE.Frustum(), m = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 2.4), pale = fogBehind(12, 5.6);
   rig.root.scale.setScalar(1.08);
   return {
     root: rig.root, pale,
@@ -215,7 +216,7 @@ function theWatcher(nodes: Nodes, coat: THREE.Material & { gone: { value: number
       s.gone = watcher.shown ? max(0, s.gone - dt * 1.4) : min(1, s.gone + dt * 0.9);
       coat.gone.value = s.gone * 1.01;
       rig.root.visible = s.gone < 1;
-      setFog(pale, camera, s.x, rig.root.position.y + 1.7, s.z, 1.6, 0.6 * (1 - s.gone));
+      setFog(pale, camera, s.x, rig.root.position.y + 2.7, s.z, 1.6, 0.6 * (1 - s.gone));
     },
   };
 }
@@ -242,7 +243,8 @@ export function Beasts() {
     group.add(...creatures.map((c) => c.root), bats.mesh, old.root, old.pale, eyes);
     return { group, creatures, bats, old, shine };
   }, [nodes, coat, bark]);
-  useEffect(() => () => { all.shine.dispose(); }, [all]);
+  const { gl, camera, scene } = useThree();
+  useEffect(() => { prepare(gl, all.group, camera, scene); return () => all.shine.dispose(); }, [all, gl, camera, scene]);
   useFrame(({ camera, clock }, dtRaw) => {
     const dt = min(dtRaw, 0.1), t = clock.elapsedTime, at = all.shine.getAttribute('position') as THREE.BufferAttribute, glow = all.shine.getAttribute('glow') as THREE.BufferAttribute;
     all.creatures.forEach((c, i) => {
@@ -250,7 +252,7 @@ export function Beasts() {
       c.eyes.forEach((eye, k) => {
         const d = eye.distanceTo(camera.position), mine = hypot(eye.x - me.x, eye.z - me.z), side = k ? -1 : 1, yaw = c.root.rotation.y;
         // Seen only by whoever holds the light, within its reach, and not while the animal blinks or turns away.
-        const seen = c.root.visible && me.lantern && Math.sin(t * 0.9 + i * 2) > -0.97 ? (1 - smooth(16, 34, mine)) * smooth(1.5, 5, d) * smooth(-0.35, 0.3, cos(atan2(camera.position.x - eye.x, camera.position.z - eye.z) - yaw - side * 0.5)) : 0;
+        const seen = c.root.visible && me.lantern && Math.sin(t * 0.9 + i * 2) > -0.97 ? (1 - smooth(16, 34, mine)) * smooth(5, 11, d) * smooth(-0.35, 0.3, cos(atan2(camera.position.x - eye.x, camera.position.z - eye.z) - yaw - side * 0.5)) : 0;
         at.setXYZ(i * 2 + k, eye.x, eye.y, eye.z);
         glow.setX(i * 2 + k, seen * dim() * air.night.value);
       });

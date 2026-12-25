@@ -1,14 +1,14 @@
 import { HUT, LAMPS, TREES, canLurk, inHall, smooth, woodsHeight } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
-import { use, useMemo } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { use, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { me, remotes } from '../net.ts';
 import { useStore } from '../store.ts';
 import { fogBehind, setFog } from './Air.tsx';
 import { BEASTS_URL, coatMaterial } from './Beasts.tsx';
 import { URL, loadSheets } from './Flora.tsx';
-import { picture } from './air.ts';
+import { picture, prepare } from './air.ts';
 import { woodsMaterial } from './leaves.ts';
 import { events, since } from './wild.ts';
 
@@ -55,7 +55,7 @@ export function Scares() {
     (birds.material as THREE.MeshLambertMaterial).emissive.set('#363d3b'); // a little of the sky on their wings, or nobody would see them
     const tree = add(new THREE.InstancedMesh((woods.pine as THREE.Mesh).geometry, woodsMaterial(sheets, { cracks: true, sway: true }, { value: new THREE.Vector4(-2, -1, 400, 401) }), 1));
     const passer = add(new THREE.Mesh(new THREE.PlaneGeometry(1.9, 3.7), flat(shadowPicture(), '#000000')));
-    const pale = fogBehind(13, 5.5);
+    const pale = fogBehind(13, 5.4);
     group.add(pale);
     const hands = handPicture(), prints = ([[-0.24, 0.2, -0.12, 1], [0.2, 0.13, 0.16, -1], [-0.13, -0.2, 0.3, 1]] as const).map(([x, y, turn, side]) => {
       const p = add(new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), flat(hands, '#8a9993')));
@@ -68,6 +68,8 @@ export function Scares() {
     const shadow = add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 3, 8), flat(shadowPicture(), '#000000')));
     return { group, birds, tree, passer, pale, prints, shadow };
   }, [woods, wild, sheets, coat]);
+  const { gl, camera, scene } = useThree();
+  useEffect(() => prepare(gl, all.group, camera, scene), [all, gl, camera, scene]);
   const state = useMemo(() => ({ birdsAt: 0, top: new THREE.Vector3(), to: new THREE.Vector3(), passAt: 0, from: new THREE.Vector3(), way: 0, treeAt: 0, planted: false, shadowAt: 0, side: 1 }), []);
 
   useFrame(({ camera }) => {
@@ -105,7 +107,7 @@ export function Scares() {
       passer.position.set(x, woodsHeight(x, z) + 1.55 + sin(dt * 3.4) * 0.07, z);
       passer.rotation.y = atan2(camera.position.x - x, camera.position.z - z);
       passer.material.opacity = 0.96 * swell(dt - 0.6, 0.9, 2.8, 0.9);
-      setFog(pale, camera, s.from.x, passer.position.y, s.from.z, 2.5, 0.55 * swell(dt, 1.2, 3.2, 1.4));
+      setFog(pale, camera, s.from.x, woodsHeight(s.from.x, s.from.z) + 2.6, s.from.z, 2.5, 0.55 * swell(dt, 1.2, 3.2, 1.4));
     }
 
     // One more tree in Pine Hall. It is put there and taken away only while it is off your screen.

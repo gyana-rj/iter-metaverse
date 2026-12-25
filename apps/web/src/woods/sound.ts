@@ -5,7 +5,8 @@ import { bus, place } from '../camp/sound.ts';
 import { me } from '../net.ts';
 import { get } from '../store.ts';
 import { air } from './air.ts';
-import { LAYERS, type Layer, SOUNDS, type Sound, whistle } from './synth.ts';
+import { LAYERS, type Layer, SOUNDS, type Sound } from './synth.ts';
+import type { Order } from './synthWorker.ts';
 import { beasts, calmness, onScare, watcher } from './wild.ts';
 
 /** Half the usual rate: nothing here needs more, and it takes half as long to make. */
@@ -16,7 +17,18 @@ const LOUD: Record<Sound, readonly [gain: number, reach: number]> = {
 };
 const BED: Record<Layer, number> = { wind: 0.26, insects: 0.11, water: 0.5, hum: 0.3 };
 
-const buffer = (ctx: AudioContext, d: Float32Array) => { const b = ctx.createBuffer(1, d.length, RATE); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; };
+let worker: Worker | undefined, orders = 0;
+const waiting = new Map<number, (d: Float32Array<ArrayBuffer>) => void>();
+/** Has a sound made by the worker. */
+function make(ctx: AudioContext, name: Sound | Layer, gaps: readonly number[] = []): Promise<AudioBuffer> {
+  if (!worker) {
+    worker = new Worker(new URL('./synthWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { id, made } }: MessageEvent<{ id: number; made: Float32Array<ArrayBuffer> }>) => { waiting.get(id)?.(made); waiting.delete(id); };
+  }
+  const id = ++orders;
+  worker.postMessage({ id, name, rate: RATE, gaps } satisfies Order);
+  return new Promise((done) => waiting.set(id, (d) => { const b = ctx.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0); done(b); }));
+}
 /** Recordings from public/audio/woods/ by the sound they replace: twig.mp3, or twig-1.mp3 and twig-2.mp3 to vary it. */
 const recorded = new Map<string, AudioBuffer[]>();
 async function loadRecorded(ctx: AudioContext) {
@@ -29,15 +41,13 @@ async function loadRecorded(ctx: AudioContext) {
     } catch { /* the made one is used instead */ }
   }));
 }
-/** One of each sound is always ready, so that making it never costs a frame at the wrong moment. */
-const ready = new Map<Sound, AudioBuffer>();
-const soon = (f: () => void) => setTimeout(f, 60);
-function take(ctx: AudioContext, name: Exclude<Sound, 'whistle'>) {
+/** One of each sound is always made in advance, and never played twice. */
+const ready = new Map<Sound, Promise<AudioBuffer>>();
+async function take(ctx: AudioContext, name: Exclude<Sound, 'whistle'>) {
   const own = recorded.get(name);
   if (own) return own[Math.floor(Math.random() * own.length)]!;
-  const b = ready.get(name) ?? buffer(ctx, SOUNDS[name](RATE, Math.random));
-  ready.delete(name);
-  soon(() => ready.set(name, buffer(ctx, SOUNDS[name](RATE, Math.random))));
+  const b = ready.get(name) ?? make(ctx, name);
+  ready.set(name, make(ctx, name));
   return b;
 }
 
@@ -49,12 +59,12 @@ export function play(name: Sound, at: Spot, { after = 0, loud = 1, gaps = [0.5, 
   if (!ctx) return undefined;
   const source = ctx.createBufferSource(), g = ctx.createGain(), [gain, reach] = LOUD[name], p = place(ctx, at.x, at.y, at.z, bus(ctx), reach);
   p.panningModel = 'HRTF';
-  source.buffer = name === 'whistle' ? recorded.get(name)?.[0] ?? buffer(ctx, whistle(RATE, Math.random, gaps)) : take(ctx, name);
   source.playbackRate.value = 0.96 + Math.random() * 0.08;
   g.gain.value = gain * loud;
   source.connect(g).connect(p);
-  source.start(ctx.currentTime + after);
   source.onended = () => p.disconnect();
+  const from = ctx.currentTime + after;
+  void Promise.resolve(name === 'whistle' ? recorded.get(name)?.[0] ?? make(ctx, name, gaps) : take(ctx, name)).then((b) => { source.buffer = b; source.start(Math.max(from, ctx.currentTime)); });
   return p;
 }
 /** Right beside one ear, wherever you turn. */
@@ -62,10 +72,9 @@ function atEar(name: Exclude<Sound, 'whistle'>, side: number) {
   const ctx = audioContext();
   if (!ctx) return;
   const source = ctx.createBufferSource(), g = ctx.createGain(), p = new StereoPannerNode(ctx, { pan: side * 0.92 });
-  source.buffer = take(ctx, name);
   g.gain.value = LOUD[name][0];
   source.connect(g).connect(p).connect(bus(ctx));
-  source.start();
+  void take(ctx, name).then((b) => { source.buffer = b; source.start(); });
   source.onended = () => p.disconnect();
 }
 
@@ -73,15 +82,15 @@ let beds: { gain: Record<Layer, GainNode>; water: PannerNode } | undefined;
 function begin(ctx: AudioContext) {
   const gain = {} as Record<Layer, GainNode>, water = place(ctx, 2054, 3, -15, bus(ctx), 4);
   beds = { gain, water };
-  void loadRecorded(ctx).then(() => (Object.keys(LAYERS) as Layer[]).forEach((name, i) => setTimeout(() => {
+  void loadRecorded(ctx).then(() => (Object.keys(LAYERS) as Layer[]).forEach(async (name) => {
     const source = ctx.createBufferSource();
-    source.buffer = recorded.get(name)?.[0] ?? buffer(ctx, LAYERS[name](RATE, Math.random));
+    source.buffer = recorded.get(name)?.[0] ?? await make(ctx, name);
     source.loop = true;
     source.connect(gain[name]);
     source.start();
-  }, i * 120)));
+  }));
   for (const name of Object.keys(LAYERS) as Layer[]) { gain[name] = ctx.createGain(); gain[name].gain.value = 0; gain[name].connect(name === 'water' ? water : bus(ctx)); }
-  (Object.keys(SOUNDS) as Exclude<Sound, 'whistle'>[]).forEach((name, i) => setTimeout(() => ready.has(name) || ready.set(name, buffer(ctx, SOUNDS[name](RATE, Math.random))), 700 + i * 90));
+  (Object.keys(SOUNDS) as Exclude<Sound, 'whistle'>[]).forEach((name) => ready.set(name, make(ctx, name)));
 }
 
 const walk = { x: 0, z: 0, went: 0, left: false, times: [] as number[] };

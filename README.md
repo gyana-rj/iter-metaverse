@@ -21,7 +21,7 @@ pnpm build        # typecheck everything, then build apps/web/dist
 - **Time trial**: the Gate to Library Loop, 415 m, starts beside the Main Gate. Ride through the glowing gates in order. You can chase your own ghost or the course record.
 - **Group race**: up to 8 riders. Anyone on the start line can open a 15 second lobby.
 - **Relic Rush**: a 60 second hunt across campus.
-- **The Woods**: a misty forest behind the open leaf of the Back Gate, with a 5 to 6 minute loop path. By day it is overcast, in the evening it is real night and everyone carries a lantern.
+- **The Woods**: a misty forest behind the open leaf of the Back Gate, with a 5 to 6 minute loop path. It is always night there, and everyone carries a lantern. Deer, a fox, owls and bats live in it. It is frightening unless you choose calm mode at the gate or in Settings. Light the Way: find and light five old lanterns, alone or with friends. Recordings put in `apps/web/public/audio/woods/` replace the sounds made in code, see [docs/woods/fear.md](docs/woods/fear.md).
 - **The camp** (in The Woods): sit round the fire, toast marshmallows, pour chai, play the guitar, start a party, tell a story, take a group photo, and talk by text or voice. Nothing frightening may happen within `CAMP_SAFE` (25 m) of it.
 - **Progress**: goals, matches, laps and relics earn XP, levels and cosmetics. Three daily challenges, and a weekly hostel league that ranks each hostel's best five players. Only the main room counts; `?room=` rooms save nothing.
 
