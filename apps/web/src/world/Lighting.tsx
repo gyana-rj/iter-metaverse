@@ -1,12 +1,14 @@
 import { PROPS } from '@iter/shared';
 import { Environment, Lightformer, Stars } from '@react-three/drei';
-import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useLoader, useThree } from '@react-three/fiber';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { me } from '../net.ts';
 import { useStore } from '../store.ts';
 import { DAY_SUN, sunBounce } from './bakedLight.ts';
+import { Loaded } from './HeroGate.tsx';
 
 const col = (c: string) => new THREE.Color(c);
 /** Late afternoon, golden hour and twilight. `sun` is where the light comes from; `sunY` is where the sun sits in the sky, which may be below the horizon. */
@@ -42,7 +44,20 @@ function makeSky() {
   return sky;
 }
 
-/** What glass and metal reflect: a sky dome of light panels, rendered once per change. Nothing is downloaded. */
+/** A photographed sky and its surroundings, turned to match our sun by assets/blender/skies.py. It lights everything, and shows in glass. */
+function PhotoSky({ evening }: { evening: boolean }) {
+  const scene = useThree((s) => s.scene), map = useLoader(EXRLoader, `${import.meta.env.BASE_URL}env/${evening ? 'evening' : 'day'}.exr`);
+  useLayoutEffect(() => {
+    map.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = map;
+    return () => { scene.environment = null; };
+  }, [scene, map]);
+  return null;
+}
+/** The photographs are brighter than the panels, and bring the sky's own colours, so the plain sky light steps back. */
+const PHOTO = { day: 0.6, evening: 0.36, hemi: 0.4 };
+
+/** The same without a download, for Low and until the photograph arrives: a sky dome of light panels, rendered once per change. */
 function Reflections({ evening, high }: { evening: boolean; high: boolean }) {
   const c = evening
     ? { mid: '#5a5f92', top: '#26366e', low: '#e08a5c', ground: '#3a3436', sun: '#ff9a55' }
@@ -89,8 +104,9 @@ export function Lighting() {
     s.color.copy(a.color).lerp(b.color, f);
     s.intensity = num('intensity');
     sunBounce.value.copy(s.color).multiplyScalar(s.intensity * Math.max(0, 1 - phase.current));
-    hemi.current!.intensity = num('hemi');
-    scene.environmentIntensity = num('env');
+    const photo = scene.environment?.mapping === THREE.EquirectangularReflectionMapping;
+    hemi.current!.intensity = num('hemi') * (photo ? PHOTO.hemi : 1);
+    scene.environmentIntensity = num('env') * (photo ? THREE.MathUtils.lerp(PHOTO.day, PHOTO.evening, Math.min(1, phase.current)) : 1);
     stars.current!.visible = phase.current > 1.5;
 
     // Snap to a grid so shadow edges do not shimmer while walking.
@@ -118,7 +134,7 @@ export function Lighting() {
       <primitive object={sky} />
       <group ref={stars} visible={false}><Stars radius={300} depth={40} count={900} factor={7} saturation={0} fade speed={0.4} /></group>
       <fogExp2 ref={fog} attach="fog" args={['#cfcabf', 0.0036]} />
-      <Reflections evening={evening} high={high} />
+      {quality === 'low' ? <Reflections evening={evening} high={false} /> : <Loaded plain={<Reflections evening={evening} high={high} />}><PhotoSky evening={evening} /></Loaded>}
       <hemisphereLight ref={hemi} args={['#cfdff2', '#97886a', 0.75]} />
       {/* Seen from a sun this low, the same ground fills only half the height, plus room for the roofs. */}
       <directionalLight key={quality} ref={sun} castShadow shadow-mapSize={[SHADOW_MAP[quality], SHADOW_MAP[quality]]}
