@@ -91,6 +91,8 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. On High, parts get simpler beyond 38 m, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`); Balanced and Low switch sooner (`RANGE` in `KitBlocks.tsx`). If the model cannot load, every building keeps the plain look.
 
+**Baked light** (OYO Garden and the Main Gate): after moving a building there, run `node scripts/bake-light.mjs`. It needs Blender and takes a few minutes. `assets/blender/skies.py` prepares the two sky photographs, `scripts/encode-textures.sh` the KTX2 textures, and `apps/web/src/world/grading.ts` holds the colour grading.
+
 **Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs seven fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
 
 **Everything else** (gates, OYO Garden, cricket ground, Cafeteria stalls and tables): change `PROCEDURAL` at the top of `scripts/convert-map.ts` and run `pnpm map:convert`. It stops with an error if something overlaps a building or road, or cannot be reached on foot.
