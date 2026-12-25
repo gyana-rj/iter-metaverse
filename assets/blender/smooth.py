@@ -1,4 +1,4 @@
-"""Smooth shapes shared by student.py, scooter.py and bus.py: lofts, tubes, baked shading and the export.
+"""Smooth shapes shared by student.py, scooter.py, bus.py and plants.py: lofts, tubes, baked shading and the export.
 
 Blender X = game x, Z = up, Blender Y = -game z, so models face -Y. Lengths are game metres.
 """
@@ -254,7 +254,7 @@ def triangles(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 
-def export(group, file, limit, **options):
+def export(group, file, limit, export_texcoords=False, **options):
     path = os.path.join(MODELS, file)
     bpy.ops.object.select_all(action="DESELECT")
     for o in group.objects:
@@ -262,7 +262,7 @@ def export(group, file, limit, **options):
         o.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_animations=False, export_cameras=False, export_lights=False,
-        export_texcoords=False, export_vertex_color="ACTIVE", export_attributes=True, export_draco_mesh_compression_enable=False, **options,
+        export_texcoords=export_texcoords, export_vertex_color="ACTIVE", export_attributes=True, export_draco_mesh_compression_enable=False, **options,
     )
     size = os.path.getsize(path)
     print("exported", file, size, "bytes")

@@ -22,6 +22,7 @@ import { Ground } from './world/Ground.tsx';
 import { BackGate, Garden, Gate } from './world/Landmarks.tsx';
 import { Lighting } from './world/Lighting.tsx';
 import { Markers } from './world/Markers.tsx';
+import { Outside } from './world/Outside.tsx';
 import { Props } from './world/Props.tsx';
 import { Scatter } from './world/Scatter.tsx';
 
@@ -64,6 +65,7 @@ export function App() {
         <Garden />
         <Props />
         <Foliage />
+        <Outside />
         {quality !== 'low' && <Scatter />}
         <Markers />
         <Noticeboard />

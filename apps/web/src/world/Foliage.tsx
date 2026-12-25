@@ -1,10 +1,18 @@
-import { PROPS } from '@iter/shared';
+import { PROPS, type Prop } from '@iter/shared';
+import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useStore } from '../store.ts';
 import { merge, tint } from './geo.ts';
+import { Loaded } from './HeroGate.tsx';
 import { Instances } from './Instances.tsx';
 import { canvasTexture, random } from './labels.ts';
+import { BEDS, BOUGAINVILLEA, SHRUBS } from './lawns.ts';
+import { TREE_LINE } from './treeLine.ts';
+
+/** Built by assets/blender/plants.py. */
+const URL = `${import.meta.env.BASE_URL}models/plants.glb`;
 
 const time = { value: 0 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -95,22 +103,87 @@ function frond(yaw: number, tier: number) {
   return tint(g.rotateY(yaw), ['#4b7a30', '#5b8c3a', '#3f6a2b'][tier]!);
 }
 
-// shortcut: shadows use three's own depth material, so they do not sway; the drift is a few centimetres. Give the meshes a customDepthMaterial if the wind gets stronger.
-export function Foliage() {
+/** Shown until the model has loaded, or if it cannot. */
+function PlainFoliage() {
   const g = useMemo(() => ({
     tree: tree(), leaves: leaves(),
     palm: merge([
       tint(new THREE.CylinderGeometry(0.1, 0.17, 4.4, 9).translate(0, 2.2, 0), '#8d8371'),
-      ...Array.from({ length: 9 }, (_, i) => tint(new THREE.CylinderGeometry(0.15 - i * 0.004, 0.13 - i * 0.004, 0.07, 9).translate(0, 0.5 + i * 0.45, 0), '#756b5b')), // leaf scars
-      tint(new THREE.CylinderGeometry(0.11, 0.12, 0.9, 7).translate(0, 4.5, 0), '#6d9049'),
       ...Array.from({ length: 14 }, (_, i) => frond((i / 14) * Math.PI * 2 + (i % 2) * 0.2, i % 3)),
     ]),
   }), []);
-  useFrame((_, dt) => { if (!still.matches) time.value += Math.min(dt, 0.1); });
   return (
     <>
       <Instances items={PROPS.trees} geometry={g.tree}><meshStandardMaterial map={g.leaves} alphaTest={0.45} vertexColors roughness={0.85} side={THREE.DoubleSide} onBeforeCompile={breeze} /></Instances>
       <Instances items={PROPS.palms} geometry={g.palm}><meshStandardMaterial vertexColors roughness={0.6} side={THREE.DoubleSide} onBeforeCompile={breeze} /></Instances>
     </>
   );
+}
+
+type Spot = readonly [...Prop, y?: number];
+/** Every plant of one kind, and how much of the near range it uses: small plants can turn simple sooner. */
+const KINDS: Record<string, { spots: readonly Spot[]; range: number }> = (() => {
+  const rnd = random(29), trees: Record<string, Spot[]> = { tree_rain: [], tree_mango: [], tree_gulmohar: [] };
+  for (const t of [...PROPS.trees, ...TREE_LINE]) { const r = rnd(); trees[r < 0.4 ? 'tree_rain' : r < 0.82 ? 'tree_mango' : 'tree_gulmohar']!.push(t); }
+  return {
+    ...Object.fromEntries(Object.entries(trees).map(([k, spots]) => [k, { spots, range: 1 }])),
+    palm: { spots: PROPS.palms, range: 1 }, shrub: { spots: SHRUBS, range: 0.6 }, bougainvillea: { spots: BOUGAINVILLEA, range: 0.6 }, flower_bed: { spots: BEDS, range: 0.6 },
+  };
+})();
+const NEAR = { high: 32, balanced: 18, low: 9 }; // metres
+const LOOK_EVERY = 0.3; // seconds
+
+/** Two draw calls for all plants of a kind: the full model close by, the simple one further off. Shadows always use the simple one. */
+function plants(near: THREE.BufferGeometry, far: THREE.BufferGeometry, material: THREE.Material, spots: readonly Spot[], range: number) {
+  const o = new THREE.Object3D(), full = new THREE.InstancedMesh(near, material, spots.length), simple = new THREE.InstancedMesh(far, material, spots.length);
+  const matrices = spots.map(([x, z, yaw, scale, y = 0]) => { o.position.set(x, y, z); o.rotation.y = yaw; o.scale.setScalar(scale); o.updateMatrix(); return o.matrix.clone(); });
+  const close = spots.map(() => false);
+  let fresh = true;
+  for (const m of [full, simple]) { m.receiveShadow = true; m.frustumCulled = false; }
+  full.count = 0;
+  simple.castShadow = true;
+  // The close ones come last in the simple list: only the shadow pass draws that far.
+  simple.onBeforeShadow = () => { simple.count = spots.length; };
+  simple.onAfterShadow = () => { simple.count = spots.length - full.count; };
+  const update = (x: number, z: number, reach: number) => {
+    let changed = fresh;
+    spots.forEach(([px, pz], i) => {
+      const now = Math.hypot(px - x, pz - z) < reach * range + (close[i] ? 2 : 0); // the gap stops flicker at the edge
+      if (now !== close[i]) { close[i] = now; changed = true; }
+    });
+    if (!changed) return;
+    fresh = false;
+    let n = 0, last = spots.length;
+    matrices.forEach((m, i) => { if (close[i]) { full.setMatrixAt(spots.length - last, m); simple.setMatrixAt(--last, m); } else simple.setMatrixAt(n++, m); });
+    full.count = spots.length - last;
+    simple.count = n;
+    full.visible = full.count > 0;
+    full.instanceMatrix.needsUpdate = simple.instanceMatrix.needsUpdate = true;
+  };
+  return { meshes: [full, simple], update };
+}
+
+function ModelFoliage() {
+  const { nodes } = useGLTF(URL, false, false); // no Draco or Meshopt: drei would fetch the decoder from a CDN
+  const quality = useStore((s) => s.quality), next = useRef(0);
+  const kit = useMemo(() => {
+    const map = leaves(), model = (name: string) => (nodes[name] as THREE.Mesh).geometry;
+    map.flipY = false; // as glTF counts
+    const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+    material.onBeforeCompile = breeze;
+    return { map, material, kinds: Object.entries(KINDS).map(([name, { spots, range }]) => plants(model(name), model(`${name}_far`), material, spots, range)) };
+  }, [nodes]);
+  useEffect(() => () => { kit.map.dispose(); kit.material.dispose(); for (const k of kit.kinds) for (const m of k.meshes) m.dispose(); }, [kit]);
+  useFrame(({ clock, camera }) => {
+    if (clock.elapsedTime < next.current) return;
+    next.current = clock.elapsedTime + LOOK_EVERY;
+    for (const k of kit.kinds) k.update(camera.position.x, camera.position.z, NEAR[quality]);
+  });
+  return kit.kinds.flatMap((k) => k.meshes).map((m, i) => <primitive key={i} object={m} />);
+}
+
+// shortcut: shadows use three's own depth material, so they do not sway; the drift is a few centimetres. Give the meshes a customDepthMaterial if the wind gets stronger.
+export function Foliage() {
+  useFrame((_, dt) => { if (!still.matches) time.value += Math.min(dt, 0.1); });
+  return <Loaded plain={<PlainFoliage />}><ModelFoliage /></Loaded>;
 }

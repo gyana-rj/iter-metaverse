@@ -11,6 +11,7 @@ import { box, merge, tint } from './geo.ts';
 import { Loaded } from './HeroGate.tsx';
 import { Instances } from './Instances.tsx';
 import { canvasTexture, makeLabel } from './labels.ts';
+import { LAWNS } from './lawns.ts';
 import { scooterGeometry } from './scooter.ts';
 
 // The first seven stand in the green EV bay; the rest are students' own.
@@ -85,6 +86,43 @@ function ModelScooters() {
   return <primitive object={mesh} />;
 }
 
+const BENCHES = [...PROPS.benches, ...LAWNS.benches];
+
+/** A bar from one point to another. */
+function bar(from: readonly [number, number, number], to: readonly [number, number, number], r: number, color: string) {
+  const a = new THREE.Vector3(...from), d = new THREE.Vector3(...to).sub(a), g = new THREE.CylinderGeometry(r, r, d.length(), 5, 1, true).translate(0, d.length() / 2, 0);
+  return tint(g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...from), color);
+}
+/** A roadster on its stand, 1.7 m long, facing +x. */
+function cycle(paint: string) {
+  const BLACK = '#1d1f22', STEEL = '#aab0b5', crank = [-0.05, 0.3, 0] as const, seat = [-0.22, 0.8, 0] as const, head = [0.36, 0.84, 0] as const, rear = [-0.53, 0.34, 0] as const, front = [0.53, 0.34, 0] as const;
+  return merge([
+    ...[rear, front].flatMap((w) => [
+      tint(new THREE.TorusGeometry(0.32, 0.022, 4, 16).translate(w[0], w[1], 0), BLACK), tint(new THREE.TorusGeometry(0.33, 0.03, 3, 7, Math.PI * 0.8).rotateZ(w === rear ? 0.6 : 0.1).translate(w[0], w[1], 0), paint),
+      ...[0, 1, 2].map((k) => bar([w[0] + Math.cos(k * 1.05) * 0.31, w[1] + Math.sin(k * 1.05) * 0.31, 0], [w[0] - Math.cos(k * 1.05) * 0.31, w[1] - Math.sin(k * 1.05) * 0.31, 0], 0.004, STEEL)),
+    ]),
+    bar(crank, seat, 0.018, paint), bar(crank, [0.38, 0.72, 0], 0.02, paint), bar([-0.21, 0.76, 0], head, 0.018, paint), bar(rear, crank, 0.013, paint), bar(rear, [-0.21, 0.74, 0], 0.012, paint), bar(front, [0.35, 0.98, 0], 0.017, paint),
+    bar([0.36, 0.98, -0.02], [0.24, 1, -0.27], 0.013, STEEL), bar([0.36, 0.98, 0.02], [0.24, 1, 0.27], 0.013, STEEL), bar([-0.2, 0.36, 0], [-0.3, 0.01, 0.17], 0.012, STEEL),
+    tint(box(0.25, 0.06, 0.15, -0.24, 0.85), BLACK), tint(box(0.34, 0.02, 0.13, -0.56, 0.72), BLACK), tint(box(0.03, 0.03, 0.3, -0.05, 0.3), BLACK),
+  ]);
+}
+const CYCLES = ['#27303a', '#7e2a26', '#24507e', '#2d5f3c', '#27303a', '#8a8f94'];
+
+/** Green and blue bins, noticeboards and cycles on the lawns, all in one mesh. */
+function furniture() {
+  const at = ([x, z, yaw]: Prop, g: THREE.BufferGeometry) => g.rotateY(yaw).translate(x, 0, z);
+  const bin = (color: string, x: number) => [tint(new THREE.CylinderGeometry(0.2, 0.17, 0.62, 10).translate(x, 0.42, 0), color), tint(new THREE.SphereGeometry(0.2, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1).translate(x, 0.73, 0), color), tint(box(0.2, 0.09, 0.05, x, 0.66, 0.175), '#15181b')];
+  const papers = [['#fffaf0', -0.5, 1.62, 0.36, 0.46], ['#ffe9a8', -0.06, 1.66, 0.34, 0.36], ['#d7ecd9', 0.42, 1.58, 0.42, 0.52], ['#f7d5cb', -0.1, 1.22, 0.4, 0.3], ['#fffaf0', -0.54, 1.17, 0.28, 0.28]] as const;
+  return merge([
+    ...LAWNS.bins.map((p) => at(p, merge([...bin('#2f7a43', -0.23), ...bin('#2a5f9e', 0.23), tint(box(0.98, 0.05, 0.05, 0, 0.5, -0.2), '#5b6166'), ...[-0.47, 0.47].map((x) => tint(box(0.05, 0.62, 0.05, x, 0.31, -0.2), '#5b6166'))]))),
+    ...LAWNS.boards.map((p) => at(p, merge([
+      ...[-0.86, 0.86].map((x) => tint(box(0.08, 2.05, 0.08, x, 1.02, 0), '#5a4030')), tint(box(1.7, 1.1, 0.06, 0, 1.42, 0), '#5a4030'), tint(box(1.58, 0.98, 0.07, 0, 1.42, 0), '#a8784d'), tint(box(2, 0.07, 0.42, 0, 2.08, 0), '#8c3f2e'),
+      ...papers.flatMap(([color, x, y, w, h]) => [1, -1].map((s) => tint(box(w, h, 0.01, x * s, y, s * 0.04), color))),
+    ]))),
+    ...LAWNS.cycles.map((p, i) => at(p, cycle(CYCLES[i % CYCLES.length]!))),
+  ]);
+}
+
 const PlainBuses = () => <Instances items={PROPS.buses} geometry={useMemo(bus, [])}><meshStandardMaterial vertexColors roughness={0.3} /></Instances>;
 function ModelBuses() {
   const { nodes } = useGLTF(BUS_URL, false, false); // no Draco or Meshopt: drei would fetch the decoder from a CDN
@@ -109,6 +147,7 @@ export function Props() {
       tint(box(1.8, 0.1, 0.5, 0, 0.48, 0), '#8a5a35'), tint(box(1.8, 0.45, 0.08, 0, 0.85, -0.24), '#8a5a35'),
       tint(box(0.1, 0.48, 0.45, -0.7, 0.24, 0), '#4b4b4b'), tint(box(0.1, 0.48, 0.45, 0.7, 0.24, 0), '#4b4b4b'),
     ]),
+    furniture: furniture(),
     bollard: merge([tint(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 8).translate(0, 0.4, 0), '#f5f3ee'), tint(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 8).translate(0, 0.7, 0), '#1878d0')]),
     ringPole: new THREE.CylinderGeometry(0.05, 0.09, 4.2, 6).translate(0, 2.1, 0),
     ring: new THREE.TorusGeometry(0.42, 0.05, 6, 20).rotateX(Math.PI / 2).translate(0, 4.25, 0),
@@ -126,7 +165,8 @@ export function Props() {
     <group>
       <Instances items={PROPS.lamps} geometry={g.pole} shadow={false}><meshStandardMaterial color="#9aa2a8" roughness={0.45} metalness={0.6} /></Instances>
       <Instances items={PROPS.lamps} geometry={g.head} shadow={false}><meshStandardMaterial color="#f3ead6" emissive="#ffb866" emissiveIntensity={evening ? LAMP_GLOW : 0} /></Instances>
-      <Instances items={PROPS.benches} geometry={g.bench}><meshStandardMaterial vertexColors roughness={0.9} /></Instances>
+      <mesh geometry={g.furniture} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.6} /></mesh>
+      <Instances items={BENCHES} geometry={g.bench}><meshStandardMaterial vertexColors roughness={0.9} /></Instances>
       <Loaded plain={<PlainScooters />}><ModelScooters /></Loaded>
       <Loaded plain={<PlainBuses />}><ModelBuses /></Loaded>
       <Instances items={PROPS.buses} geometry={g.busSign} shadow={false}><meshStandardMaterial map={g.busText.texture} transparent roughness={0.5} depthWrite={false} /></Instances>

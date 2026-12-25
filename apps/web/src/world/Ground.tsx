@@ -6,6 +6,7 @@ import { contains, flatPolygon, merge, ribbon, tiledBox, tint } from './geo.ts';
 import { BUMP } from './facades.ts';
 import { groundMap } from './groundMap.ts';
 import { groundMaterial } from './groundMaterial.ts';
+import { LAWNS, PAD, WAYS } from './lawns.ts';
 import { random, relief, repeat, surface } from './labels.ts';
 import { levelled, scan } from './textures.ts';
 
@@ -57,7 +58,7 @@ function kerbs() {
       for (let d = len / 2; d < run; d += len, n++) {
         const off = side * (r.width / 2 + 0.12);
         const x = ax + dx * d - dz * off, z = az + dz * d + dx * off;
-        if (ROADS.some((o) => o !== r && lineDistance(x, z, o.points) < o.width / 2 + 0.15) || lineDistance(x, z, r.points) < r.width / 2) continue;
+        if (WAYS.some((o) => o !== r && lineDistance(x, z, o.points) < o.width / 2 + 0.15) || lineDistance(x, z, r.points) < r.width / 2) continue;
         if (PAVED.some((p) => contains(p, x, z))) continue;
         stones.push({ x, z, yaw: -Math.atan2(dz, dx) + (rnd() - 0.5) * 0.03, len, color: (painted ? (n % 2 ? WHITE : BLUE) : BARE).clone().multiplyScalar(0.86 + rnd() * 0.24) });
       }
@@ -122,7 +123,10 @@ export function Ground() {
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 5, uv.getY(i) / 2.5);
       return skirt;
     }))),
-    path: merge(ROADS.filter((r) => r.kind === 'path').map((r) => ribbon(r.points, r.width, 0.015))),
+    path: merge([
+      ...WAYS.filter((r) => r.kind === 'path').map((r) => ribbon(r.points, r.width, 0.015)),
+      ...LAWNS.pads.map((p) => new THREE.CircleGeometry(PAD, 28).rotateX(-Math.PI / 2).translate(p.x, 0.02, p.z)),
+    ]),
     lawn: flatPolygon(AREAS.find((a) => a.kind === 'garden')!.polygon, 0.04),
     areas: merge(AREAS.filter((a) => a.kind !== 'garden').map((a) => tint(flatPolygon(a.polygon, 0.04), { garden: '', basketball: '#b9695f', futsal: '#4a7a50', cricket: '#c6a785' }[a.kind]))),
     wall: merge([

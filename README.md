@@ -62,7 +62,7 @@ Bots play in every match with fewer than two people a side. Keep `GATES` odd: on
 
 ## Graphics presets
 
-The top-left panel has a **Graphics** switch. **High** (the desktop default) adds ambient occlusion, bloom, evening clouds, sharper shadows and denser grass. **Balanced (Mobile)** (the default on touch screens) skips those and never downloads the post-processing code. Both use the same sky, materials and lighting, all drawn in code. If High is too slow, it first swaps 4x multisampling for SMAA, then lowers the resolution.
+The top-left panel has a **Graphics** switch. **High** (the desktop default) adds ambient occlusion, bloom, evening clouds, sharper shadows and denser grass. **Balanced (Mobile)** (the default on touch screens) skips those and never downloads the post-processing code. **Low** also drops the grass tufts, shrinks the shadows and lowers the resolution; a phone that stays below 30 FPS for 5 seconds switches to it once and tells the player. All use the same sky, materials and lighting, all drawn in code. If High is too slow, it first swaps 4x multisampling for SMAA, then lowers the resolution. Add `?fps=1` to the URL to see FPS, frame time, draw calls and triangles.
 
 `three` is held at 0.187 because `postprocessing` 6.39 does not support 0.188 yet.
 
@@ -83,7 +83,11 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Student, scooter and bus**: edit `student.py`, `scooter.py` or `bus.py` in `assets/blender/` and run it the same way; they share `smooth.py`. In `apps/web/src/players/`, `model.ts` colours and merges one student into a single mesh, `pose.ts` decides where every joint goes, and `rig.ts` moves the bones there. Hair styles and skin tones are `HAIR_STYLES` and `SKIN_TONES` in `packages/shared/src/protocol.ts`; a new hair style also needs its shapes in `student.py`. Beyond 25 m a simpler student and scooter are drawn. If a model cannot load, the old simple figure is shown.
 
-**Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. Beyond 38 m parts get simpler, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`). If the model cannot load, every building keeps the plain look.
+**Plants**: edit `assets/blender/plants.py` and run it the same way. It rebuilds `plants.blend` and `apps/web/public/models/plants.glb`: three trees, a palm, two shrubs and a flower bed, each with a simple version for a distance. `Foliage.tsx` paints the leaves, places the plants and swaps the versions. If the model cannot load, the old trees and palms are shown.
+
+**Lawns and surroundings**: `lawns.ts` works out the footpaths, benches, bins, noticeboards, cycles, shrubs and flower beds from the map, so they follow any building you move. None of it is solid, and a test checks that it blocks no road, race route, footpath or door. Outside the wall, `treeLine.ts` and `Outside.tsx` draw the trees and houses; the house outlines are in `packages/shared/src/neighbours.ts`, which `pnpm map:convert` writes.
+
+**Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. On High, parts get simpler beyond 38 m, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`); Balanced and Low switch sooner (`RANGE` in `KitBlocks.tsx`). If the model cannot load, every building keeps the plain look.
 
 **Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs seven fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
 

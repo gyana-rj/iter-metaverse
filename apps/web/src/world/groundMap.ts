@@ -1,6 +1,7 @@
 import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, GATE, PROPS, ROADS, type Vec2 } from '@iter/shared';
 import * as THREE from 'three';
 import { random } from './labels.ts';
+import { LAWNS, PAD, WAYS } from './lawns.ts';
 
 const [X0, Z0, X1, Z1] = BOUNDS;
 export const ORIGIN = new THREE.Vector2(X0, Z0), SIZE = new THREE.Vector2(X1 - X0, Z1 - Z0);
@@ -56,6 +57,8 @@ export function groundMap() {
     for (let i = 0; i < STEPS; i++) s.line(pts, inner + ((outer - inner) * (i + 1)) / STEPS, step(Math.round((255 * strength) / STEPS), channel), closed);
   };
   for (const r of ROADS) soft(r.points, r.width, r.width + 5, r.kind === 'path' ? 0.95 : 0.8, 'r');
+  for (const r of LAWNS.paths) soft(r.points, r.width, r.width + 1.8, 0.5, 'r');
+  for (const p of LAWNS.pads) for (let i = 1; i <= STEPS; i++) s.dot(p.x, p.z, PAD + (i / STEPS) * 0.9, step(18, 'r'));
   soft(GARDEN.walkway, 1.7, 3, 0.5, 'r');
   for (const b of BUILDINGS) {
     soft(b.polygon, 3, 5.4, 0.4, 'r', true);
@@ -67,10 +70,10 @@ export function groundMap() {
     s.dot(x, z, (i / STEPS) * 1.5 * size, step(20, 'r'));
     s.dot(x, z, (i / STEPS) * 1.1 * size, step(22, 'b'));
   }
-  for (const [x, z] of PROPS.benches) for (let i = 1; i <= STEPS; i++) s.dot(x, z, (i / STEPS) * 1.1, step(17, 'b'));
+  for (const [x, z] of [...PROPS.benches, ...LAWNS.benches]) for (let i = 1; i <= STEPS; i++) s.dot(x, z, (i / STEPS) * 1.1, step(17, 'b'));
   // Traffic keeps the middle of a road clean; only its edges stay dusty.
   c.globalCompositeOperation = 'multiply';
-  for (const r of ROADS) for (const trim of [0.5, 0.9]) s.line(r.points, r.width - trim, '#50ffff');
+  for (const r of WAYS) for (const trim of [0.5, 0.9]) s.line(r.points, r.width - trim, '#50ffff');
 
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
@@ -84,8 +87,9 @@ export function openGround() {
   const s = sheet(512), { c, canvas } = s;
   c.fillStyle = '#0f0'; // green: grass can grow, red: near a path or road, where leaves collect
   c.fillRect(0, 0, canvas.width, canvas.height);
-  for (const r of ROADS) s.line(r.points, r.width + 1.6, '#ff0');
-  for (const r of ROADS) s.line(r.points, r.width + 0.7, '#f00');
+  for (const r of WAYS) s.line(r.points, r.width + 1.6, '#ff0');
+  for (const r of WAYS) s.line(r.points, r.width + 0.7, '#f00');
+  for (const p of LAWNS.pads) s.dot(p.x, p.z, PAD + 0.3, '#f00');
   s.line(GARDEN.walkway, 2.2, '#f00');
   for (const b of BUILDINGS) { s.fill(b.polygon, '#000'); s.line(b.polygon, 3.8, '#000', true); }
   for (const a of courts) { s.fill(a.polygon, '#000'); s.line(a.polygon, 1.6, '#000', true); }
