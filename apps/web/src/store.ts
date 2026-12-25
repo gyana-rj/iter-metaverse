@@ -7,7 +7,7 @@ export interface ChatLine { key: number; id: number; name: string; text: string;
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -30,6 +30,10 @@ interface State {
   atStart: boolean;
   /** The campsite, and when it was heard: the fire burns on from there. */
   camp: CampState & { heard: number };
+  /** Voice chat, as far as this player is concerned. `live` means the microphone is being sent right now. */
+  voice: { on: boolean; asking: boolean; live: boolean; always: boolean; speaking: number[] };
+  /** How loud each person's voice is for me, 1 unless changed. */
+  volumes: Record<number, number>;
   /** Within reach of the fire, where the camp's own chat and voice are. */
   atCamp: boolean;
   /** Which of CHORDS the guitar plays next. */
@@ -84,6 +88,8 @@ export const useStore = create<State>(() => ({
   woodsReady: false,
   atStart: false,
   camp: { ...QUIET, heard: 0 },
+  voice: { on: false, asking: false, live: false, always: false, speaking: [] },
+  volumes: {},
   atCamp: false,
   chord: 0,
   photo: null,

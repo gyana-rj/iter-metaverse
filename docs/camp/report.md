@@ -83,3 +83,40 @@ What still looks wrong:
 
 - On a phone held sideways there is room for about four bubbles. When more people talk at once, the older ones are only in the chat.
 - The keyboard was simulated: a smaller visible area with a grey block over the rest. Real phones have to be checked.
+
+## Stage 4: voice
+
+![The list, one person's box, someone speaking, and a phone with the microphone live](voice.webp)
+
+- Plain WebRTC in the browser, no new library. The rules are in `apps/server/src/voice.ts`, the calls in `apps/web/src/voice.ts`, and the TURN steps in the README.
+- Each voice comes from its speaker's place and fades with distance. The fire and the music drop to 30% while someone speaks.
+- Hold V or Talk to speak, or choose "always on". The mic pill turns green while it is live. Speakers get a green name and nod and gesture. The student model has no mouth that can move.
+- A personal mute leaves the call open, so the other person cannot notice it, but plays none of their sound.
+- Reports count towards the 10 minutes only from people who were in voice too, so three strangers cannot remove someone they never heard.
+
+### A real call between three separate browsers with fake microphones
+
+| Moment | Loudest sample received (0 to 1) |
+|---|---|
+| All connected, nobody holds V | 0 for everyone |
+| Asha holds V | Bibhu 0.42, Chitra 0.44 |
+| Bibhu mutes Asha | Bibhu 0, Chitra still 0.42 |
+| Asha lets go of V | 0 |
+| Chitra holds Talk on the phone layout | Asha 0.33 |
+
+The microphone was never asked for before the tap on "Join voice". Walking away and "Leave voice" both ended the calls and let go of the microphone.
+
+### Not checked
+
+- No real TURN server was used. Tested: the credentials follow coturn's rule, and addresses that are not a relay are taken out.
+- Everything in "Still to check on real phones" below. The call ran on one computer, in Chrome.
+
+### Still to check on real phones
+
+1. Android Chrome and iPhone Safari over https, one on Wi-Fi and one on mobile data, through TURN.
+2. Echo without earphones: voices play through Web Audio, and some phones cancel echo less well there.
+3. iPhone: whether sound moves to the small earpiece or gets quieter once the microphone is on, and whether voices come back after a phone call or a locked screen.
+4. Bluetooth earphones: quality often drops when the microphone is on.
+5. Holding Talk while dragging to look around with another finger.
+6. Battery, heat and frame rate with all 8 people in voice.
+7. The real keyboard with the camp chat, held both ways.

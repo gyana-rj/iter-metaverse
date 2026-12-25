@@ -1,4 +1,5 @@
 import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
 import { doCamp, emote, kick, me, playChord, remotes, send, toggleLantern } from './net.ts';
 import { type Action, get, set } from './store.ts';
@@ -131,13 +132,15 @@ export function listenKeyboard() {
     else if (n <= 3) emote(n as EmoteId);
     if (e.code === 'Space') pressKick();
     act(e.code);
+    if (e.code === 'KeyV') talk(true);
     if (e.code === 'KeyL') set({ modal: 'ranks' });
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);
     if (e.code === 'Space') releaseKick();
+    if (e.code === 'KeyV') talk(false);
   };
-  const clear = () => keys.clear();
+  const clear = () => { keys.clear(); talk(false); };
   window.addEventListener('keydown', down);
   window.addEventListener('keyup', up);
   window.addEventListener('blur', clear);

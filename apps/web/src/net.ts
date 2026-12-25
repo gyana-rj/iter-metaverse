@@ -4,6 +4,7 @@ import { sfx } from './audio.ts';
 import { clap, clink, strum } from './camp/sound.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
+import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
 import { banner, get, set, toast } from './store.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
@@ -50,6 +51,7 @@ export function connect(profile: Profile) {
   socket.onopen = () => send({ t: 'join', ...profile, room, token: myToken() });
   socket.onmessage = (e) => handle(JSON.parse(e.data as string) as ServerMessage);
   socket.onclose = () => {
+    leaveVoice();
     remotes.clear();
     set({ status: 'connecting', players: [], bubbles: {} });
     setTimeout(() => connect(profile), Math.min(8000, 500 * 2 ** retry++));
@@ -127,6 +129,10 @@ function handle(m: ServerMessage) {
     }
     case 'camp':
       return heardCamp(m.camp);
+    case 'voice':
+      return heardVoice(m);
+    case 'signal':
+      return heardSignal(m);
     case 'deed':
       return campDeed(m.id, m.what, m.n);
     case 'emote':
@@ -223,9 +229,11 @@ function handle(m: ServerMessage) {
       return set(m.all ? { reports: m.reports, toast: '' } : { reports: [...m.reports, ...(s.reports ?? [])] });
     case 'error':
       if (m.code === 'denied') adminKey = '';
+      if (m.code === 'voice') voiceRefused();
       // Turned away while joining: closing the socket makes it try again, more slowly each time.
       if (m.code === 'rate' && s.status !== 'online') ws!.close();
       if (GOODBYE.some((c) => c === m.code)) {
+        leaveVoice();
         ws!.onclose = null;
         ws!.close();
         set({ status: 'offline', profile: null, modal: 'none' });
@@ -270,6 +278,7 @@ function heardCamp(camp: CampState) {
   // Sitting down: look over your own shoulder at the circle.
   if (me.seat !== undefined && sat === undefined) Object.assign(me, { camYaw: SEATS[me.seat]!.yaw + Math.PI + 0.5, camPitch: 0.3, emote: 0 });
   set({ camp: { ...camp, heard: performance.now() } });
+  voiceList(camp.voice);
 }
 export const doCamp = (act: Extract<ClientMessage, { t: 'camp' }>['act'], n = 0) => send({ t: 'camp', act, n });
 

@@ -48,6 +48,8 @@ export const CHORDS = [
 ] as const;
 export const TRACKS = [{ name: 'Chill', bpm: 84 }, { name: 'Dance', bpm: 116 }, { name: 'Lo-fi', bpm: 74 }] as const;
 export const REACTIONS = [{ icon: '😂', name: 'Laugh' }, { icon: '❤️', name: 'Heart' }, { icon: '🔥', name: 'Fire' }, { icon: '👏', name: 'Clap' }, { icon: '😮', name: 'Gasp' }] as const;
+/** Each person sends their voice to every other one, and more than this is too much for a phone. */
+export const VOICE_MAX = 8;
 export const PHOTO_MS = 5_000;
 
 /** `n` is a seat for sit, a chord for strum, a track for party and track, and a reaction for react. */
@@ -72,5 +74,7 @@ export interface CampState {
   story: number;
   /** Until the group photo is taken, or 0. */
   photo: number;
+  /** Who is in voice chat, or null when this server has none. */
+  voice: number[] | null;
 }
-export const QUIET: CampState = { fuel: 1, seats: SEATS.map(() => 0), held: [], party: null, vote: null, story: 0, photo: 0 };
+export const QUIET: CampState = { fuel: 1, seats: SEATS.map(() => 0), held: [], party: null, vote: null, story: 0, photo: 0, voice: null };

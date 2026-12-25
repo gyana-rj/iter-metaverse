@@ -64,14 +64,24 @@ export const ClientMessage = z.discriminatedUnion('t', [
   // `id` is a notice for 'delete' and a player for everything else.
   z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
   z.object({ t: z.literal('camp'), act: z.enum(CAMP_ACTS), n: z.int().min(0).max(11).default(0) }),
+  // Asking again while in voice brings fresh addresses.
+  z.object({ t: z.literal('voice'), on: z.boolean() }),
+  // One step of setting up a call, passed on to one person in voice. Never any sound.
+  z.object({
+    t: z.literal('signal'), to: z.int(),
+    sdp: z.object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(7000) }).optional(),
+    ice: z.array(z.object({ candidate: z.string().max(400), sdpMid: z.string().max(20).nullable(), sdpMLineIndex: z.int().min(0).max(9).nullable() })).max(12).optional(),
+  }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
 export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
+export interface IceServer { urls: string[]; username: string; credential: string }
+export type Signal = Pick<Extract<z.output<typeof ClientMessage>, { t: 'signal' }>, 'sdp' | 'ice'>;
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
 /** What admins see when a player is reported. `chat` is oldest first. */
-export interface Report { id: number; at: number; playerId: number; name: string; by: string; room: string; chat: { name: string; text: string }[] }
+export interface Report { id: number; at: number; playerId: number; name: string; by: string; room: string; chat: { name: string; text: string }[]; /** What the server already did about it. */ note?: string }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
 export interface RushState {
@@ -132,9 +142,12 @@ export type ServerMessage =
   | { t: 'muted'; ids: number[] }
   | { t: 'camp'; camp: CampState }
   | { t: 'deed'; id: number; what: CampDeed; n: number }
+  /** You are in voice. With `relay`, connect only through these servers, so that nobody learns anybody's address. */
+  | { t: 'voice'; servers: IceServer[]; relay: boolean }
+  | ({ t: 'signal'; from: number } & Signal)
   | { t: 'info'; message: string }
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }
   /** The codes in GOODBYE end the visit. */
-  | { t: 'error'; code: 'rate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | (typeof GOODBYE)[number]; message: string }
+  | { t: 'error'; code: 'rate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | 'voice' | (typeof GOODBYE)[number]; message: string }
   | { t: 'pong'; ts: number };

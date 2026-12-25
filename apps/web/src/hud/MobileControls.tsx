@@ -1,11 +1,14 @@
 import { type PointerEvent, useEffect, useRef } from 'react';
 import { ACTIONS, input, pressKick, releaseKick, stick } from '../input.ts';
 import { useStore } from '../store.ts';
+import { talk } from '../voice.ts';
 
 const R = 52;
 const BIG = 'glass size-20 touch-none rounded-full font-semibold active:bg-stone/40';
 export function MobileControls() {
   const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding), sits = useStore((s) => s.woods && s.camp.seats.includes(s.myId));
+  // In voice, holding to talk takes the place of Jump.
+  const talkButton = useStore((s) => s.voice.on && !s.voice.always), live = useStore((s) => s.voice.live);
   const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);
   const put = (x: number, y: number) => {
     Object.assign(stick, { x: x / R, y: -y / R });
@@ -36,6 +39,7 @@ export function MobileControls() {
       <div className="absolute right-5 bottom-20 short:right-3 short:bottom-3 z-10">
         {riding ? <button className={BIG} onPointerDown={ACTIONS.dismount.run}>Get off</button>
           : pitch ? <button className={BIG} onPointerDown={pressKick} onPointerUp={releaseKick} onPointerCancel={releaseKick}>Kick</button>
+          : talkButton ? <button className={`${BIG} ${live ? 'bg-green-600!' : ''}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); talk(true); }} onPointerUp={() => talk(false)} onPointerCancel={() => talk(false)}>{live ? 'Live' : 'Talk'}</button>
           : !sits && <button className={BIG} onPointerDown={() => { input.jump = true; }}>Jump</button>}
       </div>
     </>

@@ -31,6 +31,8 @@ const isFiled = (x: unknown): x is Filed => {
 export class Moderation {
   /** Muted for everyone. shortcut: forgotten on a restart, save it like the bans if mutes ever need to outlive one. */
   silenced = new Set<string>();
+  /** Out of voice chat until then. shortcut: forgotten on a restart, like the mutes above. */
+  private voiceBars = new Map<string, number>();
   private bans: Ban[];
   private reports: Filed[];
   /** Who each person has muted for themselves. */
@@ -50,6 +52,11 @@ export class Moderation {
   ban(who: string, now: number) {
     this.bans = [...this.bans.filter((b) => b.key !== who && b.until > now), { key: who, until: now + BAN_MS }];
     if (this.bansFile) saveList(this.bansFile, this.bans);
+  }
+  barVoice(who: string, until: number) { this.voiceBars.set(who, until); }
+  voiceBarred(who: string, now: number) {
+    for (const [k, until] of this.voiceBars) if (until <= now) this.voiceBars.delete(k);
+    return this.voiceBars.has(who);
   }
   banned(who: string, now: number) { return this.bans.some((b) => b.key === who && b.until > now); }
 

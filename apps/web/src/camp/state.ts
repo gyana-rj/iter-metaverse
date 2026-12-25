@@ -22,6 +22,8 @@ export function focus(id: number): { x: number; z: number; y?: number } | undefi
   const s = get();
   if (s.camp.photo) return LENS;
   if (s.camp.story && s.camp.story !== id) return bodyOf(s.camp.story);
+  const voice = s.voice.speaking.find((v) => v !== id);
+  if (voice) return bodyOf(voice);
   let last = 0, who: Body | undefined;
   for (const [key, b] of Object.entries(s.bubbles)) if (Number(key) !== id && b.key > last) { const o = bodyOf(Number(key)); if (o && atCamp(o)) { last = b.key; who = o; } }
   return who;

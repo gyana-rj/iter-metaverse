@@ -24,6 +24,8 @@ function crackle(ctx: AudioContext) {
 }
 
 let out: GainNode | undefined, fireGain: GainNode | undefined, musicGain: GainNode | undefined;
+/** While someone speaks, the fire and the music step back. */
+export const duck = { on: false };
 let playing: { key: string; source?: AudioBufferSourceNode } = { key: '' };
 /** Every sound of the camp goes through here. */
 export function bus(ctx: AudioContext) {
@@ -58,8 +60,9 @@ export function listen(camera: THREE.Camera) {
     source.start();
     musicGain.connect(place(ctx, SPEAKER.x, CAMP.y + 0.6, SPEAKER.z, bus(ctx), 4));
   }
-  fireGain.gain.setTargetAtTime(0.35 + 0.75 * fire.power.value, now, 0.4);
-  musicGain!.gain.setTargetAtTime(s.camp.story ? 0.06 : 0.75, now, 0.8);
+  const quiet = duck.on ? 0.3 : 1;
+  fireGain.gain.setTargetAtTime((0.35 + 0.75 * fire.power.value) * quiet, now, 0.3);
+  musicGain!.gain.setTargetAtTime((s.camp.story ? 0.06 : 0.75) * quiet, now, duck.on ? 0.15 : 0.8);
   bus(ctx).gain.setTargetAtTime(s.muted || !s.woods ? 0 : 1, now, 0.08);
   const { party } = s.camp, key = party ? `${party.track} ${Math.round((performance.now() - partyMs()) / 500)}` : '';
   if (key !== playing.key && !sameSong(key, playing.key)) void play(ctx, key, party?.track);

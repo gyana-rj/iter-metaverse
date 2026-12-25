@@ -166,7 +166,7 @@ export class Camp {
     return had || sat || voted;
   }
 
-  state(now: number): CampState {
+  state(now: number): Omit<CampState, 'voice'> {
     return {
       fuel: Math.round(this.fuelAt(now) * 1000) / 1000, seats: [...this.seats],
       held: [...this.held].map(([id, h]) => ({ id, thing: h.thing, cook: Math.round(h.cook + (h.since ? now - h.since : 0)), over: !!h.since })),

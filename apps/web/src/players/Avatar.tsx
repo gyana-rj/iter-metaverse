@@ -187,6 +187,7 @@ export function Student({ outfit, body, children }: StudentProps) {
 export interface AvatarProps { info: PlayerInfo; body: Body }
 
 export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look }, body }: AvatarProps) {
+  const speaks = useStore((s) => s.voice.speaking.includes(id));
   const burst = useRef<THREE.Mesh>(null), outfit = useMemo(() => ({ id, color, hair, skin, look }), [id, color, hair, skin, look]);
   useFrame(() => {
     // A gold ring sweeps up from the ground on a new level.
@@ -200,7 +201,7 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} />
+      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
       <Bubble id={id} body={body} />
       <Reaction id={id} />
     </Student>
@@ -233,10 +234,10 @@ function arrange(camera: THREE.Camera, size: { width: number; height: number }) 
 }
 
 /** Grows with distance so it never drops below TAG_MIN_PX tall, up to TAG_FAR metres away. */
-function Nameplate({ name, tag, color, mine, body }: { name: string; tag: string; color?: string | undefined; mine: boolean; body: Body }) {
+function Nameplate({ name, tag, color, mine, body, speaks }: { name: string; tag: string; color?: string | undefined; mine: boolean; body: Body; /** In voice, right now. */ speaks: boolean }) {
   const ref = useRef<THREE.Sprite>(null), plate = useRef<Plate>(null);
   const [full, setFull] = useState(mine);
-  const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: 'rgba(8,14,28,0.92)', ...(color && { fg: color }) }), [name, tag, color, full]);
+  const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: speaks ? 'rgba(22,120,62,0.96)' : 'rgba(8,14,28,0.92)', ...(speaks && { border: '#7dffa8' }), ...(color && { fg: color }) }), [name, tag, color, full, speaks]);
   useEffect(() => () => label.texture.dispose(), [label]);
   useEffect(() => {
     const p: Plate = { sprite: ref.current!, mine, foot: TAG_FOOT, away: 0, h: TAG_HEIGHT, aspect: 1, lift: 0, hidden: false, full: setFull };

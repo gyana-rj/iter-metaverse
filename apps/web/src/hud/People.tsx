@@ -1,7 +1,7 @@
 import type { ADMIN_ACTS } from '@iter/shared';
 import { type FormEvent } from 'react';
 import { adminLogin, send } from '../net.ts';
-import { set, useStore } from '../store.ts';
+import { get, set, useStore } from '../store.ts';
 import { Dialog } from './Modals.tsx';
 
 /** A name you can tap to mute, report or (as an admin) moderate. */
@@ -44,7 +44,7 @@ export function People() {
           <ul className="mt-1 max-h-72 space-y-2 overflow-y-auto">
             {reports.map((r) => (
               <li key={r.id} className="rounded-lg bg-stone/10 p-2">
-                <p><Name id={r.playerId} name={r.name} className="text-marigold" /> reported by {r.by}, {new Date(r.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.room !== 'campus' && `, room ${r.room}`}</p>
+                <p><Name id={r.playerId} name={r.name} className="text-marigold" /> reported by {r.by}, {new Date(r.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.room !== 'campus' && `, room ${r.room}`}{r.note && <b className="block">{r.note}</b>}</p>
                 <details><summary className="cursor-pointer py-1 text-xs opacity-80">Chat before the report ({r.chat.length})</summary>
                   <ul className="text-xs break-words select-text">{r.chat.map((l, i) => <li key={i}><b>{l.name}</b> {l.text}</li>)}</ul>
                 </details>
@@ -62,12 +62,14 @@ const ADMIN: [Exclude<(typeof ADMIN_ACTS)[number], 'delete'>, string][] = [['mut
 
 export function Person() {
   const person = useStore((s) => s.person), muted = useStore((s) => s.muteList), admin = useStore((s) => s.reports !== null), here = useStore((s) => s.players.some((p) => p.id === s.person?.id));
+  const volume = useStore((s) => (s.voice.on && s.person && s.camp.voice?.includes(s.person.id) ? s.volumes[s.person.id] ?? 1 : null));
   if (!person) return null;
   const { id, name } = person, mine = muted.includes(id);
   return (
     <Dialog title={name}>
       {!here && <p className="mb-2 text-sm opacity-75">Has left the campus.</p>}
       <div className="grid gap-2 text-sm">
+        {volume !== null && !mine && <label className="flex items-center gap-3 py-1">Volume<input type="range" min={0} max={2} step={0.1} value={volume} className="grow accent-marigold" onChange={(e) => set({ volumes: { ...get().volumes, [id]: Number(e.target.value) } })} /></label>}
         {here && <button className="btn !py-2.5" onClick={() => send({ t: 'mute', id, on: !mine })}>{mine ? 'Unmute' : 'Mute for me'}</button>}
         <button className="btn !py-2.5" onClick={() => send({ t: 'report', id })}>Report to the admins</button>
       </div>

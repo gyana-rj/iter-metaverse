@@ -22,6 +22,7 @@ pnpm build        # typecheck everything, then build apps/web/dist
 - **Group race**: up to 8 riders. Anyone on the start line can open a 15 second lobby.
 - **Relic Rush**: a 60 second hunt across campus.
 - **The Woods**: a misty forest behind the open leaf of the Back Gate, with a 5 to 6 minute loop path. By day it is overcast, in the evening it is real night and everyone carries a lantern.
+- **The camp** (in The Woods): sit round the fire, toast marshmallows, pour chai, play the guitar, start a party, tell a story, take a group photo, and talk by text or voice. Nothing frightening may happen within `CAMP_SAFE` (25 m) of it.
 - **Progress**: goals, matches, laps and relics earn XP, levels and cosmetics. Three daily challenges, and a weekly hostel league that ranks each hostel's best five players. Only the main room counts; `?room=` rooms save nothing.
 
 There are no logins. Each browser keeps a random secret that identifies the player, so clearing site data starts again from zero.
@@ -40,6 +41,9 @@ There are no logins. Each browser keeps a random secret that identifies the play
 | Leaderboard and unlocks | L | Ranks |
 | Emotes | 1, 2, 3 | Emotes |
 | Lantern (in The Woods) | F | Lantern |
+| Sit, things to do (at the camp) | E | The button that appears |
+| Guitar | 1 to 6 for chords, E to strum | Chord row |
+| Talk in voice chat (at the camp) | Hold V | Hold Talk |
 | Chat | Enter | Chat |
 | Look, zoom | Drag, scroll | Drag, pinch |
 
@@ -108,6 +112,58 @@ Tap a name in chat, or "N online" at the top left and then a name. Everyone can 
 - Bans are stored under the same hash as player progress. There are no accounts, so someone who clears their browser data gets past a ban. To lift one early, stop the server, take its entry out of `bans.json` and start it again. Mutes for everyone end when the server restarts.
 - **Blocked words** are in `apps/server/words.txt`, with the format explained at its top. They apply to names, chat and notices, in English, Hindi and Odia. After adding one, run `pnpm test`: it checks that common names and every hostel still pass.
 - **Limits per internet address** are `PER_ADDRESS` in `apps/server/src/limiter.ts`: 100 open connections, 120 new ones and 120 joins a minute, and 5 tries at the admin key. The college Wi-Fi counts as one address. On Render the address comes from `CF-Connecting-IP`, which Cloudflare writes itself; anywhere else headers are ignored. Behind a different proxy everybody therefore shares one address until `addressHeader` is set in `apps/server/src/index.ts`.
+
+## Voice chat
+
+Within 12 m of the camp fire, up to 8 people can talk. Browsers connect to each other with WebRTC; the game server only passes on the messages that set up a call, and only between two people who are both at the camp and in voice. No sound reaches the game server, and nothing is recorded or stored.
+
+In a direct call browsers can see each other's internet address. So on a real server voice works **only through a TURN server**, which passes the sound on and hides the addresses. Without one, voice stays off and the button is not shown. `pnpm dev` allows direct calls, for development only.
+
+### Setting up TURN
+
+You need a small machine with its own public address and open UDP ports. Render and similar web hosts cannot run it. [coturn](https://github.com/coturn/coturn) is free; the machine may not be.
+
+1. Point a name such as `turn.example.org` at the machine, and get a certificate for it (for example with certbot).
+2. Install it: `sudo apt install coturn`.
+3. Make a secret: `openssl rand -hex 32`. Keep it out of this repository and out of any chat.
+4. Write `/etc/turnserver.conf`:
+
+   ```
+   listening-port=3478
+   tls-listening-port=5349
+   realm=turn.example.org
+   use-auth-secret
+   static-auth-secret=THE_SECRET
+   cert=/etc/letsencrypt/live/turn.example.org/fullchain.pem
+   pkey=/etc/letsencrypt/live/turn.example.org/privkey.pem
+   min-port=49160
+   max-port=50159
+   user-quota=40
+   total-quota=1000
+   no-multicast-peers
+   # Nobody may use it to reach private machines.
+   denied-peer-ip=10.0.0.0-10.255.255.255
+   denied-peer-ip=172.16.0.0-172.31.255.255
+   denied-peer-ip=192.168.0.0-192.168.255.255
+   denied-peer-ip=169.254.0.0-169.254.255.255
+   ```
+
+   If the machine only sees a private address of its own (most cloud machines), add `external-ip=PUBLIC/PRIVATE`. The user that coturn runs as must be able to read the certificate.
+5. Open 3478 (UDP and TCP), 5349 (TCP) and 49160 to 50159 (UDP) in the firewall, then `sudo systemctl restart coturn`.
+6. In the **game server's** settings at the host, not in a file here, set:
+
+   | Setting | Value |
+   | --- | --- |
+   | `TURN_URLS` | `turn:turn.example.org:3478,turns:turn.example.org:5349?transport=tcp` |
+   | `TURN_SECRET` | the same secret |
+
+7. Restart the game server. "Join voice" now appears at the camp. Try it with two phones on different networks, one of them on mobile data.
+
+The game server gives each player a user name and password that end after an hour (`apps/server/src/voice.ts`). The secret itself is never sent to anyone. To change it, change both places and restart both.
+
+Browsers allow the microphone only on `https` or `localhost`, so voice does not work on a phone that opens the `pnpm dev` network address.
+
+Three different people in voice who report the same person remove them from voice for 10 minutes, and admins see it marked in the reports. An admin's mute, kick or ban ends voice at once.
 
 ## Hosting
 

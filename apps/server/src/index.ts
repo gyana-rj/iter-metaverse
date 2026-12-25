@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
   atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istWeek, onPitch, onRoad, woodsHeight,
-  type ClientMessage as Client, type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
+  type ClientMessage as Client, type Counts, type Feat, type Notice, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Camp, besideSeat } from './camp.ts';
@@ -17,6 +17,7 @@ import { GroupRace } from './race.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
 import { Trials } from './trial.ts';
+import { type Turn, VOICE_BAR_MS, Voice, relayOnly, turnServer } from './voice.ts';
 import { isAbusive } from './words.ts';
 
 const MAX_PLAYERS = 60;
@@ -33,7 +34,7 @@ interface Player extends PlayerInfo {
   ws: WebSocket;
   room: Room;
   seq: number;
-  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; camp: Limiter; kick: Limiter; report: Limiter; mute: Limiter };
+  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; camp: Limiter; kick: Limiter; report: Limiter; mute: Limiter; voice: Limiter; signal: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
   /** In the match, as of the last tick. */
@@ -55,6 +56,8 @@ class Room {
   trials = new Trials();
   race = new GroupRace();
   camp = new Camp();
+  /** Null when this server has no voice chat. */
+  voice: Voice | null;
   /** The last chat lines, in case someone is reported. */
   recent: { id: number; who: string; name: string; text: string }[] = [];
   counts: Counts = { futsal: 0, 'race-start': 0 };
@@ -63,8 +66,9 @@ class Room {
   lostInWoods = new Map<string, { x: number; y: number; z: number; yaw: number; until: number }>();
   /** Only the main room has these, so nothing done elsewhere earns or saves progress. */
   private profiles: Profiles | undefined;
-  constructor(name: string, timings: typeof RUSH_TIMINGS, profiles?: Profiles) {
+  constructor(name: string, timings: typeof RUSH_TIMINGS, voice: boolean, profiles?: Profiles) {
     this.name = name;
+    this.voice = voice ? new Voice() : null;
     this.profiles = profiles;
     this.trials.record = profiles?.record ?? null;
     this.rush = new RelicRush(timings);
@@ -82,7 +86,9 @@ class Room {
       }
     this.tickFutsal(now);
     this.tickRace(now);
-    if (this.camp.tick(now, this.players)) this.tellCamp();
+    // Voice is for people at the camp: walking away ends it.
+    const gone = (this.voice?.ids ?? []).filter((id) => { const p = this.players.get(id); return !p || !atFire(p); }).map((id) => this.voice!.leave(id));
+    if (this.camp.tick(now, this.players) || gone.length) this.tellCamp();
     this.campEvents();
     const futsal = this.futsal.humans.length, race = new Set([...this.race.ids, ...this.trials.riding]).size;
     if (futsal !== this.counts.futsal || race !== this.counts['race-start']) this.broadcast({ t: 'counts', counts: (this.counts = { futsal, 'race-start': race }) });
@@ -92,7 +98,7 @@ class Room {
       if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
     }
   }
-  campNow(): ServerMessage { return { t: 'camp', camp: this.camp.state(performance.now()) }; }
+  campNow(): ServerMessage { return { t: 'camp', camp: { ...this.camp.state(performance.now()), voice: this.voice?.ids ?? null } }; }
   /** Only people in the woods hear about the camp. */
   tellCamp() { this.broadcast(this.campNow(), (p) => p.woods); }
   /** Does what the camp decided. */
@@ -221,13 +227,19 @@ function legalMove(p: Player, x: number, y: number, z: number): boolean {
   return true;
 }
 
+/** Out of the camp and its voice chat. True if others should hear about it. */
+function leaveCamp({ room, id }: Player) {
+  const spoke = room.voice?.leave(id) ?? false;
+  return room.camp.leave(id, performance.now()) || spoke;
+}
+
 function place(p: Player, x: number, y: number, z: number, yaw: number) {
   const woods = inWoods(x), crossed = woods !== p.woods;
   Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1 });
   // Said before the move itself, so nobody is drawn in the wrong place.
   if (crossed) {
     p.room.broadcast({ t: 'place', id: p.id, woods });
-    if (!woods && p.room.camp.leave(p.id, performance.now())) p.room.tellCamp();
+    if (!woods && leaveCamp(p)) p.room.tellCamp();
     if (woods) send(p.ws, p.room.campNow());
   }
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
@@ -261,21 +273,26 @@ interface Options {
   reportsFile?: string;
   /** A header the host in front always writes itself, with the visitor's address. Leave it out when nothing is in front. */
   addressHeader?: string;
+  /** The TURN server that voice chat goes through. */
+  turn?: Turn | undefined;
+  /** Without one, let people in voice connect to each other directly, which shows them each other's internet address. For development only. */
+  directVoice?: boolean;
   /** Told how long each tick took, in ms. Used by test/load.ts. */
   onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, bansFile, reportsFile, addressHeader, onTick }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, bansFile, reportsFile, addressHeader, turn, directVoice, onTick }: Options = {}) {
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
   const mod = new Moderation(bansFile, reportsFile), addresses = new Addresses();
   let nextId = Math.max(mod.lastId, ...saved.map((n) => n.id)) + 1;
   const profiles = new Profiles(profilesFile);
-  const main = new Room(MAIN_ROOM, timings, profiles);
+  const voice = !!turn || !!directVoice, main = new Room(MAIN_ROOM, timings, voice, profiles);
   if (saved.length) main.notices = saved;
   rooms.set(MAIN_ROOM, main);
   /** Takes a player out of their room. Safe to call twice. */
-  const drop = ({ room, id, key, who, woods, x, y, z, yaw }: Player) => {
+  const drop = (p: Player) => {
+    const { room, id, key, who, woods, x, y, z, yaw } = p;
     if (!room.players.delete(id)) return;
     const now = Date.now();
     for (const [k, { until }] of room.lostInWoods) if (until < now) room.lostInWoods.delete(k);
@@ -284,7 +301,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
-    if (room.camp.leave(id, performance.now())) room.tellCamp();
+    if (leaveCamp(p)) room.tellCamp();
     if (!key) mod.forget(who);
     room.broadcast({ t: 'left', id });
     // The default room keeps its notices while the server runs.
@@ -299,6 +316,9 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   const everyone = () => [...rooms.values()].flatMap((r) => [...r.players.values()]);
   /** Tells `p` which of the people here they have muted for themselves. */
   const tellMuted = (p: Player) => send(p.ws, { t: 'muted', ids: [...p.room.players.values()].filter((o) => mod.ignores(p.who, o.who)).map((o) => o.id) });
+  /** Everyone still in voice hangs up on whoever is no longer listed. */
+  const cutVoice = ({ room, id }: Player) => { if (room.voice?.leave(id)) room.tellCamp(); };
+  const tellAdmins = (report: Report) => { for (const o of everyone()) if (o.admin) send(o.ws, { t: 'reports', reports: [report], all: false }); };
   const moderate = (p: Player, { act, id }: Extract<Client, { t: 'admin' }>) => {
     const { room } = p, done = (message: string) => send(p.ws, { t: 'info', message });
     if (!p.admin) return send(p.ws, { t: 'error', code: 'denied', message: 'Only an admin can do that' });
@@ -313,7 +333,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     if (!who) return done('That player has left');
     if (who === p.who) return done('That is you');
     if (act === 'mute' || act === 'unmute') {
-      if (act === 'mute') mod.silenced.add(who); else mod.silenced.delete(who);
+      if (act === 'mute') { mod.silenced.add(who); here.forEach(cutVoice); } else mod.silenced.delete(who);
       return done(act === 'mute' ? 'Muted for everyone' : 'Can chat again');
     }
     if (act === 'kick' && !here.length) return done('That player has left');
@@ -323,7 +343,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   };
   const http = createServer(serveFolder(webDir, siteUrl && new URL(siteUrl).origin));
   const wss = new WebSocketServer({
-    server: http, path: '/ws', maxPayload: 4096,
+    server: http, path: '/ws', maxPayload: 9000, // a call offer is the longest message
     verifyClient: ({ req }, answer) => {
       const ip = clientAddress(req, addressHeader);
       if (!addresses.connect(ip)) return answer(false, 429, 'Too many connections');
@@ -362,7 +382,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const key = m.token && hashToken(m.token), now = Date.now();
         if (key && mod.banned(key, now)) return send(ws, { t: 'error', code: 'banned', message: 'You are banned for now. Bans last 24 hours.' });
         let room = rooms.get(m.room);
-        if (!room) rooms.set(m.room, (room = new Room(m.room, timings)));
+        if (!room) rooms.set(m.room, (room = new Room(m.room, timings, voice)));
         // Same person twice: the newest connection wins.
         for (const old of room.players.values()) if (key && old.key === key) dismiss(old, 'replaced', 'You joined from another tab or device');
         rooms.set(room.name, room); // in case that emptied it
@@ -377,7 +397,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
-            action: new Limiter(6, 3_000), camp: new Limiter(14, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000),
+            action: new Limiter(6, 3_000), camp: new Limiter(14, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000), voice: new Limiter(6, 30_000), signal: new Limiter(90, 10_000),
             // Seconds of movement at top speed: 20% over real time, with a second of slack for network bursts.
             travel: new Limiter(1.2, 1000),
           },
@@ -480,10 +500,37 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           const other = room.players.get(m.id) ?? room.recent.findLast((l) => l.id === m.id);
           if (!other || other.who === p.who) return;
           if (!p.limits.report.take()) return tooFast('You can send 3 reports a minute');
-          const report = { id: nextId++, at: Date.now(), playerId: m.id, name: other.name, by: p.name, room: room.name, chat: room.recent.map(({ name, text }) => ({ name, text })) };
+          const report: Report = { id: nextId++, at: Date.now(), playerId: m.id, name: other.name, by: p.name, room: room.name, chat: room.recent.map(({ name, text }) => ({ name, text })) };
           mod.file(report, other.who, p.who);
-          for (const o of everyone()) if (o.admin) send(o.ws, { t: 'reports', reports: [report], all: false });
+          tellAdmins(report);
+          if (room.voice?.report(other.who, p.who)) {
+            mod.barVoice(other.who, Date.now() + VOICE_BAR_MS);
+            for (const o of everyone()) if (o.who === other.who) { cutVoice(o); send(o.ws, { t: 'error', code: 'voice', message: 'Several people reported you. You can join voice again in 10 minutes.' }); }
+            const flag: Report = { ...report, id: nextId++, by: 'three people in voice chat', note: 'Removed from voice for 10 minutes' };
+            mod.file(flag, other.who, 'voice');
+            tellAdmins(flag);
+          }
           return send(ws, { t: 'info', message: 'Report sent. An admin will see it.' });
+        }
+        case 'voice': {
+          if (!p.limits.voice.take()) return tooFast('Wait a moment before joining voice again');
+          if (!m.on) return cutVoice(p);
+          const no = (message: string) => send(ws, { t: 'error', code: 'voice', message });
+          if (!room.voice) return no('Voice chat is off on this server');
+          if (!atFire(p)) return no('Come closer to the fire to join voice');
+          if (mod.silenced.has(p.who)) return no('An admin has muted you');
+          if (mod.voiceBarred(p.who, Date.now())) return no('Several people reported you. Try again in a few minutes.');
+          if (!room.voice.join(p.id, p.who)) return no('Voice is full');
+          // Before the list, so that the first call already knows how to connect.
+          send(ws, { t: 'voice', servers: turn ? [turnServer(turn, Date.now())] : [], relay: !!turn });
+          return room.tellCamp();
+        }
+        case 'signal': {
+          const to = room.players.get(m.to);
+          // Being listed means at the camp as of the last tick; ask again, because both may have moved since.
+          if (!p.limits.signal.take() || !to || !room.voice?.joins(p.id, to.id) || !atFire(p) || !atFire(to)) return;
+          const signal = { ...(m.sdp && { sdp: m.sdp }), ...(m.ice && { ice: m.ice }) };
+          return send(to.ws, { t: 'signal', from: p.id, ...(turn ? relayOnly(signal) : signal) });
         }
         case 'admin:login':
           // The same answer whether the key is wrong or admin is off.
@@ -556,6 +603,8 @@ if (import.meta.main) {
     bansFile: process.env.BANS_FILE || fileURLToPath(new URL('../data/bans.json', import.meta.url)),
     reportsFile: process.env.REPORTS_FILE || fileURLToPath(new URL('../data/reports.json', import.meta.url)),
     adminKey: process.env.ADMIN_KEY,
+    turn: process.env.TURN_URLS && process.env.TURN_SECRET ? { urls: process.env.TURN_URLS.split(',').map((u) => u.trim()), secret: process.env.TURN_SECRET } : undefined,
+    directVoice: process.argv.includes('--dev'), // only `pnpm dev` passes it
     // Render puts Cloudflare in front of every service, and Cloudflare always writes this one itself. X-Forwarded-For keeps whatever the visitor sent.
     addressHeader: process.env.RENDER ? 'cf-connecting-ip' : undefined,
     profilesFile: process.env.PROFILES_FILE || fileURLToPath(new URL('../data/profiles.json', import.meta.url)),

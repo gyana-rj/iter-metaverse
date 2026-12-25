@@ -11,6 +11,7 @@ import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
 import { usePanel } from './usePanel.ts';
+import { VoiceBar } from './Voice.tsx';
 import { BigNumber, LapTimer, RaceBoard, RaceOverlay, Results } from './Race.tsx';
 
 /** Two-way switch: [value, label] pairs. */
@@ -153,6 +154,7 @@ export function Hud() {
           {woods && <StoryLine />}
           {woods && <PhotoCount />}
           {guitar ? <Chords /> : <BottomBar />}
+          {woods && <VoiceBar />}
           {touch && <MobileControls />}
           <Prompts />
         </div>
