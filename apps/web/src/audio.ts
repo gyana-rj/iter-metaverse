@@ -1,5 +1,5 @@
 import { HEADROOM, limitCurve } from './limit.ts';
-import { get } from './store.ts';
+import { get, useStore } from './store.ts';
 
 let ctx: AudioContext | undefined;
 export const audioContext = () => ctx;
@@ -7,7 +7,9 @@ let out: GainNode | undefined;
 /** Everything that makes a sound connects here and never straight to the speakers: a limiter stands in between. */
 export function speakers(ctx: AudioContext) {
   if (!out) {
-    out = new GainNode(ctx, { gain: 1 / HEADROOM });
+    const g = (out = new GainNode(ctx, { gain: get().muted ? 0 : 1 / HEADROOM }));
+    // Mute works here as well, so that notes already on their way fall silent too.
+    useStore.subscribe((s, was) => { if (s.muted !== was.muted) g.gain.setTargetAtTime(s.muted ? 0 : 1 / HEADROOM, ctx.currentTime, 0.02); });
     out.connect(new WaveShaperNode(ctx, { curve: limitCurve() })).connect(ctx.destination);
   }
   return out;

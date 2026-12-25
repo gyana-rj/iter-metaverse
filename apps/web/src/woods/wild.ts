@@ -12,7 +12,7 @@ export const events = new Map<Scare, { at: number; x: number; z: number }>();
 const listeners = new Set<(kind: Scare, x: number, z: number) => void>();
 export const onScare = (f: (kind: Scare, x: number, z: number) => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 /** The quiet before something, and the moment the Watcher reached you. */
-export const still = { hushFrom: -Infinity, hushTo: -Infinity, wokenAt: -Infinity };
+export const still = { hushFrom: -1e9, hushTo: -1e9, wokenAt: -1e9 }; // long ago, but finite: the ramps below subtract them
 
 export function heardWild(rows: WildRow[], w: [number, number, number] | null) {
   const now = performance.now();

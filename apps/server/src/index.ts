@@ -667,11 +667,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     addresses.sweep();
   }, HEARTBEAT_MS);
 
-  return new Promise<{ port: number; close: () => void }>((resolve, reject) => {
+  return new Promise<{ port: number; rooms: ReadonlyMap<string, Room>; close: () => void }>((resolve, reject) => {
     http.on('error', reject);
     wss.on('error', reject);
     http.listen(port, () => resolve({
       port: (http.address() as AddressInfo).port,
+      rooms, // for tests, which cannot wait for a peak
       close: () => {
         clearInterval(loop);
         clearInterval(heartbeat);

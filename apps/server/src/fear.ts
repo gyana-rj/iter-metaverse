@@ -96,7 +96,7 @@ export class FearDirector {
       return this.relief(v, now);
     }
     if ((v.phase !== 'uneasy' && v.phase !== 'dread') || now < v.next || now - v.since < FEAR.quiet || now - v.last < FEAR.gap) return;
-    const soft: Scare[] = ['twig', 'steps', 'knock', 'call', 'whistle', 'dim', 'birds', 'lamps', 'deer', 'shape', 'prints'];
+    const soft: Scare[] = ['twig', 'steps', 'knock', 'call', 'whistle', 'dim', 'birds', 'lamps', 'deer', 'shape', 'prints', 'tree'];
     const kind = this.choose(v, g, near, now, v.phase === 'uneasy' ? soft : (Object.keys(SCARES) as Scare[]));
     if (kind) this.fire(kind, g, near, now, out);
     else v.next = now + 3000; // look again after a few more steps
@@ -108,7 +108,10 @@ export class FearDirector {
     // Only once all of them have happened may one come again.
     if (v.used.size === Object.keys(SCARES).length) v.used.clear();
     const together = near.every((o) => { const u = this.visits.get(o.id)!; return now - u.since >= FEAR.quiet && now - u.last >= FEAR.gap && u.phase !== 'relief' && u.phase !== 'peak' || o.id === g.id; });
-    return pick(from.filter((k) => !v.used.has(k) && this.fits(k, g) && (!SCARES[k] || (together && near.every((o) => !this.visits.get(o.id)!.used.has(k))))), this.rnd);
+    const can = from.filter((k) => !v.used.has(k) && this.fits(k, g) && (!SCARES[k] || (together && near.every((o) => !this.visits.get(o.id)!.used.has(k)))));
+    // Some only fit one place. When you are there they go first, or they would hardly ever happen.
+    const here = can.filter((k) => k === 'tree' || k === 'prints' || k === 'deer');
+    return pick(here.length && this.rnd() < 0.7 ? here : can, this.rnd);
   }
   private fits(k: Scare, g: Guest) {
     if (k === 'tree') return inHall(g.x, g.z) && hypot(g.x - PINE_HALL.x, g.z - PINE_HALL.z) < 34;
@@ -145,7 +148,7 @@ export class FearDirector {
   private ahead(g: Guest, all: readonly Guest[]) {
     for (let i = 0; i < 40; i++) {
       const w = g.gaze + (this.rnd() - 0.5) * 1.1, d = FEAR.far + 1 + this.rnd() * 7, at = { x: g.x + sin(w) * d, z: g.z + cos(w) * d };
-      if (canLurk(at.x, at.z) && all.every((o) => hypot(o.x - at.x, o.z - at.z) >= FEAR.far) && inSight(g, at)) return at;
+      if (canLurk(at.x, at.z) && all.every((o) => hypot(o.x - at.x, o.z - at.z) >= FEAR.far) && inSight({ x: g.x - sin(g.gaze) * 4, z: g.z - cos(g.gaze) * 4 }, at)) return at; // from the camera behind them
     }
     return undefined;
   }

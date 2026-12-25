@@ -30,7 +30,7 @@ describe('fear director', { concurrency: true }, () => {
       let last = -Infinity, relief = -Infinity, was: Phase = 'calm', peaks = 0, most = 0, hadClose = false;
       walk(d, [g], 25, (now, out) => {
         const v = d.visit(1);
-        if (out.some((o) => o.e === 'woken')) { last = -Infinity; relief = -Infinity; had.length = 0; }
+        if (out.some((o) => o.e === 'woken')) { last = -Infinity; relief = -Infinity; had.length = 0; peaks++; } // being caught ends a peak too
         if (!v) return;
         const isClose = !!d.watcher?.close, events = out.filter((o) => o.e === 'scare');
         if (isClose && !hadClose) { events.push({ e: 'scare', kind: 'shape', to: [1], x: 0, z: 0 }); }
@@ -189,6 +189,7 @@ describe('animals of the woods', { concurrency: true }, () => {
 
 describe('the camp is safe', () => {
   test('nothing frightening happens within 25 m of the fire, to anyone there or from there', () => {
+    let events = 0;
     for (let seed = 1; seed <= 15; seed++) {
       const d = new FearDirector(dice(seed)), a = guest(1), b = guest(2);
       d.herdNear = () => true;
@@ -200,10 +201,11 @@ describe('the camp is safe', () => {
         Object.assign(b, { x: CAMP.x + Math.sin(w) * r, z: CAMP.z + Math.cos(w) * r, gaze: i / 200 });
         for (const o of d.tick(now, DT, [a, b])) {
           if (o.e === 'woken') assert.ok(o.id === 2 && mayScare(b.x, b.z));
-          else { assert.ok(!o.to.includes(1), 'someone at the fire was scared'); assert.ok(mayScare(b.x, b.z)); if (o.e === 'scare') assert.ok(mayScare(o.x, o.z), `${o.kind} inside the ring`); }
+          else { assert.ok(!o.to.includes(1), 'someone at the fire was scared'); assert.ok(mayScare(b.x, b.z)); if (o.e === 'scare') { events++; assert.ok(mayScare(o.x, o.z), `${o.kind} inside the ring`); } }
         }
         if (d.watcher) assert.ok(mayScare(d.watcher.x, d.watcher.z) && d.watcher.target === 2);
       }
     }
+    assert.ok(events > 15, `only ${events} events outside the ring, so this proved nothing`);
   });
 });

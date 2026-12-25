@@ -12,7 +12,7 @@ import { beasts, calmness, onScare, watcher } from './wild.ts';
 const RATE = 24_000;
 /** Loudness of each sound, and how many metres away it still has it. */
 const LOUD: Record<Sound, readonly [gain: number, reach: number]> = {
-  twig: [0.75, 3], step: [0.5, 2.4], knock: [0.8, 6], call: [0.6, 15], bell: [0.6, 16], breath: [0.5, 1], creak: [0.4, 6], birds: [0.75, 7], pass: [0.75, 6], hoot: [0.5, 11], bark: [0.7, 9], squeak: [0.3, 5], flame: [0.7, 4], whistle: [0.45, 5],
+  twig: [1.8, 3], step: [0.5, 2.4], knock: [0.8, 6], call: [0.6, 15], bell: [0.6, 16], breath: [0.5, 1], creak: [0.4, 6], birds: [0.75, 7], pass: [0.75, 6], hoot: [0.5, 11], bark: [0.7, 9], squeak: [0.3, 5], flame: [1.1, 4], whistle: [0.9, 5],
 };
 const BED: Record<Layer, number> = { wind: 0.26, insects: 0.11, water: 0.5, hum: 0.3 };
 

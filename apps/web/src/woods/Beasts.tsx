@@ -188,7 +188,7 @@ function colonies(nodes: Nodes, coat: THREE.Material) {
 
 /** Like a dead tree with its arms up as branches, until they are not. It is only ever posed or moved while it is off your screen. */
 function theWatcher(nodes: Nodes, coat: THREE.Material & { gone: { value: number } }) {
-  const rig = new Rigged(nodes.watcher_rig!, coat), s = { x: 0, z: 0, gone: 1, was: false, seed: 0 }, view = new THREE.Frustum(), m = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 2.4), pale = fogBehind(9, 6.5);
+  const rig = new Rigged(nodes.watcher_rig!, coat), s = { x: 0, z: 0, gone: 1, was: false, seed: 0 }, view = new THREE.Frustum(), m = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 2.4), pale = fogBehind(12, 8);
   rig.root.scale.setScalar(1.08);
   return {
     root: rig.root, pale,
@@ -215,7 +215,7 @@ function theWatcher(nodes: Nodes, coat: THREE.Material & { gone: { value: number
       s.gone = watcher.shown ? max(0, s.gone - dt * 1.4) : min(1, s.gone + dt * 0.9);
       coat.gone.value = s.gone * 1.01;
       rig.root.visible = s.gone < 1;
-      setFog(pale, camera, s.x, rig.root.position.y + 1.7, s.z, 1.6, 0.5 * (1 - s.gone));
+      setFog(pale, camera, s.x, rig.root.position.y + 1.7, s.z, 1.6, 0.6 * (1 - s.gone));
     },
   };
 }

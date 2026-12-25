@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { TO_CAMPUS, TO_WOODS, inWoods, woodsHeight } from '@iter/shared';
+import { BACK_GATE, LOOP, TO_CAMPUS, TO_WOODS, inWoods, woodsHeight } from '@iter/shared';
 import { startServer } from '../src/index.ts';
 import { player, sleep } from './player.ts';
 
@@ -80,5 +80,45 @@ describe('the woods on the server', { concurrency: true }, () => {
     assert.ok(!inWoods(third.at.x));
     third.ws.close();
     keep.ws.close();
+  });
+
+  test('whoever the Watcher reaches wakes at the Back Gate with everything they had; calm players and the campus notice nothing', async () => {
+    const [a, b, c] = await Promise.all([join('Falguni', 'woods-d'), join('Gopal', 'woods-d'), join('Hari', 'woods-d')]);
+    await Promise.all([a.enter(), b.enter()]);
+    a.send({ t: 'calm', on: false });
+    a.send({ t: 'gaze', yaw: Math.PI / 2 });
+    await a.wait('wild');
+    // Put them at a quiet corner of the path, with the Watcher already behind the one who asked to be scared.
+    const room = server.rooms.get('woods-d')!, [x, z] = LOOP[250]!, spot = { x, y: woodsHeight(x, z), z };
+    for (const p of [a, b]) { Object.assign(room.players.get(p.id)!, spot); Object.assign(p.at, spot); }
+    await sleep(120);
+    a.log.length = b.log.length = c.log.length = 0;
+    room.fear.watcher = { x: x - 3, z, yaw: 0, target: a.id, close: true, until: Infinity, seen: false };
+    await a.wait('woken');
+    const back = await a.moved((m) => !inWoods(m.x));
+    assert.ok(Math.hypot(back.x - TO_CAMPUS.x, back.z - TO_CAMPUS.z) < 0.1, 'not at the gate');
+    await b.wait('place', (m) => m.id === a.id && !m.woods);
+    await b.wait('wild');
+    for (const p of [b, c]) assert.ok(!p.log.some((m) => m.t === 'scare' || m.t === 'hush' || m.t === 'woken' || (m.t === 'wild' && m.watcher)), 'heard of a scare');
+    assert.ok(!c.log.some((m) => m.t === 'wild'), 'the campus heard about the animals');
+    // They can walk, and go in again.
+    await a.go(TO_CAMPUS.x + Math.sin(BACK_GATE.yaw) * 3, TO_CAMPUS.z + Math.cos(BACK_GATE.yaw) * 3);
+    await a.enter();
+    for (const p of [a, b, c]) p.ws.close();
+  });
+
+  test('someone who drops out while being carried to the gate still comes back on campus or in the woods, and can leave', async () => {
+    const token = 'cd'.repeat(16), a = await join('Ila', 'woods-e', token), keep = await join('Keeps the room', 'woods-e');
+    await a.enter();
+    a.send({ t: 'calm', on: false });
+    await sleep(80);
+    server.rooms.get('woods-e')!.fear.watcher = { x: a.at.x - 2, z: a.at.z, yaw: 0, target: a.id, close: true, until: Infinity, seen: false };
+    await a.wait('woken');
+    a.ws.close();
+    await keep.wait('left', (m) => m.id === a.id);
+    const again = await join('Ila', 'woods-e', token);
+    again.send({ t: 'teleport', zoneId: 'back-gate' });
+    assert.ok(!inWoods((await again.moved(() => true)).x));
+    for (const p of [again, keep]) p.ws.close();
   });
 });
