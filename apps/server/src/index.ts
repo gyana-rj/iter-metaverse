@@ -3,11 +3,12 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
-  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
+  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inFeeHall, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
   type ClientMessage as Client, type Counts, type Feat, type Notice, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Camp, besideSeat } from './camp.ts';
+import { FeeHall } from './fees.ts';
 import { FearDirector, type Guest } from './fear.ts';
 import { HunterDirector, type Prey } from './hunter.ts';
 import { FutsalMatch } from './futsal.ts';
@@ -45,6 +46,8 @@ interface Player extends PlayerInfo {
   limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; camp: Limiter; kick: Limiter; report: Limiter; mute: Limiter; voice: Limiter; signal: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
+  /** Close enough to the Fee Counter to be sent the lines. */
+  nearFees: boolean;
   /** In the match, as of the last tick. */
   playing: boolean;
   /** Which way their camera points, in the woods. */
@@ -82,6 +85,7 @@ class Room {
   private waking = new Map<number, number>();
   camp = new Camp();
   gate = new GateCheck();
+  fees = new FeeHall();
   /** Null when this server has no voice chat. */
   voice: Voice | null;
   /** The last chat lines, in case someone is reported. */
@@ -119,6 +123,7 @@ class Room {
         this.broadcast({ t: 'rush:pickup', relicId: taken.id, playerId: p.id, relic, scores: this.rush.ranking() });
         this.award(p, 'relic');
       }
+    this.tickFees(now);
     this.tickFutsal(now);
     this.tickRace(now);
     this.tickWoods(now);
@@ -132,6 +137,23 @@ class Room {
     for (const woods of [false, true]) {
       const rows = [...this.players.values()].filter((p) => p.woods === woods).map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
       if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
+    }
+  }
+  private tickFees(now: number) {
+    for (const { id, e } of this.fees.tick(now, this.players)) {
+      const p = this.players.get(id)!;
+      send(p.ws, { t: 'fee', e });
+      if (e !== 'receipt') continue;
+      this.award(p, 'fees');
+      p.fees = true;
+      this.broadcast({ t: 'paid', id });
+    }
+    const state = this.fees.changed ? JSON.stringify({ t: 'fees', ...this.fees.state() } satisfies ServerMessage) : undefined;
+    this.fees.changed = false;
+    for (const p of this.players.values()) {
+      const was = p.nearFees;
+      p.nearFees = FeeHall.near(p);
+      if (p.nearFees && (state || !was)) p.ws.send(state ?? JSON.stringify({ t: 'fees', ...this.fees.state() }));
     }
   }
   campNow(): ServerMessage { return { t: 'camp', camp: { ...this.camp.state(performance.now()), voice: this.voice?.ids ?? null } }; }
@@ -332,7 +354,7 @@ class Room {
 const atFire = (p: Player) => p.woods && atCamp(p);
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }) });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass, fees }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }), ...(fees && { fees }) });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -342,7 +364,7 @@ function legalMove(p: Player, x: number, y: number, z: number): boolean {
   const dist = Math.hypot(x - p.x, z - p.z);
   const road = onRoad(x, z, 1.2) || onRoad(p.x, p.z, 1.2);
   if (!p.limits.travel.take(dist / (woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
-  if (p.riding && onPitch(x, z)) return false;
+  if (p.riding && (onPitch(x, z) || inFeeHall(x, z))) return false;
   const steps = Math.max(1, Math.ceil(dist / 0.3));
   for (let i = 1; i <= steps; i++)
     if (isBlocked(p.x + ((x - p.x) * i) / steps, p.z + ((z - p.z) * i) / steps, Math.max(y, p.y), 0.15)) return false;
@@ -513,7 +535,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         for (const old of room.players.values()) if (key && old.key === key) dismiss(old, 'replaced', 'You joined from another tab or device');
         rooms.set(room.name, room); // in case that emptied it
         if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', code: 'full', message: 'This room is full' });
-        const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel, lights: 0, survivor: undefined };
+        const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel, lights: 0, survivor: undefined, fees: false };
         const gate = ZONES.find((z) => z.id === 'main-gate')!, back = key ? room.lostInWoods.get(key) : undefined;
         if (key) room.lostInWoods.delete(key);
         const spot = back && back.until > now ? back : { x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0 };
@@ -521,7 +543,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const pass = openGate ? { card: 'college' as const } : came ? back.pass : key ? profiles.passOf(key, now) : undefined;
         player = {
           id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, ws, room, seq: 0,
-          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, ...(pass && { pass }), lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, playing: false,
+          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, ...(pass && { pass }), ...(known.fees && { fees: true as const }), lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, nearFees: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), camp: new Limiter(14, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000), voice: new Limiter(6, 30_000), signal: new Limiter(90, 10_000),
@@ -564,6 +586,10 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           const pass: Pass = m.card === 'visitor' ? { card: 'visitor', reason: m.reason ?? 'other' } : { card: 'college' };
           if (room.gate.show(p, pass, performance.now())) room.broadcast({ t: 'gate', id: p.id, e: 'check', pass }, (o) => !o.woods);
           return;
+        }
+        case 'fees': {
+          const e = p.limits.action.take() ? room.fees.act(p, m.act, performance.now()) : undefined;
+          return e && send(ws, { t: 'fee', e });
         }
         case 'card':
           if (p.pass && p.limits.action.take()) room.broadcast({ t: 'gate', id: p.id, e: 'show', pass: p.pass }, (o) => o.woods === p.woods && !mod.ignores(o.who, p.who));

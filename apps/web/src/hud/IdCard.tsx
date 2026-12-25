@@ -9,7 +9,7 @@ import { Portrait } from './StudentPreview.tsx';
 /** A card made from what the player typed on the join screen. It never asks for or shows anything else. */
 export function IdCard({ info, pass }: { info: PlayerInfo; pass: Pass }) {
   const [branch, batch] = info.badge.split(' '), visitor = pass.card === 'visitor';
-  const rows = visitor ? [['Visit', PASS_REASONS[pass.reason ?? 'other']], ['Valid', 'Today']] : [['Branch', branch], ['Batch', batch], ['Hostel', info.hostel]];
+  const rows = visitor ? [['Visit', PASS_REASONS[pass.reason ?? 'other']], ['Valid', 'Today']] : [['Branch', branch], ['Batch', batch], ['Hostel', info.hostel], ...(info.fees ? [['Fees', 'Fees paid']] : [])];
   return (
     <section aria-label={visitor ? 'Visitor pass' : 'College ID card'} className="overflow-hidden rounded-xl bg-stone text-ink shadow-lg">
       <h3 className={`px-4 py-2 font-semibold text-white ${visitor ? 'bg-[#9a5514]' : 'bg-[#1a55a8]'}`}>{visitor ? 'Visitor pass' : 'ITER student card'}</h3>

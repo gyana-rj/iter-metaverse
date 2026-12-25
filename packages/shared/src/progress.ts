@@ -1,8 +1,8 @@
-/** XP for each thing the server sees you do. `race` only counts towards daily challenges. */
-export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, marshmallow: 5, story: 5, light: 40, hunt: 10 } as const;
+/** XP for each thing the server sees you do. `race` only counts towards daily challenges, and `fees` pays once in an academic session. */
+export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, marshmallow: 5, story: 5, light: 40, hunt: 10, fees: 40 } as const;
 export type Feat = keyof typeof XP;
 /** Earned at most this often a day, however often it is done. */
-export const MOST_A_DAY: Partial<Record<Feat, number>> = { marshmallow: 1, story: 1, light: 1, hunt: 3 };
+export const MOST_A_DAY: Partial<Record<Feat, number>> = { marshmallow: 1, story: 1, light: 1, hunt: 3, fees: 1 };
 /** A match counts once you have been on the pitch this long. */
 export const MATCH_MIN_MS = 60_000;
 
@@ -42,12 +42,14 @@ export interface Challenge { feat: Feat; need: number; text: string }
 const CHALLENGES: readonly Challenge[] = [
   { feat: 'goal', need: 3, text: 'Score 3 goals' }, { feat: 'lap', need: 2, text: 'Finish 2 laps' }, { feat: 'relic', need: 15, text: 'Collect 15 relics' },
   { feat: 'match', need: 2, text: 'Play 2 futsal matches' }, { feat: 'win', need: 1, text: 'Win a futsal match' }, { feat: 'race', need: 1, text: 'Finish a group race' },
+  { feat: 'fees', need: 1, text: 'Get a receipt at the Fee Counter in A-Block' },
 ];
-/** Three of them, the same for everyone that day: the 20 possible picks, in a scrambled order. */
+/** Three of them, the same for everyone that day: the 35 possible picks, in a scrambled order. */
 export function challengesFor(day: number): Challenge[] {
   const picks: Challenge[][] = [];
-  for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) for (let c = b + 1; c < 6; c++) picks.push([CHALLENGES[a]!, CHALLENGES[b]!, CHALLENGES[c]!]);
-  return picks[(day * 7) % picks.length]!;
+  const n = CHALLENGES.length;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) picks.push([CHALLENGES[a]!, CHALLENGES[b]!, CHALLENGES[c]!]);
+  return picks[(day * 11) % picks.length]!;
 }
 
 /** Sent only to the player it belongs to. */

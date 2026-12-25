@@ -5,6 +5,7 @@ import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import { Futsal } from './game/Futsal.tsx';
 import { Leaderboard } from './game/Leaderboard.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
+import { FeeHall } from './fees/Hall.tsx';
 import { Cards } from './gate/Cards.tsx';
 import { MainGate } from './gate/MainGate.tsx';
 import { Pointer } from './game/Pointer.tsx';
@@ -74,6 +75,7 @@ export function App() {
           <Outside />
           {quality !== 'low' && <Scatter />}
           <Markers />
+          <FeeHall />
           <Noticeboard />
           <Leaderboard />
           <Relics />

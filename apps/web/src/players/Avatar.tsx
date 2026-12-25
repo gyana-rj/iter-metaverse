@@ -1,4 +1,4 @@
-import { ANIM, REACTIONS, atCamp, cosmetic, inWoods, istDay, type Look, type PlayerInfo } from '@iter/shared';
+import { ANIM, REACTIONS, atCamp, cosmetic, inFeeHall, inWoods, istDay, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -157,8 +157,10 @@ function ModelStudent({ outfit, body }: StudentProps) {
     w.steer += (turn - w.steer) * (1 - Math.exp(-8 * dt));
     w.yaw = body.yaw;
     const away = rig.root.getWorldPosition(spot).distanceTo(camera.position), simple = away > (mesh.far.visible ? FAR - 1 : FAR);
+    // In the fee hall the camera may be pressed against someone, me included: better no body than the inside of a head.
+    const inside = inFeeHall(body.x, body.z) && Math.hypot(camera.position.x - spot.x, camera.position.z - spot.z) < 0.75;
     mesh.far.visible = simple;
-    mesh.near.visible = !simple;
+    mesh.near.visible = !simple && !inside;
     mesh.bike.visible = body.riding && !simple;
     rig.pose(pose, body.riding, w.steer, w.roll, (now / 1000 + id * 1.3) % (3.4 + (Math.abs(id) % 4) * 0.5) < 0.13);
     if (held || card) rig.hand((body.hand ??= new THREE.Vector3()));
@@ -259,7 +261,7 @@ function Nameplate({ name, tag, color, mine, body, speaks }: { name: string; tag
     sprite.scale.set(h * label.aspect, h, 1);
     if (Math.abs(clock.elapsedTime - arranged) > ARRANGE_EVERY) { arranged = clock.elapsedTime; arrange(camera, size); }
     sprite.userData.foot = foot; // for the group photo
-    sprite.visible = !p.hidden && !(mine && me.seat !== undefined);
+    sprite.visible = !p.hidden && !(mine && (me.seat !== undefined || inFeeHall(me.x, me.z))); // indoors the camera is so close that your own name would hide the counters
     sprite.position.y += (foot + p.lift - sprite.position.y) * (1 - Math.exp(-14 * Math.min(dt, 0.1)));
   });
   return (

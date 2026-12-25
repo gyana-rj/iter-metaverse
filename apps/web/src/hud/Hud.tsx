@@ -7,6 +7,7 @@ import { saveLevel, set, useStore, type Quality } from '../store.ts';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
+import { LineStatus } from './FeeSlip.tsx';
 import { GuardSpeech, ShowMyId } from './IdCard.tsx';
 import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
@@ -177,6 +178,7 @@ export function Hud() {
           {touch && <MobileControls />}
           <Prompts />
           <GuardSpeech />
+          <LineStatus />
         </div>
       )}
       {joined && <Modals />}

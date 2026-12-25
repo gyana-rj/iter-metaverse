@@ -2,6 +2,7 @@ import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, n
 import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
 import { doCamp, emote, kick, me, playChord, remotes, send, tellBusy, toggleLantern } from './net.ts';
+import { askFees, feeActions } from './fees/state.ts';
 import { lookAtCard, shown } from './gate/state.ts';
 import { type Action, get, set } from './store.ts';
 
@@ -73,6 +74,10 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   clap: { key: 'G', label: 'Clap', run: () => react('Clap') },
   'show-pass': { key: 'E', label: 'Show ID or gate pass', run: () => set({ modal: 'pass' }) },
   'see-card': { key: 'C', label: 'Look at the ID card', run: lookAtCard },
+  slip: { key: 'E', label: 'Take a fee slip', run: () => askFees('slip') },
+  queue: { key: 'E', label: 'Join a line', run: () => askFees('join') },
+  pay: { key: 'E', label: 'Give the slip to the clerk', run: () => askFees('pay') },
+  unqueue: { key: 'F', label: 'Leave the line', run: () => askFees('leave') },
   lantern: { key: 'F', label: 'Lantern', run: toggleLantern },
 };
 const react = (name: string) => doCamp('react', REACTIONS.findIndex((r) => r.name === name));
@@ -103,6 +108,7 @@ export function updateActions() {
   if (me.held === 'brand') list.push('douse');
   if (!me.cleared && !s.woods && atBarrier(me) && !(me.card && me.card.to > performance.now())) list.push('show-pass');
   if (shown() !== undefined) list.push('see-card');
+  list.push(...feeActions());
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');

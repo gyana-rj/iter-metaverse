@@ -1,4 +1,4 @@
-import { type Building } from '@iter/shared';
+import { type Building, HALL } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -87,7 +87,7 @@ function layout(list: readonly Building[]) {
         const doors = holes.filter((h) => h.y0 < 0.1).sort((p, q) => p.x0 - q.x0), stops = [-len / 2 - 0.03, ...doors.flatMap((h) => [h.x0 - 0.3, h.x1 + 0.3]), len / 2 + 0.03];
         for (let i = 0; i < stops.length; i += 2) if (stops[i + 1]! > stops[i]!) solid(onWall(tiledBox(stops[i + 1]! - stops[i]!, 0.8, 0.05, (stops[i]! + stops[i + 1]!) / 2, 0.4, 0.01, 1, 1), frame), d.dado, d.towerFinish);
       }
-      dress(frame, n, parts, d);
+      dress(frame, n, b.label === HALL.block ? parts.filter((p) => p.part !== 'door') : parts, d); // the fee hall brings its own, open
       // On the wall's own frame: the sign can be a degree off, enough to bury the glazing.
       if (front) for (const t of blocks) {
         solid(onWall(tiledBox(t.w, t.h, t.d, t.side, t.h / 2, 0.1, 1, 1), frame), d.tower, d.towerFinish);

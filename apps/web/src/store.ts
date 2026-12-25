@@ -1,4 +1,4 @@
-import { QUIET, type LightState, type Board, type CampState, type Counts, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
+import { QUIET, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 import { type Channel, type LEVELS, readLevels } from './levels.ts';
@@ -7,8 +7,8 @@ import { type Channel, type LEVELS, readLevels } from './levels.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card';
+export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -35,6 +35,9 @@ interface State {
   /** The forest is on screen, so the fog may clear. */
   woodsReady: boolean;
   atStart: boolean;
+  /** The lines at the Fee Counter, while near it, and my own paper. */
+  fees: FeeLines;
+  slip: 'none' | 'slip' | 'receipt';
   /** The campsite, and when it was heard: the fire burns on from there. */
   camp: CampState & { heard: number };
   /** Voice chat, as far as this player is concerned. `live` means the microphone is being sent right now. */
@@ -116,6 +119,8 @@ export const useStore = create<State>(() => ({
   lighting: null,
   woodsReady: false,
   atStart: false,
+  fees: { lines: [], busy: [], token: [] },
+  slip: 'none',
   camp: { ...QUIET, heard: 0 },
   voice: { on: false, asking: false, live: false, always: false, speaking: [] },
   volumes: {},

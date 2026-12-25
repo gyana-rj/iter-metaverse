@@ -1,7 +1,8 @@
-import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
+import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inFeeHall, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { selfWalk } from '../fees/self.ts';
 import { readInput, updateActions } from '../input.ts';
 import { shift } from '../hud/keyboard.ts';
 import { angleDelta, doCamp, interpolateRemotes, me, remotes, send, sendMove } from '../net.ts';
@@ -97,6 +98,7 @@ function stepLocal(dt: number) {
     me.yaw = Math.atan2(dx, dz);
     me.emote = 0;
   }
+  const led = !me.riding && selfWalk(dt, mag > 0.1);
   const floor = groundAt(me.x, me.z, me.y);
   if (grounded && Math.abs(me.y - floor) <= STEP_HEIGHT) me.y = floor;
   else {
@@ -108,7 +110,7 @@ function stepLocal(dt: number) {
     }
   }
   const air = me.y > floor + 0.05 && !me.riding;
-  me.anim = air ? ANIM.jump : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
+  me.anim = air ? ANIM.jump : led ? ANIM.walk : mag > 0.1 ? (inp.sprint ? ANIM.run : ANIM.walk) : ANIM.idle;
 }
 
 export function LocalPlayer() {
@@ -146,8 +148,10 @@ export function LocalPlayer() {
     // Pull the camera in when a wall is between it and the player.
     const hx = Math.sin(me.camYaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = Math.cos(me.camYaw) * Math.cos(pitch);
     const ty = me.y + 1.6 - 0.65 * cam.sit;
-    let free = 1.2;
-    while (free < dist && !blocksCamera(cx + hx * free, ty + hy * free, cz + hz * free)) free += 0.3;
+    const indoors = inFeeHall(me.x, me.z), stepBack = indoors ? 0.1 : 0.3;
+    let free = indoors ? 0.3 : 1.2;
+    while (free < dist && !blocksCamera(cx + hx * free, ty + hy * free, cz + hz * free)) free += stepBack;
+    if (indoors) free = Math.max(0.1, free - stepBack); // the last spot that was clear: in a room the wall itself would show
     free = Math.min(free, dist);
     cam.shown = free < cam.shown ? free : cam.shown + (free - cam.shown) * (1 - Math.exp(-6 * dt));
     const px = cx + hx * cam.shown, pz = cz + hz * cam.shown;

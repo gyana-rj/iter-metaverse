@@ -24,7 +24,8 @@ export function heardGate({ id, e, pass }: Extract<ServerMessage, { t: 'gate' }>
   if (!mine) return;
   me.cleared = true;
   if (s.modal === 'pass') set({ modal: 'none' });
-  speak(guardFor(id), welcome(s.players.find((p) => p.id === id)!.name, pass.card === 'visitor', id));
+  const who = s.players.find((p) => p.id === id)!;
+  speak(guardFor(id), welcome(who.name, pass.card === 'visitor', id, who.fees));
 }
 
 /** Everyone the guards can see. */

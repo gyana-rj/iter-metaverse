@@ -49,8 +49,10 @@ export function gesture(what: Duty, t: number): Partial<Pose> {
 }
 
 /** What is said on the way in. */
-export function welcome(name: string, visitor: boolean, n: number) {
-  const lines = visitor
+export function welcome(name: string, visitor: boolean, n: number, paid = false) {
+  const lines = paid && !visitor
+    ? [`Fees paid, I see. Very good, ${name}!`, `Card fine, fees paid. In you go, ${name}.`]
+    : visitor
     ? [`Welcome to ITER, ${name}. Keep the pass with you.`, `All good, ${name}. Enjoy the campus!`, `Pass is fine, ${name}. Go straight in.`]
     : [`Good to see you, ${name}. Go on in.`, `All right, ${name}. Don't be late for class!`, `Thank you, ${name}. Have a good day.`];
   return lines[n % lines.length]!;

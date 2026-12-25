@@ -1,6 +1,7 @@
 import { PROPS, ROADS, SCOOTER_BAY } from './campusLayout.ts';
 import { moveWithCollision } from './collision.ts';
 import { atStart } from './course.ts';
+import { inFeeHall } from './hall.ts';
 import { lineDistance } from './line.ts';
 import { onPitch } from './pitch.ts';
 
@@ -31,7 +32,7 @@ export function drive(p: Rider, throttle: number, steer: number, dt: number): vo
 
   const { x, z } = p, sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
   moveWithCollision(p, sin * v * dt, cos * v * dt);
-  if (onPitch(p.x, p.z) && !onPitch(x, z)) {
+  if ((onPitch(p.x, p.z) && !onPitch(x, z)) || (inFeeHall(p.x, p.z) && !inFeeHall(x, z))) {
     Object.assign(p, { x, z });
     v = 0;
   }

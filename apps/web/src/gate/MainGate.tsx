@@ -51,6 +51,7 @@ function Guard({ n }: { n: number }) {
     root.rotation.y += angleDelta(root.rotation.y, facing) * (1 - Math.exp(-6 * dt));
     root.position.set(body.x, 0, body.z);
     root.scale.set(person.size[0], person.size[1], person.size[0]);
+    if (what === 'salute' && mind.what !== 'salute' && to?.id === get().myId && get().players.find((p) => p.id === to.id)?.fees) speak(n, 'Fees paid? Very good. Carry on!');
     if (what !== mind.what) Object.assign(mind, { what, since: now, from: mind.shown });
     let pose = { ...step(mind.motion, body, 40 + n * 3, dt, now), ...gesture(what, now / 1000) };
     const want = to ? Math.max(-1.2, Math.min(1.2, angleDelta(root.rotation.y, Math.atan2(to.x - body.x, to.z - body.z)))) : 0;
@@ -105,7 +106,7 @@ function railings() {
 /** The check at the Main Gate: guards, booms, booth, and the closed ways round it. */
 export function MainGate() {
   const group = useRef<THREE.Group>(null), fence = useMemo(railings, []), asked = useRef(-Infinity);
-  const bodies = useMemo(() => POSTS.slice(0, 2).map((p): Body => ({ ...p, y: 0.15, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: 0, riding: false, lantern: false })), []);
+  const bodies = useMemo(() => POSTS.map((p): Body => ({ ...p, y: 0.15, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: 0, riding: false, lantern: false })), []);
   useFrame(({ camera }) => {
     group.current!.visible = Math.hypot(camera.position.x - BARRIER.x, camera.position.z - BARRIER.z) < SHOWN;
     const now = performance.now();

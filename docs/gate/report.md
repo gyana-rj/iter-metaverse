@@ -9,7 +9,7 @@
 2. **E** (or the button on phones) opens one box. Enter shows your college ID; one of four buttons takes a visitor pass.
 3. The card is in your hand, then in the guard's for two seconds. The booms open, and the guard says a line with your name.
 
-From arriving to being let in took 5.6 seconds in the browser test.
+From arriving to being let in took 3.7 seconds in the browser test, walking straight up and choosing at once.
 
 ![The check](check.webp)
 

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  HOSTELS, LEAGUE_TOP, MOST_A_DAY, PASS_REASONS, XP, canWear, challengesFor, istDay, istWeek, levelOf,
+  HOSTELS, LEAGUE_TOP, MOST_A_DAY, PASS_REASONS, XP, academicSession, canWear, challengesFor, istDay, istWeek, levelOf,
   type Board, type Feat, type LapRecord, type Look, type Pass, type Profile, type Progress,
 } from '@iter/shared';
 
@@ -16,6 +16,8 @@ interface Career {
   lights?: number; solo?: number; group?: number;
   /** Hunts survived. */
   hunts?: number;
+  /** The last academic session they paid their pretend fees for. */
+  fees?: string;
 }
 export const SAVE_EVERY = 5_000;
 const TOP = 10;
@@ -27,7 +29,7 @@ const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >
 function isCareer(c: Partial<Career> | null): c is Career {
   return !!c && typeof c === 'object' && typeof c.name === 'string' && HOSTELS.includes(c.hostel as Hostel)
     && [c.xp, c.goals, c.wins, c.relics, c.week, c.points, c.day].every(count) && (c.bestLap === null || count(c.bestLap))
-    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group, c.hunts].every((n) => n === undefined || count(n));
+    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group, c.hunts].every((n) => n === undefined || count(n)) && (c.fees === undefined || typeof c.fees === 'string');
 }
 const isPass = (p: Partial<Pass & { day: number }> | null): p is Pass & { day: number } => !!p && (p.card === 'college' || p.card === 'visitor') && count(p.day) && (p.reason === undefined || Object.hasOwn(PASS_REASONS, p.reason));
 const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
@@ -59,16 +61,16 @@ export class Profiles {
   }
 
   /** Looks a player up when they join. A hostel that already has points from them this week stays theirs until Monday. */
-  join(key: string, p: { name: string; hostel: Hostel }, now: number): { level: number; look: Look; hostel: Hostel; lights: number; survivor?: number } {
+  join(key: string, p: { name: string; hostel: Hostel }, now: number): { level: number; look: Look; hostel: Hostel; lights: number; fees: boolean; survivor?: number } {
     const c = this.careers.get(key);
-    if (!c) return { level: 1, look: {}, hostel: p.hostel, lights: 0 };
+    if (!c) return { level: 1, look: {}, hostel: p.hostel, lights: 0, fees: false };
     const hostel = this.points(c, now) > 0 ? c.hostel : p.hostel, level = levelOf(c.xp);
     if (c.name !== p.name || c.hostel !== hostel) {
       Object.assign(c, { name: p.name, hostel });
       this.touch();
     }
     const lights = c.lights ?? 0;
-    return { level, look: canWear(c.look, level, lights) ? c.look : {}, hostel, lights, ...(c.day === istDay(now) && c.today.light && { survivor: c.day }) };
+    return { level, look: canWear(c.look, level, lights) ? c.look : {}, hostel, lights, fees: c.fees === academicSession(now), ...(c.day === istDay(now) && c.today.light && { survivor: c.day }) };
   }
 
   /** Today's card, if they have shown one since midnight in India. */
@@ -88,6 +90,7 @@ export class Profiles {
     if (c.day !== day) Object.assign(c, { day, today: {} });
     if ((c.today[feat] ?? 0) >= (MOST_A_DAY[feat] ?? Infinity)) return { level: before, levelUp: false };
     let xp: number = XP[feat];
+    if (feat === 'fees') { if (c.fees === academicSession(now)) xp = 0; else c.fees = academicSession(now); }
     if (feat === 'goal') c.goals++;
     if (feat === 'win') c.wins++;
     if (feat === 'relic') c.relics++;

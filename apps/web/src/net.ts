@@ -2,6 +2,7 @@ import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVE
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { clap, clink, strum } from './camp/sound.ts';
+import { heardFee, heardLines } from './fees/state.ts';
 import { heardGate } from './gate/state.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
@@ -115,7 +116,7 @@ function handle(m: ServerMessage) {
       if (adminKey) send({ t: 'admin:login', key: adminKey });
       if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
       return set({
-        muteList: [], reports: null,
+        muteList: [], reports: null, slip: 'none', fees: { lines: [], busy: [], token: [] },
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
@@ -142,6 +143,12 @@ function handle(m: ServerMessage) {
     }
     case 'gate':
       return heardGate(m);
+    case 'fees':
+      return heardLines(m);
+    case 'fee':
+      return heardFee(m.e);
+    case 'paid':
+      return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, fees: true } : p)) });
     case 'lantern': {
       const b = bodyOf(m.id);
       if (b) b.lantern = m.on;

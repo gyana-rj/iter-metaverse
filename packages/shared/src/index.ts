@@ -2,6 +2,7 @@ export * from './campusLayout.ts';
 export * from './collision.ts';
 export * from './course.ts';
 export * from './gate.ts';
+export * from './hall.ts';
 export * from './line.ts';
 export * from './neighbours.ts';
 export * from './pitch.ts';
