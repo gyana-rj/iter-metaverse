@@ -16,6 +16,7 @@ import { JoinModal } from './hud/JoinModal.tsx';
 import { listenKeyboard } from './input.ts';
 import { me } from './net.ts';
 import { LocalPlayer, RemotePlayers } from './players/Players.tsx';
+import { Shops } from './shops/Shops.tsx';
 import { SlowPhone, Stats, showStats } from './speed.tsx';
 import { useStore } from './store.ts';
 import { FogFade, WoodsPlace } from './woods/Entrance.tsx';
@@ -76,6 +77,7 @@ export function App() {
           {quality !== 'low' && <Scatter />}
           <Markers />
           <FeeHall />
+          <Shops />
           <Noticeboard />
           <Leaderboard />
           <Relics />

@@ -1,4 +1,4 @@
-import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, GATE, PROPS, ROADS, type Vec2 } from '@iter/shared';
+import { AREAS, BOUNDS, BUILDINGS, CAFETERIA, GARDEN, GATE, PROPS, ROADS, SHOPS, type Vec2, fromShop } from '@iter/shared';
 import * as THREE from 'three';
 import { random } from './labels.ts';
 import { LAWNS, PAD, WAYS } from './lawns.ts';
@@ -26,6 +26,8 @@ function sheet(width: number) {
 }
 const slabs = [...GARDEN.platforms, ...GARDEN.terraces.slice(0, 1), GARDEN.statue, GARDEN.pylon];
 const square = (s: { x: number; z: number; w: number; d: number }): Vec2[] => [[s.x - s.w / 2, s.z - s.d / 2], [s.x + s.w / 2, s.z - s.d / 2], [s.x + s.w / 2, s.z + s.d / 2], [s.x - s.w / 2, s.z + s.d / 2]];
+/** The shops' floors, with the strip their customers stand on. */
+const floors = SHOPS.map((s) => ([[-1, -s.d], [1, -s.d], [1, 0.9], [-1, 0.9]] as const).map(([k, out]): Vec2 => { const p = fromShop(s, k * (s.w / 2 + 0.2), out); return [p.x, p.z]; }));
 const courts = AREAS.filter((a) => a.kind !== 'garden');
 
 /**
@@ -66,6 +68,7 @@ export function groundMap() {
   }
   for (const a of courts) soft(a.polygon, 0.2, 2.4, 0.5, 'r', true);
   for (const q of slabs) soft(square(q), 0.1, 1.4, 0.8, 'b', true);
+  for (const f of floors) { s.fill(f, step(150, 'r')); soft(f, 0.1, 1.6, 0.6, 'r', true); soft(f, 0.1, 0.9, 0.5, 'b', true); }
   for (const [x, z, , size] of [...PROPS.trees, ...PROPS.palms]) for (let i = 1; i <= STEPS; i++) {
     s.dot(x, z, (i / STEPS) * 1.5 * size, step(20, 'r'));
     s.dot(x, z, (i / STEPS) * 1.1 * size, step(22, 'b'));
@@ -95,6 +98,7 @@ export function openGround() {
   for (const a of courts) { s.fill(a.polygon, '#000'); s.line(a.polygon, 1.6, '#000', true); }
   s.fill(CAFETERIA.plaza, '#000');
   for (const q of slabs) { s.fill(square(q), '#000'); s.line(square(q), 0.5, '#000', true); }
+  for (const f of floors) { s.fill(f, '#000'); s.line(f, 0.4, '#000', true); }
   const { tower } = GATE;
   s.fill(square({ x: tower.x, z: tower.z, w: tower.base + 1, d: tower.base + 1 }), '#000');
   s.fill(square({ x: GATE.x, z: GATE.z, w: GATE.opening + GATE.pillar * 2 + 1, d: GATE.depth + 1 }), '#000');

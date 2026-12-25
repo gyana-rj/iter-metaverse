@@ -1,6 +1,7 @@
 import { BOUNDS, COLLIDERS, OVERHANGS, type Solid } from './campusLayout.ts';
 import { GATE_FENCES, GATE_FURNITURE } from './gate.ts';
 import { HALL_SOLIDS, fromHall, hitsHallCeiling, inBlock, nearBlock, toHall } from './hall.ts';
+import { SHOPS, SHOP_SOLIDS, fromShop, nearShop, toShop } from './shops.ts';
 import { OPEN_LEAF, WOODS_BOUNDS, WOODS_SOLIDS, fromBackGate, inWoods, woodsHeight } from './woods.ts';
 
 export const PLAYER_RADIUS = 0.45;
@@ -47,6 +48,7 @@ export function isBlocked(x: number, z: number, y: number, radius = PLAYER_RADIU
   if (x < b[0] + radius || x > b[2] - radius || z < b[1] + radius || z > b[3] - radius) return true;
   const hits = (list: readonly Solid[], a: number, c: number) => list.some((s) => s[4] > y + STEP_HEIGHT && Math.hypot(a - clamp(a, s[0], s[2]), c - clamp(c, s[1], s[3])) < radius);
   if (hits(near(x, z), x, z)) return true;
+  for (const s of SHOPS) if (nearShop(s, x, z)) { const { u, out } = toShop(s, x, z); if (hits(SHOP_SOLIDS[s.id], u, out)) return true; }
   if (!nearBlock(x, z)) return false;
   const { u, v } = toHall(x, z);
   return hits(HALL_SOLIDS, u, v);
@@ -77,6 +79,7 @@ export function moveWithCollision(p: { x: number; y: number; z: number }, dx: nu
     // Two passes settle inside corners where one push leads into another box.
     for (let pass = 0; pass < 2; pass++) {
       [p.x, p.z] = pushOut(near(p.x, p.z), p.x, p.z, p.y);
+      for (const s of SHOPS) if (nearShop(s, p.x, p.z)) { const { u, out } = toShop(s, p.x, p.z); Object.assign(p, fromShop(s, ...pushOut(SHOP_SOLIDS[s.id], u, out, p.y))); }
       if (!nearBlock(p.x, p.z)) continue;
       const { u, v } = toHall(p.x, p.z);
       Object.assign(p, fromHall(...pushOut(HALL_SOLIDS, u, v, p.y)));

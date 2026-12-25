@@ -66,16 +66,20 @@ export function useKit(): Kit {
   return (kit ??= open(student!.scene, scooter!.scene));
 }
 
-let guards: Kit | undefined;
-/** The same kit with the uniforms from assets/blender/guard.py. */
-export function useGuards(): Kit {
-  const base = useKit(), { scene } = useGLTF(url('guard'), false, false) as unknown as { scene: THREE.Object3D };
-  if (guards) return guards;
+const dressers: Record<string, Kit> = {};
+/** The same kit with more clothes from another file made on the student's skeleton. */
+function useWorn(base: Kit, file: string): Kit {
+  const { scene } = useGLTF(url(file), false, false) as unknown as { scene: THREE.Object3D };
+  if (dressers[file]) return dressers[file];
   const pieces = { ...base.pieces };
   scene.updateMatrixWorld(true);
   worn(scene, new Map(base.bones.map((b, i) => [b.name, i])), pieces);
-  return (guards = { ...base, pieces });
+  return (dressers[file] = { ...base, pieces });
 }
+/** With the uniforms from assets/blender/guard.py. */
+export const useGuards = () => useWorn(useKit(), 'guard');
+/** With the uniforms and the clothes from assets/blender/keepers.py. */
+export const useKeepers = () => useWorn(useGuards(), 'keepers');
 
 /** Merges pieces into one geometry with its colours baked in, so a whole player is one draw call. */
 export function assemble(k: Kit, names: readonly string[], tints: Tints) {

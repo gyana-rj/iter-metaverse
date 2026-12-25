@@ -1,4 +1,4 @@
-import { ZONES } from '@iter/shared';
+import { SHOP_ZONES, ZONES as PLACES } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -6,13 +6,16 @@ import { makeLabel } from './labels.ts';
 import { me } from '../net.ts';
 import { blocked } from './occlusion.ts';
 
-const HEIGHT = 1.7, PER_FRAME = 3, MIN_VISIBLE = 0.9;
+const ZONES = [...PLACES, ...SHOP_ZONES], HEIGHT = 1.7, SMALL = 0.62, PER_FRAME = 3, MIN_VISIBLE = 0.9;
 const right = new THREE.Vector3(), up = new THREE.Vector3(), point = new THREE.Vector3();
 
+/** The shops stand close together, so their labels are smaller. */
+const high = (i: number) => (i < PLACES.length ? HEIGHT : SMALL);
+
 /** How much of a label the camera can see, from a 5 x 3 grid of points across it. */
-function visiblePart(camera: THREE.Camera, at: THREE.Vector3, width: number) {
+function visiblePart(camera: THREE.Camera, at: THREE.Vector3, width: number, height: number) {
   right.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(width / 2);
-  up.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(HEIGHT / 2);
+  up.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(height / 2);
   let seen = 0;
   for (const u of [-0.95, -0.5, 0, 0.5, 0.95]) for (const v of [-0.9, 0, 0.9]) if (!blocked(camera.position, point.copy(at).addScaledVector(right, u).addScaledVector(up, v))) seen++;
   return seen / 15;
@@ -26,7 +29,7 @@ export function Markers() {
     // A few labels per frame is plenty: each one is checked several times a second.
     for (let n = 0; n < PER_FRAME; n++) {
       const i = (turn.current = (turn.current + 1) % ZONES.length), s = group.current!.children[i]!;
-      clear.current[i] = visiblePart(camera, s.position, HEIGHT * labels[i]!.aspect) >= MIN_VISIBLE;
+      clear.current[i] = visiblePart(camera, s.position, high(i) * labels[i]!.aspect, high(i)) >= MIN_VISIBLE;
     }
     group.current!.children.forEach((s, i) => {
       const z = ZONES[i]!, d = Math.hypot(z.x - me.x, z.z - me.z);
@@ -39,7 +42,7 @@ export function Markers() {
   return (
     <group ref={group}>
       {ZONES.map((z, i) => (
-        <sprite key={z.id} position={[z.x, z.markerHeight, z.z]} scale={[HEIGHT * labels[i]!.aspect, HEIGHT, 1]}>
+        <sprite key={z.id} position={[z.x, z.markerHeight, z.z]} scale={[high(i) * labels[i]!.aspect, high(i), 1]}>
           <spriteMaterial map={labels[i]!.texture} opacity={0} fog={false} toneMapped={false} depthWrite={false} />
         </sprite>
       ))}

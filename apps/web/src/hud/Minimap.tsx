@@ -1,4 +1,4 @@
-import { AREAS, BOUNDS, BUILDINGS, NOTICEBOARD, ROADS, TRAVEL, type Vec2 } from '@iter/shared';
+import { AREAS, BOUNDS, BUILDINGS, NOTICEBOARD, ROADS, SHOPS, TRAVEL, type Vec2 } from '@iter/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { me, remotes, send } from '../net.ts';
 import { get, useStore } from '../store.ts';
@@ -8,6 +8,8 @@ import { usePanel } from './usePanel.ts';
 const K = 3; // static layer pixels per metre
 const [X0, Z0, X1, Z1] = BOUNDS;
 const FILL = { academic: '#d9c7a3', library: '#c9b07c', cafeteria: '#e0a83c', hostel: '#a9a1b8', ladies: '#d99ab4' };
+
+const BY_ROW = [...SHOPS].sort((a, b) => a.z - b.z);
 
 function staticLayer() {
   const el = document.createElement('canvas');
@@ -84,6 +86,18 @@ export function Minimap() {
         c.strokeText(text, x, z);
         c.fillStyle = '#14213a';
         c.fillText(text, x, z);
+      }
+      for (const [i, q] of BY_ROW.entries()) {
+        const x = px(SHOPS[0].x), z = pz(BY_ROW[0]!.z) + i * 9 - 9; // the names stand under each other, or they would overlap
+        dot(q.x, q.z, 3, '#c94f86');
+        if (full) continue;
+        c.textAlign = 'left';
+        c.font = '600 8px sans-serif';
+        c.strokeStyle = 'rgba(255,250,240,0.85)';
+        c.lineWidth = 2.5;
+        c.strokeText(q.name, x + 9, z + 3);
+        c.fillStyle = '#7a1f4c';
+        c.fillText(q.name, x + 9, z + 3);
       }
       dot(NOTICEBOARD.x, NOTICEBOARD.z, 3, '#b4492f');
       for (const r of get().rush.relics) dot(r.x, r.z, 3.5, '#ffd23f');
