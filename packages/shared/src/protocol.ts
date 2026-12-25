@@ -20,6 +20,7 @@ export const YEARS = ['26', '27', '28', '29', '30'] as const;
 export const RELIC_KINDS = ['Chai Cup', 'Lab Record', 'ID Card', 'Attendance Sheet', 'Canteen Token'] as const;
 export const ANIM = { idle: 0, walk: 1, run: 2, jump: 3 } as const;
 export const EMOTES = { 1: 'Wave', 2: 'Cheer', 3: 'Dance' } as const;
+export const ADMIN_ACTS = ['delete', 'mute', 'unmute', 'kick', 'ban'] as const;
 export type EmoteId = keyof typeof EMOTES;
 
 /** Drops control and invisible direction-changing characters, and collapses whitespace. */
@@ -53,12 +54,20 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('lantern'), on: z.boolean() }),
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
+  // By player id. Both are private to the sender: the other person is never told.
+  z.object({ t: z.literal('mute'), id: z.int(), on: z.boolean() }),
+  z.object({ t: z.literal('report'), id: z.int() }),
+  z.object({ t: z.literal('admin:login'), key: z.string().min(1).max(200) }),
+  // `id` is a notice for 'delete' and a player for everything else.
+  z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
 export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
+/** What admins see when a player is reported. `chat` is oldest first. */
+export interface Report { id: number; at: number; playerId: number; name: string; by: string; room: string; chat: { name: string; text: string }[] }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
 export interface RushState {
@@ -86,6 +95,9 @@ export interface LapRecord { name: string; ms: number; ghost: GhostPoint[] }
 export interface Racer { id: number; name: string; next: number; ms: number | null }
 export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' | 'podium'; remainMs: number; /** Best placed first. */ racers: Racer[] }
 
+/** Errors after which the client goes back to the join screen and does not reconnect by itself. */
+export const GOODBYE = ['full', 'replaced', 'name', 'kicked', 'banned'] as const;
+
 export type ServerMessage =
   | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null; counts: Counts }
   | { t: 'joined'; player: PlayerInfo }
@@ -112,5 +124,11 @@ export type ServerMessage =
   | { t: 'board'; board: Board }
   | { t: 'level'; id: number; level: number }
   | { t: 'look'; id: number; look: Look }
-  | { t: 'error'; code: 'rate' | 'full' | 'invalid' | 'locked' | 'replaced'; message: string }
+  /** Everyone here you have muted for yourself. */
+  | { t: 'muted'; ids: number[] }
+  | { t: 'info'; message: string }
+  /** Admins only: the whole list after logging in, then new reports one at a time. */
+  | { t: 'reports'; reports: Report[]; all: boolean }
+  /** The codes in GOODBYE end the visit. */
+  | { t: 'error'; code: 'rate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | (typeof GOODBYE)[number]; message: string }
   | { t: 'pong'; ts: number };

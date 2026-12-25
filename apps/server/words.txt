@@ -1,0 +1,213 @@
+# Words that names, chat and notices may not contain. One per line; restart the server after a change.
+#
+#   word      the word by itself        word*    also longer words that start with it
+#   *word*    anywhere in a word        ~word    fine in a name, blocked in chat and notices
+#
+# Capitals, accents, repeated letters (fuuuck), digits and symbols for letters (g4nd, $lut) and spaced-out
+# letters (f u c k) are handled by the code, so list each word once in its plain spelling.
+# Left out on purpose, because people say them innocently: chod do (leave it), chuda (flattened rice),
+# chudi (bangle), kutta (dog), magi (having asked), chakka (a six), chuttiyan (holidays), banda (a guy), bc, mc, sala.
+
+# English
+*fuck*
+fu ck
+fuk
+fck
+fcuk
+phuck
+motherf*
+bitch*
+bastard*
+asshole*
+arsehole*
+cunt*
+dickhead*
+cocksucker*
+pussy
+penis
+whore*
+slut*
+faggot*
+fag
+tranny
+retard
+retards
+retarded
+nigger*
+nigga*
+negro
+chink
+rape
+raped
+rapist*
+kill yourself
+kys
+
+# Hindi in Roman letters
+*madarchod*
+*madarchud*
+*maderchod*
+*madherchod*
+*motherchod*
+madar chod
+madarjaat
+*behenchod*
+*bahenchod*
+*bahanchod*
+*bhenchod*
+*behanchod*
+*benchod*
+*bhainchod*
+bhen chod
+behen chod
+bhen ke l*
+bhnchd
+mdrchd
+bsdk
+bkl
+tmkc
+mkc
+chutiya
+chutiye
+chutiyo
+chutiyap*
+chutya
+chu tiya
+~chutia
+chut
+chodu
+choda
+chudai
+chudwa*
+*bhosdi*
+*bhosadi*
+*bhosri*
+bhosda
+bhosada
+randi
+raandi
+rande
+gand
+gandu
+gaandfat
+gandmara*
+lund
+lauda
+laude
+lavda
+lavde
+lawda
+lawde
+loda
+lode
+lodu
+jhant
+jhaant
+jhantu
+harami
+haraami
+haramzad*
+haramjad*
+haramkhor*
+kamina
+bhadwa
+bhadwe
+bhadva
+bhadve
+bhadua
+kutiya
+kutte kamine
+suar ki aulad
+chinal
+chhinal
+rakhail
+hijda
+hijde
+chamar
+bhangi
+~chinki
+~chinky
+
+# Hindi in Devanagari
+*मादरचोद*
+*बहनचोद*
+*बहेनचोद*
+*भेनचोद*
+*चूतिय*
+*चुतिय*
+*भोसड*
+*भोसडी*
+चूत
+रंडी
+रण्डी
+रांड
+लौड़ा
+लौडा
+लौड़े
+लौडे
+लंड
+लण्ड
+गांड
+गाँड
+गांडू
+गाँडू
+झांट
+झाँट
+हरामी
+हरामजाद*
+हरामज़ाद*
+हरामखोर
+कमीना
+कमीने
+भड़वा
+भड़वे
+कुतिया
+छिनाल
+हिजड़ा
+हिजड़े
+चमार
+भंगी
+
+# Odia in Roman letters
+maghia
+maghiha
+magia
+magiha
+gehiba
+gehibi
+gehibu
+gehidebi
+gehidebu
+maa gehi
+maagehi
+bia re
+to bia
+tora bia
+biapua
+randipua*
+khanki*
+besya
+beshya
+chuchi
+
+# Odia in Odia letters
+ମାଗିଆ
+ମାଘିଆ
+ମାଗିହା
+ଗେହିବା
+ଗେହିବି
+ଗେହିବୁ
+ଗେହିଁବି
+ବାଣ୍ଡ
+ବିଆ
+ରାଣ୍ଡି*
+ରଣ୍ଡି*
+ଖାଣ୍କି*
+ବେଶ୍ୟା
+ଛିନାଳ
+ଚୁତିଆ
+ମାଦରଚୋଦ
+ଭେଣଚୋଦ
+ହରାମୀ
+ହାରାମୀ
+ହରାମଜାଦା

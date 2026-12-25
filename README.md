@@ -99,6 +99,16 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 E-Block, BH-3 to BH-6, BH-8 to BH-10, LH-1, LH-2, the cricket ground and the Back Gate are **not** in OpenStreetMap, so their positions are estimates until you override them.
 
+## Moderation
+
+Tap a name in chat, or "N online" at the top left and then a name. Everyone can **mute** a person for themselves and **report** them; neither is shown to that person.
+
+**Admins** log in under "N online", Admin, with the key in the server's `ADMIN_KEY`. Without that setting there are no admins. Use a long random one (`openssl rand -hex 24`), and set it in the host's settings, not in a file here. An admin can also mute someone for everyone, remove them, ban them for 24 hours, delete notices, and read the reports. They keep the last 200, each with the last 20 chat lines.
+
+- Bans are stored under the same hash as player progress. There are no accounts, so someone who clears their browser data gets past a ban. To lift one early, stop the server, take its entry out of `bans.json` and start it again. Mutes for everyone end when the server restarts.
+- **Blocked words** are in `apps/server/words.txt`, with the format explained at its top. They apply to names, chat and notices, in English, Hindi and Odia. After adding one, run `pnpm test`: it checks that common names and every hostel still pass.
+- **Limits per internet address** are `PER_ADDRESS` in `apps/server/src/limiter.ts`: 100 open connections, 120 new ones and 120 joins a minute, and 5 tries at the admin key. The college Wi-Fi counts as one address. On Render the address comes from `CF-Connecting-IP`, which Cloudflare writes itself; anywhere else headers are ignored. Behind a different proxy everybody therefore shares one address until `addressHeader` is set in `apps/server/src/index.ts`.
+
 ## Hosting
 
 One process serves everything:
@@ -113,13 +123,15 @@ Any host that runs Node 24 and allows WebSockets works (Render, Railway, Fly, a 
 
 `GET /healthz` answers 200 and `ok`, for the host's health check. Shared links show `apps/web/public/preview.jpg`; the picture needs the site's full address, which the server takes from `SITE_URL` (for example `https://campus.example`) or, on Render, from `RENDER_EXTERNAL_URL`.
 
-The main room is saved in two files, both written beside the real file and then swapped in:
+The server saves these files, all written beside the real file and then swapped in:
 
 | File | Setting | Holds |
 | --- | --- | --- |
 | `apps/server/data/notices.json` | `NOTICES_FILE` | Noticeboard posts |
 | `apps/server/data/profiles.json` | `PROFILES_FILE` | Player progress under a SHA-256 hash of their secret, and the course record with its ghost |
+| `apps/server/data/bans.json` | `BANS_FILE` | Hashed secrets of banned players, and when each ban ends |
+| `apps/server/data/reports.json` | `REPORTS_FILE` | The last 200 reports, with names and chat lines. Keep it private |
 
-Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point both settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser. So does which desktop panels (chat, fast travel, settings) you left open.
+Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point all four settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser. So does which desktop panels (chat, fast travel, settings) you left open.
 
 Map data © OpenStreetMap contributors, ODbL.

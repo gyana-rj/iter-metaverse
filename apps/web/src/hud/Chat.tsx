@@ -1,14 +1,15 @@
 import { MAX_TEXT } from '@iter/shared';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { send } from '../net.ts';
 import { useStore } from '../store.ts';
+import { Name } from './People.tsx';
 import { usePanel } from './usePanel.ts';
 
 const PEEK_MS = 6000;
 
 export function Chat() {
-  const chat = useStore((s) => s.chat), touch = useStore((s) => s.touch);
+  const all = useStore((s) => s.chat), muted = useStore((s) => s.muteList), chat = useMemo(() => all.filter((l) => !muted.includes(l.id)), [all, muted]), touch = useStore((s) => s.touch);
   const [pinned, setPinned] = usePanel('chat'), [peek, setPeek] = useState(false), open = pinned || peek;
   const setOpen = (v: boolean) => { setPinned(v); setPeek(false); };
   const field = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null);
@@ -44,7 +45,7 @@ export function Chat() {
       <button className="flex w-full cursor-pointer justify-between px-1 pb-1" onClick={() => setOpen(false)} aria-expanded><span>Chat</span><span className="text-xs opacity-80">Hide</span></button>
       <ul ref={list} aria-live="polite" className="h-28 short:h-20 space-y-0.5 overflow-y-auto px-1 break-words select-text">
         {!chat.length && <li className="opacity-70">No messages yet. {touch ? 'Say hello.' : 'Press Enter to say hello.'}</li>}
-        {chat.map((l) => <li key={l.key}><b className="text-marigold">{l.name}</b> {l.text}</li>)}
+        {chat.map((l) => <li key={l.key}><Name id={l.id} name={l.name} className="text-marigold" /> {l.text}</li>)}
       </ul>
       <form onSubmit={submit} className="mt-1.5"><input ref={field} onFocus={() => setOpen(true)} className="field !py-1.5" maxLength={MAX_TEXT} placeholder="Message" aria-label="Chat message" enterKeyHint="send" autoComplete="off" /></form>
     </section>

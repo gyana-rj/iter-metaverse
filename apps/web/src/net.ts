@@ -1,4 +1,4 @@
-import { ANIM, COURSE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, COURSE, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { myToken } from './identity.ts';
@@ -24,9 +24,16 @@ let ws: WebSocket | undefined;
 let retry = 0;
 let clockOffset = Infinity;
 let lineKey = 0;
+/** Kept in memory only, to stay an admin when the connection drops. */
+let adminKey = '';
 
 export function send(m: ClientMessage) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+}
+
+export function adminLogin(key: string) {
+  adminKey = key;
+  send({ t: 'admin:login', key });
 }
 
 export function connect(profile: Profile) {
@@ -81,7 +88,9 @@ function handle(m: ServerMessage) {
       me.seq = 0;
       me.riding = false;
       me.lantern = true;
+      if (adminKey) send({ t: 'admin:login', key: adminKey });
       return set({
+        muteList: [], reports: null,
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
@@ -193,13 +202,22 @@ function handle(m: ServerMessage) {
       }
       return set({ race: timed(m.race) });
     }
+    case 'muted':
+      return set({ muteList: m.ids });
+    case 'info':
+      return toast(m.message);
+    case 'reports':
+      return set(m.all ? { reports: m.reports, toast: '' } : { reports: [...m.reports, ...(s.reports ?? [])] });
     case 'error':
-      if (m.code === 'full' || m.code === 'replaced') {
+      if (m.code === 'denied') adminKey = '';
+      // Turned away while joining: closing the socket makes it try again, more slowly each time.
+      if (m.code === 'rate' && s.status !== 'online') ws!.close();
+      if (GOODBYE.some((c) => c === m.code)) {
         ws!.onclose = null;
         ws!.close();
-        set({ status: 'offline', profile: null });
+        set({ status: 'offline', profile: null, modal: 'none' });
       }
-      return toast(m.message);
+      return toast(m.message, GOODBYE.some((c) => c === m.code) ? 10_000 : undefined);
   }
 }
 
