@@ -65,6 +65,7 @@ export function JoinModal() {
       <form onSubmit={submit} className="glass w-full max-w-md rounded-2xl p-6 shadow-2xl">
         <h1 className="text-2xl font-semibold">ITER Campus</h1>
         <p className="mt-1 text-sm opacity-80">Walk around Siksha 'O' Anusandhan with everyone who is online.</p>
+        <p className="mt-1 text-xs opacity-80">Student project, not an official ITER or SOA website.</p>
         <label className="mt-5 block text-sm">
           Display name
           <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} required autoComplete="nickname" />

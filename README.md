@@ -107,6 +107,8 @@ PORT=8787 pnpm start   # web app and game together on http://localhost:8787
 
 Any host that runs Node 24 and allows WebSockets works (Render, Railway, Fly, a VPS). Build command: `pnpm install && pnpm build`; start command: `pnpm start`. Run a single instance, because players and rooms live in its memory.
 
+`GET /healthz` answers 200 and `ok`, for the host's health check. Shared links show `apps/web/public/preview.jpg`; the picture needs the site's full address, which the server takes from `SITE_URL` (for example `https://campus.example`) or, on Render, from `RENDER_EXTERNAL_URL`.
+
 The main room is saved in two files, both written beside the real file and then swapped in:
 
 | File | Setting | Holds |

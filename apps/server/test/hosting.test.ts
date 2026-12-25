@@ -12,19 +12,21 @@ const temp = () => mkdtempSync(join(tmpdir(), 'iter-'));
 test('the built web app is served, and nothing outside it', async () => {
   const root = temp(), webDir = join(root, 'dist');
   mkdirSync(join(webDir, 'assets'), { recursive: true });
-  writeFileSync(join(webDir, 'index.html'), '<title>ITER</title>');
+  writeFileSync(join(webDir, 'index.html'), '<title>ITER</title><meta content="/preview.jpg">');
   writeFileSync(join(webDir, 'assets/app-1a2b.js'), 'let x = 1;');
   writeFileSync(join(root, 'secret.txt'), 'no');
-  const s = await startServer({ port: 0, webDir });
+  const s = await startServer({ port: 0, webDir, siteUrl: 'https://campus.example/' });
   const get = (path: string) => fetch(`http://localhost:${s.port}${path}`);
   try {
     const page = await get('/?room=friends');
-    assert.equal(await page.text(), '<title>ITER</title>');
+    assert.equal(await page.text(), '<title>ITER</title><meta content="https://campus.example/preview.jpg">', 'link previews get a full address');
     assert.equal(page.headers.get('cache-control'), 'no-cache');
     const js = await get('/assets/app-1a2b.js');
     assert.equal(await js.text(), 'let x = 1;');
     assert.match(js.headers.get('content-type')!, /javascript/);
     assert.match(js.headers.get('cache-control')!, /immutable/);
+    const health = await get('/healthz');
+    assert.deepEqual([health.status, await health.text()], [200, 'ok']);
     for (const path of ['/..%2fsecret.txt', '/%2e%2e/secret.txt', '/missing.js']) assert.equal((await get(path)).status, 404);
   } finally { s.close(); }
 });

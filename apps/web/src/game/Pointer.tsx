@@ -2,6 +2,7 @@ import { COURSE, PITCH, PROPS, START } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { guideStep } from '../guideStep.ts';
 import { me } from '../net.ts';
 import { get } from '../store.ts';
 import { box, merge } from '../world/geo.ts';
@@ -11,10 +12,10 @@ const nearestScooter = () => scooters.reduce((a, b) => (Math.hypot(a.x - me.x, a
 
 /** Where to go next, if anything wants to show the way. */
 function target(): { x: number; z: number } | null {
-  const { lap, riding, guide } = get();
+  const s = get(), { lap, riding } = s, guide = guideStep(s);
   if (lap) return COURSE[lap.next]!;
   if (guide === 1) return PITCH;
-  if (guide === 2 && !riding) return nearestScooter();
+  if (guide === 2) return nearestScooter();
   return riding && Math.hypot(START.x - me.x, START.z - me.z) < 45 ? START : null;
 }
 

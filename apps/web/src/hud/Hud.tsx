@@ -82,7 +82,7 @@ function RushOverlay() {
 
 /** Timers and scores share one column, so they stack instead of overlapping. */
 function TopCentre() {
-  const touch = useStore((s) => s.touch);
+  const touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
   return (
     <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 ${touch ? 'top-44 left-3 items-start short:top-3 short:left-1/2 short:-translate-x-1/2 short:items-center' : 'top-3 left-1/2 -translate-x-1/2 items-center'}`}>
       <Rush />
@@ -91,6 +91,8 @@ function TopCentre() {
       <RaceBoard />
       <Guide />
       <Stretch />
+      {/* On phones a message joins this column, because the middle of the screen is where the player is. */}
+      {touch && message && <p role="alert" className="glass max-w-48 rounded-xl px-3 py-1.5 text-center text-xs short:max-w-72">{message}</p>}
     </div>
   );
 }
@@ -149,7 +151,7 @@ export function Hud() {
         </div>
       )}
       {joined && <Modals />}
-      {message && <p role="alert" className={`glass pointer-events-none absolute left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm short:max-w-80 ${touch ? 'bottom-[21rem] short:bottom-40' : 'bottom-44'}`}>{message}</p>}
+      {message && !(touch && joined) && <p role="alert" className="glass pointer-events-none absolute bottom-44 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm">{message}</p>}
     </>
   );
 }

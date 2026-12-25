@@ -144,6 +144,9 @@ test('fast travel to the pitch, join, kick, and leave by teleporting', async () 
   a.send({ t: 'teleport', zoneId: 'main-gate' });
   await far.wait('snap', (m) => m.rows.some((r) => r[0] === a.me.id && r[3] < -100));
   assert.ok(!far.log.some((m) => m.t.startsWith('futsal')), 'players far away are not sent the match');
+  await new Promise((r) => setTimeout(r, 150));
+  const last = a.log.findLast((m) => m.t === 'futsal') as Of<'futsal'>;
+  assert.ok(!last.futsal.slots.some((s) => s.id === a.me.id), 'someone who leaves by fast travel is told they are out');
   a.ws.close();
   far.ws.close();
 });

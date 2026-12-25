@@ -64,15 +64,16 @@ export function BigNumber({ left }: { left: number }) {
 }
 
 export function Results({ title, empty, rows }: { title: string; empty: string; rows: { id: number; name: string; value: string | number }[] }) {
-  const myId = useStore((s) => s.myId);
+  const myId = useStore((s) => s.myId), touch = useStore((s) => s.touch);
+  // Phones: small, and in the top left corner, so eight rows still leave the player and the stick clear.
   return (
-    <div data-results className="glass pointer-events-none absolute top-1/4 short:top-3 left-1/2 z-20 w-72 -translate-x-1/2 rounded-2xl p-5 short:p-3" role="status">
-      <h2 className="text-center text-xl font-semibold">{title}</h2>
-      {!rows.length && <p className="mt-3 text-center text-sm">{empty}</p>}
-      <ol className="mt-3 space-y-1">
+    <div data-results className={`glass pointer-events-none absolute z-20 rounded-2xl ${touch ? '!bg-ink top-30 left-3 w-48 p-2 text-xs short:top-3 short:w-[min(18rem,calc(50vw-3rem))]' : 'top-1/4 left-1/2 w-72 -translate-x-1/2 p-5'}`} role="status">
+      <h2 className={`text-center font-semibold ${touch ? 'text-sm' : 'text-xl'}`}>{title}</h2>
+      {!rows.length && <p className={touch ? 'text-center' : 'mt-3 text-center text-sm'}>{empty}</p>}
+      <ol className={touch ? 'mt-1' : 'mt-3 space-y-1'}>
         {rows.map((s, i) => (
-          <li key={s.id} className={`flex justify-between rounded-lg px-3 py-1.5 short:py-0.5 ${i === 0 ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`}>
-            <span>{i + 1}. {s.name}{s.id === myId && ' (you)'}</span><span className="tabular-nums">{s.value}</span>
+          <li key={s.id} className={`flex justify-between gap-2 rounded-lg ${touch ? 'px-2 py-0.5' : 'px-3 py-1.5'} ${i === 0 ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`}>
+            <span className="truncate">{i + 1}. {s.name}{s.id === myId && ' (you)'}</span><span className="whitespace-nowrap tabular-nums">{s.value}</span>
           </li>
         ))}
       </ol>

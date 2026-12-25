@@ -28,10 +28,10 @@ export function Scoreboard() {
 }
 
 export function Banner() {
-  const b = useStore((s) => s.banner);
+  const b = useStore((s) => s.banner), touch = useStore((s) => s.touch);
   if (!b) return null;
   // Results use the same spot, so the banner gives way to them.
-  return <p role="status" className="[.hud:has([data-results])_&]:hidden pointer-events-none absolute inset-x-2 top-1/3 z-20 text-center text-4xl font-bold break-words drop-shadow-lg short:text-3xl sm:text-6xl" style={{ color: b.color, WebkitTextStroke: '1px #14213a' }}>{b.text}</p>;
+  return <p role="status" className={`[.hud:has([data-results])_&]:hidden pointer-events-none absolute inset-x-2 z-20 text-center font-bold break-words drop-shadow-lg ${touch ? 'top-63 text-2xl short:top-22' : 'top-1/3 text-6xl'}`} style={{ color: b.color, WebkitTextStroke: '1px #14213a' }}>{b.text}</p>;
 }
 
 /** Fills while the kick is held. Drawn outside React because it changes every frame. */

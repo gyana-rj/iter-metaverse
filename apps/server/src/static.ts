@@ -8,17 +8,20 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2',
 };
 
-/** Reads a built folder into memory once. Only those exact paths are served, so a request can never reach another file. */
-export function serveFolder(dir?: string) {
+/** Reads a built folder into memory once. Only those exact paths are served, so a request can never reach another file. `site` is this site's own address, for the link preview picture. */
+export function serveFolder(dir?: string, site = '') {
   const files = new Map<string, { body: Buffer; zip: Buffer; type: string }>();
   if (dir && existsSync(join(dir, 'index.html')))
     for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
       if (!f.isFile()) continue;
-      const path = join(f.parentPath, f.name), body = readFileSync(path);
+      const path = join(f.parentPath, f.name), raw = readFileSync(path);
+      const body = site && f.name === 'index.html' ? Buffer.from(raw.toString().replace('content="/preview.jpg"', `content="${site}/preview.jpg"`)) : raw;
       files.set(`/${relative(dir, path).split(sep).join('/')}`, { body, zip: gzipSync(body), type: TYPES[extname(path)] ?? 'application/octet-stream' });
     }
 
   return (req: IncomingMessage, res: ServerResponse) => {
+    if (req.url?.split('?')[0] === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
+      return void res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('ok');
     if (!files.size) return void res.end('ITER campus server is running. Run "pnpm build" to serve the web app here too.\n');
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end();
     const path = (req.url ?? '/').split('?')[0]!, file = files.get(path === '/' ? '/index.html' : path);

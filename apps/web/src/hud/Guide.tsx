@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { guideStep } from '../guideStep.ts';
 import { inMatch } from '../input.ts';
 import { me } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
@@ -14,24 +15,29 @@ function goTo(step: number) {
 
 /** Three steps on the first visit. The arrow over your head (Pointer.tsx) reads the same `guide` number. */
 export function Guide() {
-  const step = useStore((s) => s.guide), touch = useStore((s) => s.touch), online = useStore((s) => s.status === 'online');
+  const step = useStore((s) => s.guide), shown = useStore(guideStep) !== null, touch = useStore((s) => s.touch), online = useStore((s) => s.status === 'online');
   useEffect(() => {
     if (step === null || !online) return;
-    const from = { x: me.x, z: me.z };
+    let from = { x: me.x, z: me.z };
     const done = [() => Math.hypot(me.x - from.x, me.z - from.z) > 4, inMatch, () => get().riding][step]!;
-    const t = setInterval(() => { if (done()) goTo(step + 1); }, 300);
+    const t = setInterval(() => {
+      // Distance covered while it is hidden is not the walk this step asks for.
+      if (step === 0 && guideStep(get()) === null) from = { x: me.x, z: me.z };
+      else if (done()) goTo(step + 1);
+    }, 300);
     return () => clearInterval(t);
   }, [step, online]);
-  if (step === null) return null;
+  if (step === null || !shown) return null;
   const text = [
     touch ? 'Push the stick to walk. Drag the screen to look around.' : 'Walk with W A S D. Drag to look around.',
     'Follow the arrow to the futsal court and join the match. Fast travel gets you there too.',
     'Follow the arrow to a scooter and ride it.',
   ][step];
+  // Sideways phones: a strip left of the middle, so it can cover neither the player nor the arrow, even in a jump.
   return (
-    <section aria-label="Getting started" className="glass pointer-events-auto w-48 rounded-xl px-3 py-2 text-xs short:w-72 sm:w-72 sm:text-sm">
+    <section aria-label="Getting started" className={`glass pointer-events-auto rounded-xl px-3 py-2 text-xs ${touch ? 'w-40 short:absolute short:top-0 short:right-[calc(50%+2.25rem)] short:w-[min(12rem,calc(50vw-11.5rem))]' : 'w-72 sm:text-sm'}`}>
       <p role="status"><b className="text-marigold">{step + 1} of 3</b> {text}</p>
-      <p className="mt-1.5 flex gap-1.5"><button className="btn !px-2 !py-1" onClick={() => goTo(step + 1)}>{step < 2 ? 'Next' : 'Done'}</button>{step < 2 && <button className="btn !px-2 !py-1" onClick={() => goTo(3)}>Skip guide</button>}</p>
+      <p className="mt-1.5 flex flex-wrap gap-1.5"><button className="btn !px-2 !py-1" onClick={() => goTo(step + 1)}>{step < 2 ? 'Next' : 'Done'}</button>{step < 2 && <button className="btn !px-2 !py-1" onClick={() => goTo(3)}>Skip guide</button>}</p>
     </section>
   );
 }

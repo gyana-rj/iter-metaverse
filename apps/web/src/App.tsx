@@ -29,10 +29,10 @@ import { Scatter } from './world/Scatter.tsx';
 const Effects = lazy(() => import('./world/Effects.tsx'));
 
 /** Dev only: lets the browser console (and scripts/shots.mjs) read draw calls and player position, step frames, or pin the camera with `view = [x, y, z, lookX, lookY, lookZ]`. */
-const debug: { gl?: unknown; scene?: unknown; advance?: unknown; me: typeof me; view?: [number, number, number, number, number, number] } = { me };
+const debug: { gl?: unknown; scene?: unknown; advance?: unknown; camera?: unknown; me: typeof me; view?: [number, number, number, number, number, number] } = { me };
 function Debug() {
-  const { gl, scene, advance } = useThree();
-  useEffect(() => { Object.assign(window, { __iter: Object.assign(debug, { gl, scene, advance }) }); }, [gl, scene, advance]);
+  const { gl, scene, advance, camera } = useThree();
+  useEffect(() => { Object.assign(window, { __iter: Object.assign(debug, { gl, scene, advance, camera }) }); }, [gl, scene, advance, camera]);
   useFrame(({ camera }) => {
     if (!debug.view) return;
     const [x, y, z, lx, ly, lz] = debug.view;

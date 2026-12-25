@@ -49,6 +49,8 @@ interface Player extends PlayerInfo {
   limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; kick: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
+  /** In the match, as of the last tick. */
+  playing: boolean;
   /** Hashed identity. Private: publicInfo must never copy it. */
   key: string | undefined;
 }
@@ -159,9 +161,11 @@ class Room {
     const { changed, events } = this.futsal.tick(now, this.players), near = (p: Player) => p.nearPitch;
     const state = (): ServerMessage => ({ t: 'futsal', futsal: this.futsal.state(now) });
     for (const p of this.players.values()) {
-      const was = p.nearPitch;
+      const was = p.nearPitch, played = p.playing;
+      p.playing = this.futsal.members.has(p.id);
       p.nearPitch = Math.hypot(p.x - PITCH.x, p.z - PITCH.z) < FUTSAL_RANGE;
-      if (p.nearPitch && !was && !changed) send(p.ws, state());
+      // Someone who left the match by going far away still has to hear that they are out of it.
+      if (p.nearPitch ? !was && !changed : played && !p.playing) send(p.ws, state());
     }
     if (changed) this.broadcast(state(), near);
     for (const ev of events) {
@@ -212,6 +216,8 @@ interface Options {
   timings?: typeof RUSH_TIMINGS;
   /** Built web app to serve next to the game, so one address is enough. */
   webDir?: string;
+  /** Public address of the site, such as https://example.org. */
+  siteUrl?: string;
   /** Where the main room's noticeboard is kept between restarts. */
   noticesFile?: string;
   /** Where the main room's player progress is kept. */
@@ -220,7 +226,7 @@ interface Options {
   onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, noticesFile, profilesFile, onTick }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, onTick }: Options = {}) {
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
   let nextId = Math.max(0, ...saved.map((n) => n.id)) + 1;
@@ -238,7 +244,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
     // The default room keeps its notices while the server runs.
     if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
   };
-  const http = createServer(serveFolder(webDir));
+  const http = createServer(serveFolder(webDir, siteUrl && new URL(siteUrl).origin));
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096 });
   const alive = new WeakSet<WebSocket>();
 
@@ -280,7 +286,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, notic
         const gate = ZONES.find((z) => z.id === 'main-gate')!;
         player = {
           id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, ws, room, seq: 0,
-          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false,
+          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000),
@@ -406,6 +412,8 @@ if (import.meta.main) {
   const { port, close } = await startServer({
     port: Number(process.env.PORT) || 8787,
     webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
+    // Render sets the second one by itself.
+    siteUrl: process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL,
     noticesFile: process.env.NOTICES_FILE || fileURLToPath(new URL('../data/notices.json', import.meta.url)),
     profilesFile: process.env.PROFILES_FILE || fileURLToPath(new URL('../data/profiles.json', import.meta.url)),
   });
