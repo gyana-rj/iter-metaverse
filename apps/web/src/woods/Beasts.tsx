@@ -37,7 +37,7 @@ export function coatMaterial(coat: THREE.Texture, bark: THREE.Texture, flap = fa
 }
 
 /** A skeleton that is posed in the animal's own axes, whichever way its bones were drawn. */
-class Rigged {
+export class Rigged {
   root = new THREE.Group();
   private bones = new Map<string, { bone: THREE.Object3D; pre: THREE.Quaternion; post: THREE.Quaternion }>();
   constructor(rig: THREE.Object3D, material: THREE.Material) {
@@ -67,6 +67,12 @@ class Rigged {
     }
   }
   bone(name: string) { return this.bones.get(name)!.bone; }
+  /** Turns one bone, in the animal's own axes. */
+  turn(name: string, by: THREE.Quaternion) { const b = this.bones.get(name); if (b) b.bone.quaternion.copy(b.pre).multiply(by).multiply(b.post); }
+  /** Moves one bone from where it rests. */
+  shift(name: string, by: THREE.Vector3) { const b = this.bones.get(name)!; b.bone.position.copy((b.bone.userData.rest ??= b.bone.position.clone()) as THREE.Vector3).add(v.copy(by).applyQuaternion(b.pre)); }
+  /** Where every joint is before anything has been posed. */
+  skeleton() { return new Map([...this.bones].map(([name, { bone }]) => [name, { at: bone.getWorldPosition(new THREE.Vector3()), parent: (bone.parent as THREE.Bone).isBone ? bone.parent!.name.replace(/_\d+$/, '') : undefined }])); }
 }
 const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), o = new THREE.Object3D(), way = new THREE.Vector3();
 const near = (k: number, dt: number) => 1 - exp(-k * dt);

@@ -6,6 +6,7 @@ import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
 import { banner, get, saveCourage, set, toast } from './store.ts';
+import { play, ground } from './woods/sound.ts';
 import { beasts, heardHush, heardScare, heardWild, still } from './woods/wild.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
@@ -97,6 +98,7 @@ function handle(m: ServerMessage) {
       me.seq = 0;
       me.riding = false;
       me.lantern = true;
+      heardBusy();
       if (adminKey) send({ t: 'admin:login', key: adminKey });
       if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
       return set({
@@ -131,7 +133,9 @@ function handle(m: ServerMessage) {
       return;
     }
     case 'wild':
-      return heardWild(m.rows, m.watcher);
+      return heardWild(m.rows, m.watcher, m.hunter);
+    case 'hunt':
+      return heardHunt(m);
     case 'scare':
       return heardScare(m.kind, m.x, m.z);
     case 'hush':
@@ -291,14 +295,23 @@ function lapEvent(m: Extract<ServerMessage, { t: 'lap' }>) {
   set({ lap: null, best: mine });
 }
 
+const HINTED = 'iter-hunted';
+function heardHunt(m: Extract<ServerMessage, { t: 'hunt' }>) {
+  if (m.e === 'howl') play('howl', ground(m.x, m.z, 3));
+  if (m.e === 'survived') toast('You got away.', 4000);
+  if (m.e !== 'chase' || m.by !== 'werewolf') return;
+  try { if (localStorage.getItem(HINTED)) return; localStorage.setItem(HINTED, '1'); } catch { /* then it is said every time */ }
+  toast('Get to the fire, or use a torch', 8000);
+}
 function heardCamp(camp: CampState) {
-  const held = new Map(camp.held.map((h) => [h.id, h])), { myId } = get(), sat = me.seat;
+  const held = new Map(camp.held.map((h) => [h.id, h])), { myId } = get(), sat = me.seat, brand = me.held === 'brand';
   for (const [id, b] of [[myId, me] as const, ...remotes]) {
     const h = held.get(id), seat = camp.seats.indexOf(id);
     b.held = h?.thing;
     b.item = h?.thing === 'stick' ? { cook: h.cook, over: h.over } : undefined;
     b.seat = id > 0 && seat >= 0 ? seat : undefined;
   }
+  if (brand && me.held !== 'brand') toast('Your torch is out');
   // Sitting down: look over your own shoulder at the circle.
   if (me.seat !== undefined && sat === undefined) Object.assign(me, { camYaw: SEATS[me.seat]!.yaw + Math.PI + 0.5, camPitch: 0.3, emote: 0 });
   set({ camp: { ...camp, heard: performance.now() } });
@@ -342,6 +355,11 @@ export function emote(id: EmoteId) {
   send({ t: 'emote', id });
 }
 
+let busy = false;
+/** In a menu, typing or looking at another tab: the server lets nothing hunt you. */
+export function tellBusy(on: boolean) { if (on !== busy) send({ t: 'busy', on: (busy = on) }); }
+/** A new connection starts as not busy. */
+const heardBusy = () => { busy = false; };
 /** Scares on or off, from the gate or from Settings. */
 export function choose(courage: 'scary' | 'calm') {
   saveCourage(courage);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  HOSTELS, LEAGUE_TOP, ONCE_A_DAY, XP, canWear, challengesFor, istDay, istWeek, levelOf,
+  HOSTELS, LEAGUE_TOP, MOST_A_DAY, XP, canWear, challengesFor, istDay, istWeek, levelOf,
   type Board, type Feat, type LapRecord, type Look, type Profile, type Progress,
 } from '@iter/shared';
 
@@ -14,6 +14,8 @@ interface Career {
   day: number; today: Partial<Record<Feat, number>>;
   /** Light the Way. Missing in files from before the woods. */
   lights?: number; solo?: number; group?: number;
+  /** Hunts survived. */
+  hunts?: number;
 }
 export const SAVE_EVERY = 5_000;
 const TOP = 10;
@@ -25,7 +27,7 @@ const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >
 function isCareer(c: Partial<Career> | null): c is Career {
   return !!c && typeof c === 'object' && typeof c.name === 'string' && HOSTELS.includes(c.hostel as Hostel)
     && [c.xp, c.goals, c.wins, c.relics, c.week, c.points, c.day].every(count) && (c.bestLap === null || count(c.bestLap))
-    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group].every((n) => n === undefined || count(n));
+    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group, c.hunts].every((n) => n === undefined || count(n));
 }
 const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
 
@@ -70,7 +72,7 @@ export class Profiles {
     const c = this.careers.get(key) ?? this.create(key, p), before = levelOf(c.xp), week = istWeek(now), day = istDay(now);
     if (c.week !== week) Object.assign(c, { week, points: 0, hostel: p.hostel });
     if (c.day !== day) Object.assign(c, { day, today: {} });
-    if (ONCE_A_DAY.includes(feat) && c.today[feat]) return { level: before, levelUp: false };
+    if ((c.today[feat] ?? 0) >= (MOST_A_DAY[feat] ?? Infinity)) return { level: before, levelUp: false };
     let xp: number = XP[feat];
     if (feat === 'goal') c.goals++;
     if (feat === 'win') c.wins++;
@@ -96,6 +98,13 @@ export class Profiles {
     return c.lights === 1;
   }
 
+  /** Got away from a hunter. Counted after the award, which may be used up for today. */
+  survived(key: string) {
+    const c = this.careers.get(key)!;
+    c.hunts = (c.hunts ?? 0) + 1;
+    this.touch();
+  }
+
   wear(key: string, look: Look) {
     const c = this.careers.get(key);
     if (!c) return;
@@ -111,7 +120,7 @@ export class Profiles {
   progress(key: string, now: number): Progress {
     const c = this.careers.get(key), today = c?.day === istDay(now) ? c.today : {};
     return {
-      xp: c?.xp ?? 0, level: levelOf(c?.xp ?? 0), goals: c?.goals ?? 0, wins: c?.wins ?? 0, relics: c?.relics ?? 0, bestLap: c?.bestLap ?? null, look: c?.look ?? {}, lights: c?.lights ?? 0,
+      xp: c?.xp ?? 0, level: levelOf(c?.xp ?? 0), goals: c?.goals ?? 0, wins: c?.wins ?? 0, relics: c?.relics ?? 0, bestLap: c?.bestLap ?? null, look: c?.look ?? {}, lights: c?.lights ?? 0, hunts: c?.hunts ?? 0,
       today: challengesFor(istDay(now)).map(({ feat, need, text }) => ({ text, need, done: Math.min(need, today[feat] ?? 0) })),
     };
   }

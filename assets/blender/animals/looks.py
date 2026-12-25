@@ -29,6 +29,15 @@ def coat_material(picture):
     t.links.new(fur.outputs[0], pins["A_Color"])
     pins["B_Color"].default_value = (0.72, 0.66, 0.55, 1)
     t.links.new(next(o for o in mix.outputs if o.identifier == "Result_Color"), bsdf.inputs["Base Color"])
+    # Strips of hair, from u = 10 up, are cut out by the blue of the picture.
+    place, apart = t.nodes.new("ShaderNodeTexCoord"), t.nodes.new("ShaderNodeSeparateXYZ")
+    t.links.new(place.outputs["UV"], apart.inputs[0])
+    bald, whole = t.nodes.new("ShaderNodeMath"), t.nodes.new("ShaderNodeMath")
+    bald.operation, bald.inputs[1].default_value, whole.operation = "LESS_THAN", 9.5, "MAXIMUM"
+    t.links.new(apart.outputs[0], bald.inputs[0])
+    t.links.new(bald.outputs[0], whole.inputs[0])
+    t.links.new(split.outputs[2], whole.inputs[1])
+    t.links.new(whole.outputs[0], bsdf.inputs["Alpha"])
 
 
 VIEWS = {
@@ -36,6 +45,8 @@ VIEWS = {
     "fox": [("side", (-2, 0, 0.25), (0, 0.05, 0.22), 1.0), ("front", (-0.7, -1.8, 0.5), (0, -0.1, 0.24), 0.8), ("face", (-0.45, -1.2, 0.5), (0, -0.31, 0.37), 0.3), ("back", (1.1, 1.5, 0.6), (0, 0.1, 0.2), 0.9)],
     "owl": [("front", (0, -2, 0.3), (0, 0, 0.25), 0.62), ("side", (-2, -0.3, 0.3), (0, 0, 0.25), 0.62), ("face", (-0.4, -1.4, 0.5), (0, 0, 0.42), 0.26), ("back", (0.9, 1.7, 0.5), (0, 0, 0.25), 0.62)],
     "bat": [("front", (0.3, -1, 0.5), (0, 0, 0), 0.5)],
+    "werewolf": [("front", (0, -8, 1.25), (0, 0, 1.17), 2.6), ("side", (-8, -0.15, 1.25), (0, -0.15, 1.17), 2.6), ("back", (0, 8, 1.25), (0, 0, 1.17), 2.6), ("three", (-5, -6, 2.0), (0, -0.15, 1.17), 2.6), ("head", (-1.6, -2.6, 2.15), (0, -0.8, 1.95), 0.75)],
+    "bear": [("front", (0, -8, 0.6), (0, 0, 0.52), 2.0), ("side", (-8, -0.2, 0.6), (0, -0.25, 0.52), 2.0), ("back", (0, 8, 0.6), (0, 0, 0.52), 2.0), ("three", (-5, -6, 1.6), (0, -0.25, 0.52), 2.0), ("head", (-1.2, -3, 1.0), (0, -0.85, 0.72), 0.75)],
     "watcher": [("front", (0, -7, 1.6), (0, 0, 1.6), 4.2), ("side", (-7, 0, 1.6), (0, 0, 1.6), 4.2), ("head", (-1.2, -3, 2.6), (0, -0.1, 2.5), 1.0), ("hand", (-3, -4, 1), (0, 0, 1.4), 2.0)],
 }
 

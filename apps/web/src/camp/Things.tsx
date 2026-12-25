@@ -6,7 +6,7 @@ import { type Body, me, remotes } from '../net.ts';
 import { steam } from './fire.ts';
 import { cooked } from './state.ts';
 
-const MOST = { log: 60, stick: 12, marshmallow: 12, cup: 12, guitar: 1, torch: 1 };
+const MOST = { log: 60, stick: 12, marshmallow: 12, cup: 12, guitar: 1, torch: 1, brand: 12 };
 type Shape = keyof typeof MOST;
 const NAMES = Object.keys(MOST) as Shape[];
 const o = new THREE.Object3D(), at = new THREE.Vector3(), tip = new THREE.Vector3(), tint = new THREE.Color(), tilt = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
@@ -57,6 +57,7 @@ export function Things({ shape, material }: { shape: (name: string) => THREE.Buf
       // On the right knee, its neck up to the left hand.
       guitar: (b, s, c) => { o.position.set(b.x + s * 0.27 - c * 0.07, b.y + 0.76, b.z + c * 0.27 + s * 0.07); o.rotation.set(0, b.yaw + 0.12, 0); o.quaternion.multiply(tilt.setFromAxisAngle(tip.set(0, 0, 1), -1.2)); put('guitar'); },
       torch: (b) => { o.position.copy(hand(b)); o.rotation.set(0, b.yaw, 0); o.quaternion.multiply(tilt.setFromAxisAngle(X, -1.35)); put('torch'); },
+      brand: (b) => { o.position.copy(hand(b)); o.rotation.set(-1.2, b.yaw, 0, 'YXZ'); o.scale.set(3.4, 3.4, 0.62); put('brand'); },
     };
     for (const b of [me, ...remotes.values()]) {
       if (!b.held || b.y < -50) continue;
@@ -81,7 +82,7 @@ export function Things({ shape, material }: { shape: (name: string) => THREE.Buf
   });
   return (
     <>
-      {NAMES.map((k) => <instancedMesh key={k} ref={(m) => { if (m) refs.current[k] = m; }} args={[shape(k === 'log' ? 'fire_log' : k), k === 'marshmallow' ? browned : material, MOST[k]]} frustumCulled={false} />)}
+      {NAMES.map((k) => <instancedMesh key={k} ref={(m) => { if (m) refs.current[k] = m; }} args={[shape(k === 'log' ? 'fire_log' : k === 'brand' ? 'stick' : k), k === 'marshmallow' ? browned : material, MOST[k]]} frustumCulled={false} />)}
       <mesh geometry={mist.g} material={mist.m} frustumCulled={false} renderOrder={9} />
     </>
   );

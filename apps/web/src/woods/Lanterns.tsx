@@ -15,6 +15,8 @@ const MOST = 60, WARM = '#ffae64', GLOW = new THREE.Color(1, 0.56, 0.2);
 const LIGHTS = { high: [2, 2], balanced: [1, 1], low: [0, 1] } as const;
 /** Light of an old path lamp, 1.9 m up and hanging towards the path. */
 const lamps = LAMPS.map((l, i) => ({ i, x: l.x + Math.sin(l.yaw) * 0.46, y: woodsHeight(l.x, l.z) + 2.02, z: l.z + Math.cos(l.yaw) * 0.46, torch: false }));
+/** One dot of light each for lanterns, lamps and the five old ones, and three for a flame. */
+const DOTS = MOST * 3 + lamps.length + 5;
 const at = new THREE.Vector3(), o = new THREE.Object3D(), tint = new THREE.Color();
 
 /** Everyone's hand lantern, with real light for the nearest few. */
@@ -24,8 +26,8 @@ export function Lanterns() {
   const [others, posts] = LIGHTS[quality];
   const glow = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((MOST + lamps.length + 5) * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('tone', new THREE.BufferAttribute(new Float32Array((MOST + lamps.length + 5) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('tone', new THREE.BufferAttribute(new Float32Array(DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { spot: { value: softSpot() }, night: air.night },
       vertexShader: 'attribute vec3 tone; varying vec3 vTone; varying float vFar;\nvoid main() { vTone = tone; vec4 mv = viewMatrix * vec4( position, 1.0 ); mv.z += 0.35; vFar = - mv.z; gl_PointSize = min( 900.0 / max( 1.0, vFar ), 260.0 ); gl_Position = projectionMatrix * mv; }',
@@ -42,6 +44,13 @@ export function Lanterns() {
       if (body.y < -50 || n >= MOST) continue; // not in this place
       // Whoever tells the story is lit from below.
       if (body.held === 'torch') held.push({ x: body.x + Math.sin(body.yaw) * 0.42, y: body.y + 0.82, z: body.z + Math.cos(body.yaw) * 0.42, body, near: body === me ? -1 : 0, torch: true, power: 1 });
+      if (body.held === 'brand') {
+        // The burning end, a little ahead of the hand and above it.
+        const c = Math.cos(body.yaw), s = Math.sin(body.yaw), h = body.hand && Math.hypot(body.hand.x - body.x, body.hand.z - body.z) < 1.2 ? body.hand : at.set(body.x - c * 0.25 + s * 0.35, body.y + 1.35, body.z + s * 0.25 + c * 0.35);
+        at.set(h.x + s * 0.24, h.y + 0.6, h.z + c * 0.24);
+        for (let k = 0; k < 3; k++) dot(at.x + Math.sin(t * 7 + k * 2 + n) * 0.03 * k, at.y + k * 0.1 + Math.sin(t * 11 + k) * 0.02, at.z, 1.9 - k * 0.45, k ? '#ff7a22' : '#ffc070');
+        held.push({ x: at.x + s * 0.3, y: at.y + 0.2, z: at.z + c * 0.3, body, near: body === me ? -1 : Math.hypot(at.x - me.x, at.z - me.z), color: '#ff9440', power: 1.1 + 0.1 * Math.sin(t * 13) * Math.sin(t * 8.3) });
+      }
       if (body.held || body.seat !== undefined) continue; // hands full, or the lantern is put away
       const c = Math.cos(body.yaw), s = Math.sin(body.yaw), h = body.hand;
       // Until the student model has drawn a hand, beside the right hip.

@@ -8,6 +8,7 @@ import { Heaven, Ridges } from './Far.tsx';
 import { Flora, URL, loadSheets } from './Flora.tsx';
 import { Campsite, Firelight } from '../camp/Campsite.tsx';
 import { Beasts } from './Beasts.tsx';
+import { Hunters } from './Hunters.tsx';
 import { Lanterns } from './Lanterns.tsx';
 import { OldLanterns } from './OldLanterns.tsx';
 import { Scares } from './Scares.tsx';
@@ -33,7 +34,7 @@ function Ask() {
 
 /** Everything of The Woods. Loaded on demand; only drawn while you are there. */
 export default function Woods() {
-  const woods = useStore((s) => s.woods), quality = useStore((s) => s.quality), evening = useStore(isDark), low = quality === 'low';
+  const woods = useStore((s) => s.woods), scary = useStore((s) => s.courage === 'scary'), quality = useStore((s) => s.quality), evening = useStore(isDark), low = quality === 'low';
   useEffect(() => {
     useGLTF.preload(URL, false, false);
     loadSheets().catch(() => {});
@@ -51,6 +52,7 @@ export default function Woods() {
         <Try><Lanterns /></Try>
         <Try><OldLanterns /></Try>
         <Try><Beasts /></Try>
+        {scary && <Try><Hunters /></Try>}
         <Try><Scares /></Try>
         <Firelight />
         <Try><Campsite /></Try>

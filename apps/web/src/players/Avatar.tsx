@@ -139,6 +139,7 @@ function ModelStudent({ outfit, body }: StudentProps) {
     // The arm with the lantern bends and swings less.
     const held = inWoods(body.x);
     if (body.held === 'log') pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
+    else if (body.held === 'brand') pose = { ...pose, armRx: -1.25 + pose.armRx * 0.12, armRz: -0.2, elbowR: 0.95 };
     else if (held && body.seat === undefined && !body.held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     // At the camp heads turn to whoever speaks, or to the camera. Shoulders help when it is far round.
     const here = held && atCamp(body) && body.anim === ANIM.idle, to = here ? focus(id) : undefined;

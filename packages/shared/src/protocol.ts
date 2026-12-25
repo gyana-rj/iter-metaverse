@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
-import type { LightState, Scare, WildRow } from './wild.ts';
+import type { HUNTERS, HunterRow, LightState, Scare, WildRow } from './wild.ts';
 
 export const WALK_SPEED = 5.5;
 export const SPRINT_SPEED = 11;
@@ -57,6 +57,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('ride'), on: z.boolean() }),
   z.object({ t: z.literal('lantern'), on: z.boolean() }),
   z.object({ t: z.literal('calm'), on: z.boolean() }), // calm mode in the woods: no scares
+  z.object({ t: z.literal('busy'), on: z.boolean() }), // in a menu, typing or looking at another tab: nothing hunts them
   z.object({ t: z.literal('gaze'), yaw: num }), // where the camera points, only sent in the woods
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
@@ -124,7 +125,11 @@ export type ServerMessage =
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
   /** Where the animals are, and the Watcher for those who may see it. */
-  | { t: 'wild'; rows: WildRow[]; watcher: [x: number, z: number, yaw: number] | null }
+  | { t: 'wild'; rows: WildRow[]; watcher: [x: number, z: number, yaw: number] | null; hunter: HunterRow | null }
+  /** A howl far away, the moment it runs at you, or that you got away. */
+  | { t: 'hunt'; e: 'howl'; x: number; z: number }
+  | { t: 'hunt'; e: 'chase'; by: (typeof HUNTERS)[number] }
+  | { t: 'hunt'; e: 'survived' }
   | { t: 'scare'; kind: Scare; x: number; z: number }
   | { t: 'hush'; ms: number }
   | { t: 'woken' }

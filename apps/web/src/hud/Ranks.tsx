@@ -36,7 +36,7 @@ function You() {
       <div>
         <p className="flex justify-between"><b>Level {p.level}</b><span className="tabular-nums">{p.xp - from} / {to - from} XP</span></p>
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone/15"><div className="h-full bg-marigold" style={{ width: `${((p.xp - from) / (to - from)) * 100}%` }} /></div>
-        <p className="mt-1.5 text-xs opacity-80">Goals {p.goals}, wins {p.wins}, relics {p.relics}{p.bestLap !== null && `, best lap ${lapTime(p.bestLap)}`}</p>
+        <p className="mt-1.5 text-xs opacity-80">Goals {p.goals}, wins {p.wins}, relics {p.relics}{p.hunts > 0 && `, hunts survived ${p.hunts}`}{p.bestLap !== null && `, best lap ${lapTime(p.bestLap)}`}</p>
       </div>
       <div>
         <h3 className="font-semibold">Today's challenges</h3>

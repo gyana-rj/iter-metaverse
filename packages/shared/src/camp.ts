@@ -37,7 +37,9 @@ export function freeSeat(p: { x: number; z: number }, taken: readonly number[]) 
   return best;
 }
 
-export type CampThing = 'log' | 'stick' | 'cup' | 'guitar' | 'torch';
+export type CampThing = 'log' | 'stick' | 'cup' | 'guitar' | 'torch' | 'brand';
+/** A burning branch out of the fire: how long it burns, and how often it drives a hunter back. The only thing that can be carried out of the camp. */
+export const BRAND_MS = 240_000, BRAND_USES = 3;
 /** How long a marshmallow has been over the fire: raw, then golden, then burnt. */
 export const GOLDEN_MS = 7_000, BURNT_MS = 10_500;
 export const donenessOf = (ms: number): 0 | 1 | 2 => (ms < GOLDEN_MS ? 0 : ms < BURNT_MS ? 1 : 2);
@@ -53,13 +55,13 @@ export const VOICE_MAX = 8;
 export const PHOTO_MS = 5_000;
 
 /** `n` is a seat for sit, a chord for strum, a track for party and track, and a reaction for react. */
-export const CAMP_ACTS = ['log', 'feed', 'sit', 'stand', 'stick', 'over', 'out', 'eat', 'chai', 'sip', 'cheers', 'guitar', 'strum', 'pass', 'down', 'party', 'agree', 'track', 'story', 'react', 'photo'] as const;
+export const CAMP_ACTS = ['log', 'feed', 'sit', 'stand', 'stick', 'over', 'out', 'eat', 'chai', 'sip', 'cheers', 'guitar', 'strum', 'pass', 'down', 'party', 'agree', 'track', 'story', 'react', 'photo', 'brand'] as const;
 export type CampAct = (typeof CAMP_ACTS)[number];
 /** Things that are seen once and then over. `n` is how done a marshmallow was, the chord or the reaction. */
 export type CampDeed = 'eat' | 'out' | 'sip' | 'cheers' | 'clink' | 'strum' | 'react';
 
 /** `cook` is how long a marshmallow has cooked so far, and `over` whether it is over the fire now. */
-export interface Held { id: number; thing: CampThing; cook: number; over: boolean }
+export interface Held { id: number; thing: CampThing; cook: number; over: boolean; /** How often a burning branch still helps. */ left?: number }
 /** Sent whole whenever it changes. All times were measured as it left the server and run on from there. */
 export interface CampState {
   fuel: number;

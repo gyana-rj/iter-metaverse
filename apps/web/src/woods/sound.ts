@@ -7,13 +7,13 @@ import { get } from '../store.ts';
 import { air } from './air.ts';
 import { LAYERS, type Layer, SOUNDS, type Sound } from './synth.ts';
 import type { Order } from './synthWorker.ts';
-import { beasts, calmness, onScare, watcher } from './wild.ts';
+import { beasts, calmness, hunter, onScare, watcher } from './wild.ts';
 
 /** Half the usual rate: nothing here needs more, and it takes half as long to make. */
 const RATE = 24_000;
 /** Loudness of each sound, and how many metres away it still has it. */
 const LOUD: Record<Sound, readonly [gain: number, reach: number]> = {
-  twig: [1.17, 3], step: [0.33, 2.4], knock: [0.52, 6], call: [0.39, 15], bell: [0.39, 16], breath: [0.33, 1], creak: [0.26, 6], birds: [0.49, 7], pass: [0.49, 6], hoot: [0.33, 11], bark: [0.46, 9], squeak: [0.2, 5], flame: [0.72, 4], whistle: [0.59, 5],
+  twig: [1.17, 3], step: [0.33, 2.4], knock: [0.52, 6], call: [0.39, 15], bell: [0.39, 16], breath: [0.33, 1], creak: [0.26, 6], birds: [0.49, 7], pass: [0.49, 6], hoot: [0.33, 11], bark: [0.46, 9], squeak: [0.2, 5], flame: [0.72, 4], whistle: [0.59, 5], howl: [0.62, 20], growl: [0.5, 5], roar: [0.7, 8],
 };
 const BED: Record<Layer, number> = { wind: 0.09, insects: 0.04, water: 0.2, hum: 0.07 };
 
@@ -175,7 +175,7 @@ export function forest(camera: THREE.Camera) {
   if (!beds) begin(ctx);
   const now = performance.now(), quiet = calmness(now), { gain, water } = beds!, scary = get().courage === 'scary' && mayScare(me.x, me.z);
   // Insects stop when it is near, which is often the only warning.
-  const hushed = watcher.shown && Math.hypot(watcher.x - me.x, watcher.z - me.z) < 22 && scary ? 0.08 : 1;
+  const wolf = hunter.shown && hunter.kind === 'werewolf' && Math.hypot(hunter.x - me.x, hunter.z - me.z) < 60, hushed = scary && wolf ? 0.05 : watcher.shown && Math.hypot(watcher.x - me.x, watcher.z - me.z) < 22 && scary ? 0.08 : 1;
   const want: Record<Layer, number> = { wind: quiet * (0.75 + 0.25 * air.open.value), insects: quiet * hushed * air.night.value, water: 0.35 + 0.65 * quiet, hum: scary ? 0.55 + 0.45 * (1 - air.open.value) : 0 };
   for (const name of Object.keys(want) as Layer[]) gain[name].gain.setTargetAtTime(BED[name] * want[name], ctx.currentTime, name === 'insects' ? 0.25 : 0.5);
   // The stream sounds from its nearest point.

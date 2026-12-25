@@ -1,4 +1,4 @@
-import { LAMPS, type Scare, type WildRow, mayScare } from '@iter/shared';
+import { HUNTERS, HUNTER_MOVES, LAMPS, type HunterMove, type HunterRow, type Scare, type WildRow, mayScare } from '@iter/shared';
 import { me } from '../net.ts';
 
 /** What the woods last heard from the server about animals and scares. Read every frame, so it is not in the store. */
@@ -7,6 +7,8 @@ export const beasts = new Map<number, Seen>();
 /** Messages come every 200 ms; drawing this far behind always leaves one ahead to move towards. */
 const BEHIND = 260;
 export const watcher = { shown: false, x: 0, z: 0, yaw: 0 };
+/** The werewolf or the bear, as last heard. For moves that carry the body, x and z are where the move began. */
+export const hunter = { shown: false, kind: 'werewolf' as (typeof HUNTERS)[number], move: 'idle' as HunterMove, x: 0, z: 0, yaw: 0, moveAt: 0, was: { x: 0, z: 0 }, at: 0 };
 /** When each thing last happened to this player, by performance.now(), and where. */
 export const events = new Map<Scare, { at: number; x: number; z: number }>();
 const listeners = new Set<(kind: Scare, x: number, z: number) => void>();
@@ -14,7 +16,7 @@ export const onScare = (f: (kind: Scare, x: number, z: number) => void) => { lis
 /** The quiet before something, and the moment the Watcher reached you. */
 export const still = { hushFrom: -1e9, hushTo: -1e9, wokenAt: -1e9 }; // long ago, but finite: the ramps below subtract them
 
-export function heardWild(rows: WildRow[], w: [number, number, number] | null) {
+export function heardWild(rows: WildRow[], w: [number, number, number] | null, h: HunterRow | null) {
   const now = performance.now();
   for (const [id, x, y, z, yaw, mood] of rows) {
     const b = beasts.get(id), here = b && place(b, now);
@@ -24,6 +26,12 @@ export function heardWild(rows: WildRow[], w: [number, number, number] | null) {
   }
   watcher.shown = !!w;
   if (w) [watcher.x, watcher.z, watcher.yaw] = w;
+  if (h) {
+    const [k, move, x, z, yaw, ms] = h, kind = HUNTERS[k]!, p = Math.min(1, (now - hunter.at) / BEHIND), here = { x: hunter.was.x + (hunter.x - hunter.was.x) * p, z: hunter.was.z + (hunter.z - hunter.was.z) * p };
+    const was = hunter.shown && kind === hunter.kind && Math.hypot(here.x - x, here.z - z) < 7 ? here : { x, z }, moveAt = now - ms, same = HUNTER_MOVES[move] === hunter.move && Math.abs(moveAt - hunter.moveAt) < 400;
+    Object.assign(hunter, { kind, move: HUNTER_MOVES[move]!, x, z, yaw, moveAt: same ? hunter.moveAt : moveAt, was, at: now });
+  }
+  hunter.shown = !!h;
 }
 /** Where to draw an animal now. */
 export function place(b: Seen, now = performance.now()) {

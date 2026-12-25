@@ -1,7 +1,7 @@
 import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
-import { doCamp, emote, kick, me, playChord, remotes, send, toggleLantern } from './net.ts';
+import { doCamp, emote, kick, me, playChord, remotes, send, tellBusy, toggleLantern } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
 /** Read by the local player each frame; written by the keyboard and the touch controls. */
@@ -65,6 +65,8 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   pass: { key: 'G', label: 'Pass it on', run: () => doCamp('pass') },
   down: { key: 'F', label: 'Put down', run: () => doCamp('down') },
   end: { key: 'E', label: 'End the story', run: () => doCamp('down') },
+  brand: { key: 'G', label: 'Take a torch', run: () => doCamp('brand') },
+  douse: { key: 'F', label: 'Put out the torch', run: () => doCamp('brand') },
   gasp: { key: 'E', label: 'Gasp', run: () => react('Gasp') },
   laugh: { key: 'R', label: 'Laugh', run: () => react('Laugh') },
   clap: { key: 'G', label: 'Clap', run: () => react('Clap') },
@@ -84,6 +86,7 @@ function seatActions(s = get()): Action[] {
 }
 /** Called every frame; only touches the store when something changed. */
 export function updateActions() {
+  tellBusy(paused());
   const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
   const list: Action[] = me.seat !== undefined ? seatActions(s) : s.woods && !me.held ? ['lantern'] : [];
@@ -93,6 +96,8 @@ export function updateActions() {
   }
   if (s.woods && me.seat === undefined && !me.held && nearSpot(me, WOODPILE)) list.push('log');
   if (me.held === 'log' && nearFire(me)) list.push('feed');
+  if (s.woods && me.seat === undefined && !me.held && nearFire(me)) list.push('brand');
+  if (me.held === 'brand') list.push('douse');
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');
@@ -140,13 +145,15 @@ export function listenKeyboard() {
     if (e.code === 'Space') releaseKick();
     if (e.code === 'KeyV') talk(false);
   };
-  const clear = () => { keys.clear(); talk(false); };
+  const clear = () => { keys.clear(); talk(false); }, hidden = () => { if (document.hidden) tellBusy(true); }; // shown again, updateActions says so
   window.addEventListener('keydown', down);
   window.addEventListener('keyup', up);
   window.addEventListener('blur', clear);
+  document.addEventListener('visibilitychange', hidden);
   return () => {
     window.removeEventListener('keydown', down);
     window.removeEventListener('keyup', up);
     window.removeEventListener('blur', clear);
+    document.removeEventListener('visibilitychange', hidden);
   };
 }

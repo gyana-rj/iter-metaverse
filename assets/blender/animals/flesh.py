@@ -130,6 +130,7 @@ class Body:
 
     def __init__(self):
         self.verts, self.faces, self.weights, self.colours, self.uvs = [], [], [], [], []
+        self.fur = {}  # vertices of hair -> the place on the skin they grow from and its normal, whose light they take; see fur.py
 
     def add(self, verts, faces, weights, colour, uv):
         n = len(self.verts)
@@ -179,8 +180,11 @@ def build(group, name, body, armature=None, limit=6000, shade=0.7, reach=0.25, s
     mesh.shade_smooth()
     if sharp < 180:
         mesh.set_sharp_from_angle(angle=math.radians(sharp))
-    part = smooth.Part(body.verts, body.faces)
-    light = smooth.shaded([v.co for v in mesh.vertices], [v.normal for v in mesh.vertices], smooth.surface([part]), reach, shade) if shade else [1] * len(mesh.vertices)
+    part = smooth.Part(body.verts, [f for f in body.faces if f[0] not in body.fur])
+    roots = [body.fur.get(v.index, (v.co, v.normal)) for v in mesh.vertices]
+    light = smooth.shaded([p for p, _ in roots], [n for _, n in roots], smooth.surface([part]), reach, shade) if shade else [1] * len(mesh.vertices)
+    if body.fur:
+        mesh.normals_split_custom_set_from_vertices([n for _, n in roots])
     colour = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     for i, (c, k) in enumerate(zip(body.colours, light)):
         colour.data[i].color = (*(c * k), 1)

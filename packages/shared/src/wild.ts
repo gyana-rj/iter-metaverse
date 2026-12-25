@@ -1,6 +1,6 @@
 import { mayScare } from './camp.ts';
 import { isBlocked } from './collision.ts';
-import { HUT, LAMPS, LOOP, PATH_WIDTH, STREAM, pathDistance } from './woods.ts';
+import { HUT, LAMPS, LOOP, PATH_WIDTH, STREAM, pathDistance, smooth } from './woods.ts';
 import { lineDistance } from './line.ts';
 
 /** Who lives in the woods. An animal's id is its place in this list. */
@@ -37,3 +37,17 @@ export const LANTERN_SPOTS: readonly (readonly { x: number; z: number }[])[] = A
 /** Where the Watcher may stand: off the path, so it can never be in the way, and not near the camp, in the stream or in the hut. */
 export const OFF_PATH = 2.4;
 export const canLurk = (x: number, z: number) => mayScare(x, z) && pathDistance(x, z) >= OFF_PATH && lineDistance(x, z, STREAM) > 3.4 && Math.hypot(x - HUT.x, z - HUT.z) > 5 && !isBlocked(x, z, 0, 0.35);
+
+/** What hunts in the woods, and everything it can do. A row in a `wild` message names a move by its place in this list. */
+export const HUNTERS = ['werewolf', 'bear'] as const;
+export const HUNTER_MOVES = ['idle', 'sniff', 'howl', 'stalk', 'run', 'lunge', 'flinch', 'retreat', 'walk', 'roar', 'bluff', 'charge', 'turn'] as const;
+export type HunterMove = (typeof HUNTER_MOVES)[number];
+/** For moves in LEAPS, x and z are where the move began, because the animation itself carries the body on. `ms` is how long it has lasted. */
+export type HunterRow = [kind: number, move: number, x: number, z: number, yaw: number, ms: number];
+export const LEAPS: readonly HunterMove[] = ['lunge', 'bluff', 'flinch', 'turn'];
+/** A pounce out of a run begins `from` seconds into the animation, which plays at `rate`. */
+export const LEAP = { from: 0.3, rate: 1.25, metres: 5.2 };
+export const leapAt = (t: number) => LEAP.metres * (0.42 * smooth(0.4, 0.62, t) + 0.52 * smooth(0.62, 0.9, t) + 0.06 * smooth(0.9, 1.15, t));
+/** The bear's bluff: two bounds, and a third that stops short. */
+export const BLUFF_STRIDE = 1.9;
+export const bluffAt = (t: number) => { const p = Math.max(0, Math.min(1, (t - 0.25) / 1.1)); return BLUFF_STRIDE * (p < 1 ? 2 * p ** 1.35 : 2 + 0.38 * (1 - (1 - Math.min(1, (t - 1.35) / 0.42)) ** 2)); };

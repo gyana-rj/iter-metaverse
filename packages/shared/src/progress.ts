@@ -1,8 +1,8 @@
 /** XP for each thing the server sees you do. `race` only counts towards daily challenges. */
-export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, marshmallow: 5, story: 5, light: 40 } as const;
+export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, marshmallow: 5, story: 5, light: 40, hunt: 10 } as const;
 export type Feat = keyof typeof XP;
-/** Earned once a day, however often it is done. */
-export const ONCE_A_DAY: readonly Feat[] = ['marshmallow', 'story', 'light'];
+/** Earned at most this often a day, however often it is done. */
+export const MOST_A_DAY: Partial<Record<Feat, number>> = { marshmallow: 1, story: 1, light: 1, hunt: 3 };
 /** A match counts once you have been on the pitch this long. */
 export const MATCH_MIN_MS = 60_000;
 
@@ -52,7 +52,7 @@ export function challengesFor(day: number): Challenge[] {
 
 /** Sent only to the player it belongs to. */
 export interface Progress {
-  xp: number; level: number; goals: number; wins: number; relics: number; bestLap: number | null; look: Look; /** Times they lit all five lanterns. */ lights: number;
+  xp: number; level: number; goals: number; wins: number; relics: number; bestLap: number | null; look: Look; /** Times they lit all five lanterns. */ lights: number; /** Hunts they got away from. */ hunts: number;
   today: { text: string; done: number; need: number }[];
 }
 export interface Board {

@@ -28,6 +28,12 @@ const pick = <T>(list: readonly T[], rnd: () => number) => list[Math.floor(rnd()
 /** No tree stands in the way: a glimpse that nobody can have is no scare. */
 const inSight = (a: { x: number; z: number }, b: { x: number; z: number }) => TREES.every((t) => lineDistance(t.x, t.z, [[a.x, a.z], [b.x, b.z]]) > (t.kind.startsWith('spruce') ? 2.2 : 0.9)); // spruces have branches down to the ground
 
+/** Whether anyone could be looking at a spot. The camera floats a few metres behind the player. */
+export const watched = (at: { x: number; z: number }, all: readonly Guest[]) => all.some((o) => {
+  const dx = at.x - (o.x - sin(o.gaze) * 4), dz = at.z - (o.z - cos(o.gaze) * 4), d = hypot(dx, dz);
+  return d < SIGHT && (d < 1.5 || cos(atan2(dx, dz) - o.gaze) > cos(HALF_VIEW));
+});
+
 /** Decides what happens to whom, and when. Pure: time and chance are passed in. */
 export class FearDirector {
   watcher: Watcher | null = null;
@@ -39,7 +45,8 @@ export class FearDirector {
   /** Each lantern that is lit makes things worse for everyone. */
   lit() { for (const v of this.visits.values()) v.tension = min(1, v.tension + 0.08); }
 
-  tick(now: number, dt: number, guests: readonly Guest[]): FearOut[] {
+  /** `hunted` while a hunter is about: then nothing else happens. */
+  tick(now: number, dt: number, guests: readonly Guest[], hunted = false): FearOut[] {
     const brave = guests.filter((g) => !g.calm), out: FearOut[] = [];
     for (const id of this.visits.keys()) if (!brave.some((g) => g.id === id)) this.visits.delete(id);
     for (const g of brave) {
@@ -47,7 +54,7 @@ export class FearDirector {
       if (!v) this.visits.set(g.id, (v = { since: now, tension: 0, phase: 'calm', phaseSince: now, last: -Infinity, next: 0, used: new Set(), closeDone: false, met: false, peakAt: 0 }));
       this.feel(v, g, guests, now, dt);
     }
-    for (const g of brave) this.act(this.visits.get(g.id)!, g, brave, now, out);
+    if (!hunted) for (const g of brave) this.act(this.visits.get(g.id)!, g, brave, now, out);
     this.lurk(brave, now, dt, out);
     return out;
   }
@@ -160,13 +167,7 @@ export class FearDirector {
     }
     return undefined;
   }
-  /** Whether anyone could be looking at a spot. The camera floats a few metres behind the player. */
-  watched(at: { x: number; z: number }, all: readonly Guest[]) {
-    return all.some((o) => {
-      const dx = at.x - (o.x - sin(o.gaze) * 4), dz = at.z - (o.z - cos(o.gaze) * 4), d = hypot(dx, dz);
-      return d < SIGHT && (d < 1.5 || cos(atan2(dx, dz) - o.gaze) > cos(HALF_VIEW));
-    });
-  }
+  watched = watched;
 
   /** The Watcher only ever moves while nobody looks, never stands on the path, and goes when its time is up. */
   private lurk(brave: readonly Guest[], now: number, dt: number, out: FearOut[]) {

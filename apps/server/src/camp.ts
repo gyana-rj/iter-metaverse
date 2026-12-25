@@ -1,5 +1,5 @@
 import {
-  CAMP, CHORDS, FIRE_BURNS_MS, LOG_FUEL, PHOTO_MS, REACTIONS, SEATS, TRACKS, WOODPILE, atCamp, donenessOf, inWoods, nearFire, nearSpot,
+  BRAND_MS, BRAND_USES, CAMP, CHORDS, FIRE_BURNS_MS, LOG_FUEL, PHOTO_MS, REACTIONS, SEATS, TRACKS, WOODPILE, atCamp, donenessOf, inWoods, nearFire, nearSpot,
   type CampAct, type CampDeed, type CampState, type CampThing,
 } from '@iter/shared';
 
@@ -21,7 +21,7 @@ export class Camp {
   /** What happened since it was last read; the room acts on it and empties it. */
   events: CampEvent[] = [];
   readonly seats: number[] = SEATS.map(() => 0);
-  readonly held = new Map<number, { thing: CampThing; cook: number; /** When it went over the fire, or 0. */ since: number }>();
+  readonly held = new Map<number, { thing: CampThing; cook: number; /** When it went over the fire, or 0. */ since: number; /** A burning branch: until when, and how often it still helps. */ until?: number; left?: number }>();
   private fuel = 1;
   private at = 0;
   private party: { track: number; at: number } | null = null;
@@ -41,12 +41,17 @@ export class Camp {
   /** True if the state changed and everyone should hear it. */
   act(p: Camper, act: CampAct, n: number, now: number): boolean {
     const { id } = p, seat = this.seatOf(id), item = this.held.get(id);
+    if (act === 'brand' && item?.thing === 'brand') return this.held.delete(id); // put out anywhere
     if (!inWoods(p.x) || !atCamp(p)) return false;
     const deed = (what: CampDeed, k = 0) => { this.events.push({ e: 'deed', id, what, n: k }); return false; };
     const take = (thing: CampThing) => { this.held.set(id, { thing, cook: 0, since: 0 }); return true; };
     switch (act) {
       case 'log':
         return seat < 0 && !item && nearSpot(p, WOODPILE) && take('log');
+      case 'brand':
+        if (seat >= 0 || item || !nearFire(p) || !this.fuelAt(now)) return false;
+        this.held.set(id, { thing: 'brand', cook: 0, since: 0, until: now + BRAND_MS, left: BRAND_USES });
+        return true;
       case 'feed':
         if (item?.thing !== 'log' || !nearFire(p)) return false;
         this.held.delete(id);
@@ -101,7 +106,7 @@ export class Camp {
       }
       case 'strum': return item?.thing === 'guitar' && n in CHORDS && deed('strum', n);
       case 'pass': {
-        if (!item || item.thing === 'torch') return false;
+        if (!item || item.thing === 'torch' || item.thing === 'brand') return false;
         const to = this.beside(seat).find((o) => !this.held.has(o));
         if (!to) return false;
         this.pull(id, now);
@@ -143,7 +148,13 @@ export class Camp {
     const was = this.here;
     this.here = 0;
     for (const p of players.values()) if (at(p.id)) this.here++;
-    for (const id of new Set([...this.seats, ...this.held.keys(), ...(this.vote?.ids ?? [])])) if (id && !at(id)) changed = this.leave(id, now) || changed;
+    for (const id of new Set([...this.seats, ...this.held.keys(), ...(this.vote?.ids ?? [])])) {
+      if (!id) continue;
+      const { until } = this.held.get(id) ?? {}, gone = !players.has(id) || !inWoods(players.get(id)!.x);
+      if (until && now > until) { this.held.delete(id); changed = true; }
+      else if (until && !gone) { if (!at(id)) changed = this.vote?.ids.delete(id) || changed; } // it may be carried into the forest
+      else if (!at(id)) changed = this.leave(id, now) || changed;
+    }
     if (this.vote && (this.here !== was || now > this.vote.until)) {
       changed = true;
       if (now > this.vote.until || !this.here) this.vote = null;
@@ -159,6 +170,9 @@ export class Camp {
     }
     return changed;
   }
+  brand(id: number) { return this.held.get(id)?.thing === 'brand'; }
+  /** It drove something back, and burns out after the last time. */
+  flared(id: number) { const h = this.held.get(id); if (h?.left && !--h.left) this.held.delete(id); }
   /** Gone from the camp, whatever they were doing. */
   leave(id: number, now: number): boolean {
     const had = this.held.has(id), sat = this.leaveSeat(id, now), voted = this.vote?.ids.delete(id) ?? false;
@@ -169,7 +183,7 @@ export class Camp {
   state(now: number): Omit<CampState, 'voice'> {
     return {
       fuel: Math.round(this.fuelAt(now) * 1000) / 1000, seats: [...this.seats],
-      held: [...this.held].map(([id, h]) => ({ id, thing: h.thing, cook: Math.round(h.cook + (h.since ? now - h.since : 0)), over: !!h.since })),
+      held: [...this.held].map(([id, h]) => ({ id, thing: h.thing, cook: Math.round(h.cook + (h.since ? now - h.since : 0)), over: !!h.since, ...(h.left && { left: h.left }) })),
       party: this.party && { track: this.party.track, ms: Math.round(now - this.party.at) },
       vote: this.vote && { ids: [...this.vote.ids], need: this.need(), track: this.vote.track },
       story: this.story?.id ?? 0, photo: this.photoAt ? Math.max(1, Math.round(this.photoAt - now)) : 0,

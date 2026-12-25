@@ -9,6 +9,7 @@ import {
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Camp, besideSeat } from './camp.ts';
 import { FearDirector, type Guest } from './fear.ts';
+import { HunterDirector, type Prey } from './hunter.ts';
 import { FutsalMatch } from './futsal.ts';
 import { LightTheWay } from './lightTheWay.ts';
 import { Addresses, Limiter, clientAddress } from './limiter.ts';
@@ -47,6 +48,8 @@ interface Player extends PlayerInfo {
   playing: boolean;
   /** Which way their camera points, in the woods. */
   gaze: number;
+  /** In a menu, typing or away. */
+  busy: boolean;
   /** No scares. Until they choose, everyone is calm. */
   calm: boolean;
   /** Metres a second over the last tick, and where that was. */
@@ -71,6 +74,7 @@ class Room {
   race = new GroupRace();
   wildlife = new Wildlife(Math.random, performance.now());
   fear = new FearDirector();
+  hunt = new HunterDirector();
   light = new LightTheWay();
   private wildAt = 0;
   /** Whom the Watcher reached, and when they wake at the gate: the fog needs a moment to close. */
@@ -155,20 +159,20 @@ class Room {
       if (p?.woods) place(p, TO_CAMPUS.x, 0, TO_CAMPUS.z, TO_CAMPUS.yaw);
     }
     const { changed, lit, timers, won } = this.light.tick(now, dt, people);
-    if (!people.length) return void this.fear.tick(now, dt, []);
+    if (!people.length) { this.hunt.tick(now, dt, [], [], false); this.fear.tick(now, dt, []); return; }
     for (const { id, ms } of timers) send(this.players.get(id)!.ws, { t: 'lighting', ms });
     if (lit.length) this.fear.lit();
     if (won) this.won(people, won, now);
     if (changed) this.broadcast({ t: 'light', light: this.light.state(now) }, (p) => p.woods);
     this.wildlife.tick(now, dt, people);
     this.fear.herdNear = ({ x, z, gaze }) => this.wildlife.animals.some((a) => (a.kind === 'stag' || a.kind === 'doe') && Math.hypot(a.x - x, a.z - z) < 24 && Math.cos(Math.atan2(a.x - x, a.z - z) - gaze) > 0.6);
-    for (const o of this.fear.tick(now, dt, people.map((p): Guest => ({ id: p.id, x: p.x, z: p.z, gaze: p.gaze, lantern: p.lantern, calm: p.calm })))) {
-      if (o.e === 'woken') {
-        const p = this.players.get(o.id)!;
-        send(p.ws, { t: 'woken' });
-        this.waking.set(p.id, now + WAKE_MS);
-        continue;
-      }
+    // Whoever is being carried out is left alone.
+    const guests = people.filter((p) => !this.waking.has(p.id)).map((p): Guest & Prey => ({ id: p.id, x: p.x, z: p.z, gaze: p.gaze, lantern: p.lantern, calm: p.calm, busy: p.busy, speed: p.speed, torch: this.camp.brand(p.id) }));
+    const wake = (id: number) => { send(this.players.get(id)!.ws, { t: 'woken' }); this.waking.set(id, now + WAKE_MS); };
+    const scares = this.fear.tick(now, dt, guests, !!this.hunt.hunter);
+    this.hunted(this.hunt.tick(now, dt, guests, this.light.lanterns.filter((l) => l.lit), !!this.fear.watcher), now, wake);
+    for (const o of scares) {
+      if (o.e === 'woken') { wake(o.id); continue; }
       const to = new Set(o.to);
       if (o.e === 'hush') {
         this.wildlife.hush(now + o.ms + 12_000);
@@ -182,7 +186,31 @@ class Room {
     if (now < this.wildAt) return;
     this.wildAt = now + WILD_EVERY;
     const rows = this.wildlife.rows(), w = this.fear.watcher, watcher: [number, number, number] | null = w && [round(w.x), round(w.z), round(w.yaw)];
-    for (const calm of [false, true]) this.broadcast({ t: 'wild', rows, watcher: calm ? null : watcher }, (p) => p.woods && (p.calm || !mayScare(p.x, p.z)) === calm);
+    // The Watcher is hidden from anyone at the camp; a hunter stops at its edge, and is seen from there.
+    const hunter = this.hunt.row(now);
+    for (const p of people) send(p.ws, { t: 'wild', rows, watcher: p.calm || !mayScare(p.x, p.z) ? null : watcher, hunter: p.calm ? null : hunter });
+  }
+  private hunted(events: ReturnType<HunterDirector['tick']>, now: number, wake: (id: number) => void) {
+    for (const o of events) {
+      if (o.e === 'howl') {
+        const to = new Set(o.to);
+        this.wildlife.hush(now + o.ms + 12_000);
+        this.broadcast({ t: 'hush', ms: o.ms }, (p) => to.has(p.id));
+        this.broadcast({ t: 'hunt', e: 'howl', x: round(o.x), z: round(o.z) }, (p) => to.has(p.id));
+        continue;
+      }
+      const p = this.players.get(o.id);
+      if (!p) continue; // left in the middle of it
+      if (o.e === 'woken') wake(p.id);
+      if (o.e === 'chase') send(p.ws, { t: 'hunt', e: 'chase', by: o.by });
+      if (o.e === 'flinch') { this.camp.flared(p.id); this.tellCamp(); }
+      if (o.e !== 'survived') continue;
+      send(p.ws, { t: 'hunt', e: 'survived' });
+      if (!this.profiles || !p.key) continue;
+      this.award(p, 'hunt');
+      this.profiles.survived(p.key);
+      send(p.ws, { t: 'progress', progress: this.profiles.progress(p.key, Date.now()) });
+    }
   }
   /** Everyone who has been there for a minute shares in it. */
   private won(people: Player[], { ms, group }: { ms: number; group: boolean }, now: number) {
@@ -478,7 +506,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const id = nextId++;
         player = {
           id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, ws, room, seq: 0,
-          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, lights: known.lights, gaze: spot.yaw, calm: true, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, playing: false,
+          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), camp: new Limiter(14, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000), voice: new Limiter(6, 30_000), signal: new Limiter(90, 10_000),
@@ -526,6 +554,9 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           return room.broadcast({ t: 'lantern', id: p.id, on: m.on });
         case 'gaze':
           p.gaze = m.yaw;
+          return;
+        case 'busy':
+          p.busy = m.on;
           return;
         case 'calm':
           if (m.on || p.limits.action.take()) p.calm = m.on; // asking for calm is never refused

@@ -45,6 +45,19 @@ const thud = (d: Float32Array, rate: number, rnd: Rnd, at: number, loud: number)
   for (let i = 0, from = floor(at * rate); i < long * 3 * rate && from + i < d.length; i++) d[from + i]! += loud * dull(rnd() * 2 - 1) * exp(-i / rate / long) * (rnd() < 0.16 ? 1.5 : 0.35);
 };
 
+/** Folds that flutter unevenly in a deep chest. */
+function throaty(rate: number, rnd: Rnd, long: number, base: number, peak: number) {
+  const d = empty(rate, long + 0.7), low = band(rate, 240, 2.5), high = band(rate, 760, 2.2), rough = softer(0.02);
+  let phase = 0;
+  for (let i = 0; i < long * rate; i++) {
+    const k = i / (long * rate), n = rnd() * 2 - 1, shake = rough(n) * 6, f = base * (1 + 0.5 * sin(PI * min(1, k * 1.3)) + shake * 0.5);
+    phase = (phase + f / rate) % 1;
+    const fold = exp(-phase * 7) * (1 + 0.6 * shake) + n * 0.22 * (1 - phase), open = sin(PI * k) ** 0.6;
+    d[i] = (low(fold, 200 + 180 * open) + 0.7 * high(fold, 520 + 420 * open)) * min(1, k * 8) * min(1, (1 - k) * 2.6);
+  }
+  return finish(woods(d, rate, 0.6, rnd), peak, rate, 0.02);
+}
+
 /** Played once, at a place. */
 export const SOUNDS = {
   twig(rate, rnd) {
@@ -136,6 +149,23 @@ export const SOUNDS = {
     strike(d, rate, 0.18, 0.4, [[392, 1, 0.45], [588, 0.6, 0.4], [784, 0.3, 0.3]]);
     return finish(d, 0.6, rate, 0.01);
   },
+  /** Far off: up to a long note that sinks at the end, with a second voice a little apart, as wolves do. */
+  howl(rate, rnd) {
+    const long = span(rnd, 3.4, 4.2), d = empty(rate, long + 1.8), base = span(rnd, 235, 285);
+    for (const [part, gain] of [[1, 1], [1.012, 0.4]] as const) {
+      const one = band(rate, 520, 5), two = band(rate, 1050, 7), dull = softer(0.3), air = softer(0.25);
+      let phase = 0;
+      for (let i = 0; i < long * rate; i++) {
+        const k = i / (long * rate), t = i / rate, rise = min(1, k / 0.16), f = base * part * (0.62 + 0.98 * rise * (2 - rise) - 0.55 * max(0, k - 0.72) / 0.28 * 0.6) * (1 + 0.007 * sin(TAU * 5.1 * t) * min(1, k * 4));
+        phase = (phase + f / rate) % 1;
+        const throat = (1 - 2 * phase) * 0.7 + air(rnd() * 2 - 1) * 0.2;
+        d[i]! += dull(one(throat, 420 + 260 * rise) + 0.5 * two(throat)) * gain * min(1, k * 9) * min(1, (1 - k) * 3);
+      }
+    }
+    return finish(woods(d, rate, 1.2, rnd), 0.8, rate, 0.03);
+  },
+  growl(rate, rnd) { return throaty(rate, rnd, span(rnd, 1.1, 1.6), span(rnd, 52, 64), 0.7); },
+  roar(rate, rnd) { return throaty(rate, rnd, span(rnd, 2.0, 2.6), span(rnd, 74, 88), 0.88); },
 } satisfies Record<string, Make>;
 export type Sound = keyof typeof SOUNDS | 'whistle';
 
