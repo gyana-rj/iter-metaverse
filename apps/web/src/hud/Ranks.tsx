@@ -6,7 +6,7 @@ import { useStore } from '../store.ts';
 import { Dialog } from './Modals.tsx';
 
 const TABS = ['Fastest laps', 'Top scorers', 'Hostels', 'You'] as const;
-const SLOT_NAMES: Record<Slot, string> = { pattern: 'Hoodie', cap: 'Cap', scooter: 'Scooter', celebration: 'Goal celebration', name: 'Name colour' };
+const SLOT_NAMES: Record<Slot, string> = { pattern: 'Hoodie', cap: 'Cap', scooter: 'Scooter', celebration: 'Goal celebration', name: 'Name colour', lantern: 'Lantern' };
 
 function Rows({ rows, empty }: { rows: { key: string; name: string; sub?: string; value: string }[]; empty: string }) {
   if (!rows.length) return <p className="py-6 text-center text-sm opacity-80">{empty}</p>;

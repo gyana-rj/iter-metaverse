@@ -16,11 +16,11 @@ const TOKEN = 'a1'.repeat(16);
 test('levels follow the curve, and cosmetics need theirs', () => {
   assert.deepEqual([0, 49, 50, 199, 200, 18_050].map(levelOf), [1, 1, 2, 2, 3, 20]);
   for (let l = 1; l < 30; l++) assert.ok(levelOf(levelStart(l)) === l && (l === 1 || levelOf(levelStart(l) - 1) === l - 1));
-  assert.ok(COSMETICS.length === 10 && COSMETICS.every((c) => c.level >= 2 && c.level <= 20));
-  assert.equal(canWear({ cap: 'cap-gold' }, 13), false);
-  assert.equal(canWear({ cap: 'cap-gold' }, 14), true);
-  assert.equal(canWear({ cap: 'stripes' }, 20), false, 'wrong slot');
-  assert.equal(canWear({ cap: 'crown' }, 99), false, 'no such item');
+  assert.ok(COSMETICS.length === 11 && COSMETICS.every((c) => c.light || (c.level >= 2 && c.level <= 20)));
+  assert.equal(canWear({ cap: 'cap-gold' }, 13, 0), false);
+  assert.equal(canWear({ cap: 'cap-gold' }, 14, 0), true);
+  assert.equal(canWear({ cap: 'stripes' }, 20, 0), false, 'wrong slot');
+  assert.equal(canWear({ cap: 'crown' }, 99, 0), false, 'no such item');
 });
 
 test('days and weeks turn over at midnight in India', () => {

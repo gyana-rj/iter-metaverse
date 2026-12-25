@@ -3,17 +3,20 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
   ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
-  atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istWeek, onPitch, onRoad, woodsHeight,
+  atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istDay, istWeek, onPitch, onRoad, woodsHeight,
   type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { FearDirector, type Guest } from './fear.ts';
 import { FutsalMatch } from './futsal.ts';
+import { LightTheWay } from './lightTheWay.ts';
 import { loadNotices, saveNotices } from './notices.ts';
 import { Profiles, hashToken } from './profiles.ts';
 import { GroupRace } from './race.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
 import { Trials } from './trial.ts';
+import { Wildlife } from './wildlife.ts';
 
 const MAX_PLAYERS = 60;
 /** The one permanent room; only its notices are saved to disk. */
@@ -23,6 +26,8 @@ const HEARTBEAT_MS = 15_000;
 const BOARD_EVERY = 5_000;
 /** Someone whose connection drops in the woods comes back to the same spot if they return this soon. */
 const WOODS_MEMORY_MS = 120_000;
+/** Animals and the Watcher are sent this often. */
+const WILD_EVERY = 200;
 
 /** Token bucket: `burst` actions at once, refilled over `perMs`. */
 class Limiter {
@@ -53,6 +58,14 @@ interface Player extends PlayerInfo {
   nearPitch: boolean;
   /** In the match, as of the last tick. */
   playing: boolean;
+  /** Which way their camera points, in the woods. */
+  gaze: number;
+  /** No scares. Until they choose, everyone is calm. */
+  calm: boolean;
+  /** Metres a second over the last tick, and where that was. */
+  speed: number; wasAt: [number, number];
+  /** When they came into the woods, and how often they lit all five lanterns. */
+  cameAt: number; lights: number;
   /** Hashed identity. Private: publicInfo must never copy it. */
   key: string | undefined;
 }
@@ -66,6 +79,10 @@ class Room {
   futsal = new FutsalMatch();
   trials = new Trials();
   race = new GroupRace();
+  wildlife = new Wildlife(Math.random, performance.now());
+  fear = new FearDirector();
+  light = new LightTheWay();
+  private wildAt = 0;
   counts: Counts = { futsal: 0, 'race-start': 0 };
   name: string;
   /** Where people were when their connection dropped in the woods, by hashed identity. */
@@ -91,6 +108,7 @@ class Room {
       }
     this.tickFutsal(now);
     this.tickRace(now);
+    this.tickWoods(now);
     const futsal = this.futsal.humans.length, race = new Set([...this.race.ids, ...this.trials.riding]).size;
     if (futsal !== this.counts.futsal || race !== this.counts['race-start']) this.broadcast({ t: 'counts', counts: (this.counts = { futsal, 'race-start': race }) });
     // Campus and woods each hear only about their own.
@@ -107,6 +125,61 @@ class Room {
     if (!levelUp) return;
     p.level = level;
     this.broadcast({ t: 'level', id: p.id, level });
+  }
+  /** Animals, scares and lanterns. Costs nothing while nobody is in there. */
+  private tickWoods(now: number) {
+    const people = [...this.players.values()].filter((p) => p.woods), dt = 1 / TICK_HZ;
+    for (const p of people) {
+      p.speed = Math.hypot(p.x - p.wasAt[0], p.z - p.wasAt[1]) / dt;
+      p.wasAt = [p.x, p.z];
+    }
+    const { changed, lit, timers, won } = this.light.tick(now, dt, people);
+    if (!people.length) return void this.fear.tick(now, dt, []);
+    for (const { id, ms } of timers) send(this.players.get(id)!.ws, { t: 'lighting', ms });
+    if (lit.length) this.fear.lit();
+    if (won) this.won(people, won, now);
+    if (changed) this.broadcast({ t: 'light', light: this.light.state(now) }, (p) => p.woods);
+    this.wildlife.tick(now, dt, people);
+    this.fear.herdNear = ({ x, z, gaze }) => this.wildlife.animals.some((a) => (a.kind === 'stag' || a.kind === 'doe') && Math.hypot(a.x - x, a.z - z) < 24 && Math.cos(Math.atan2(a.x - x, a.z - z) - gaze) > 0.6);
+    for (const o of this.fear.tick(now, dt, people.map((p): Guest => ({ id: p.id, x: p.x, z: p.z, gaze: p.gaze, lantern: p.lantern, calm: p.calm })))) {
+      if (o.e === 'woken') {
+        const p = this.players.get(o.id)!;
+        send(p.ws, { t: 'woken' });
+        place(p, TO_CAMPUS.x, 0, TO_CAMPUS.z, TO_CAMPUS.yaw);
+        continue;
+      }
+      const to = new Set(o.to);
+      if (o.e === 'hush') {
+        this.wildlife.hush(now + o.ms + 12_000);
+        this.broadcast({ t: 'hush', ms: o.ms }, (p) => to.has(p.id));
+        continue;
+      }
+      // The deer look past the player, at whatever is behind them.
+      if (o.kind === 'deer') { const p = this.players.get(o.to[0]!)!; this.wildlife.stare(p.x - Math.sin(p.gaze) * 9, p.z - Math.cos(p.gaze) * 9, now + 7000); }
+      this.broadcast({ t: 'scare', kind: o.kind, x: round(o.x), z: round(o.z) }, (p) => to.has(p.id));
+    }
+    if (now < this.wildAt) return;
+    this.wildAt = now + WILD_EVERY;
+    const rows = this.wildlife.rows(), w = this.fear.watcher, watcher: [number, number, number] | null = w && [round(w.x), round(w.z), round(w.yaw)];
+    for (const calm of [false, true]) this.broadcast({ t: 'wild', rows, watcher: calm ? null : watcher }, (p) => p.woods && p.calm === calm);
+  }
+  /** Everyone who has been there for a minute shares in it. */
+  private won(people: Player[], { ms, group }: { ms: number; group: boolean }, now: number) {
+    for (const p of people) {
+      if (now - p.cameAt < Math.min(60_000, ms)) continue;
+      p.survivor = istDay(Date.now());
+      this.broadcast({ t: 'survivor', id: p.id, day: p.survivor });
+      if (!this.profiles || !p.key) continue;
+      this.award(p, 'light');
+      const first = this.profiles.lit(p.key, ms, group);
+      p.lights++;
+      if (first) this.wear(p, { ...p.look, lantern: 'lantern-green' });
+      send(p.ws, { t: 'progress', progress: this.profiles.progress(p.key, Date.now()) });
+    }
+  }
+  /** What someone who just came in has to know. */
+  welcomeToWoods(p: Player) {
+    if (this.light.lanterns.length) send(p.ws, { t: 'light', light: this.light.state(performance.now()) });
   }
   wear(p: Player, look: Player['look']) {
     p.look = look;
@@ -198,7 +271,7 @@ class Room {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, woods, lantern });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -216,10 +289,12 @@ function legalMove(p: Player, x: number, y: number, z: number): boolean {
 
 function place(p: Player, x: number, y: number, z: number, yaw: number) {
   const woods = inWoods(x), crossed = woods !== p.woods;
-  Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1 });
+  Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1, wasAt: [x, z] });
+  if (crossed && woods) Object.assign(p, { cameAt: performance.now(), gaze: yaw });
   // Said before the move itself, so nobody is drawn in the wrong place.
   if (crossed) p.room.broadcast({ t: 'place', id: p.id, woods });
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
+  if (crossed && woods) p.room.welcomeToWoods(p);
 }
 
 /** Through the Back Gate, either way. Scooters, matches and races stay on campus. */
@@ -306,13 +381,13 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         }
         rooms.set(room.name, room); // in case that emptied it
         if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', code: 'full', message: 'This room is full' });
-        const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel };
+        const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel, lights: 0, survivor: undefined };
         const gate = ZONES.find((z) => z.id === 'main-gate')!, back = key ? room.lostInWoods.get(key) : undefined;
         if (key) room.lostInWoods.delete(key);
         const spot = back && back.until > now ? back : { x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0 };
         player = {
           id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, ws, room, seq: 0,
-          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, nearPitch: false, playing: false,
+          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, lights: known.lights, gaze: spot.yaw, calm: true, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000),
@@ -328,6 +403,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           race: room.race.state(performance.now()), record: room.trials.record,
           board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts,
         });
+        if (player.woods) room.welcomeToWoods(player);
         if (known.hostel !== m.hostel) send(ws, { t: 'error', code: 'locked', message: `You have points for ${known.hostel} this week, so you stay there until Monday` });
         return;
       }
@@ -347,6 +423,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (!p.limits.action.take()) return;
           p.lantern = m.on;
           return room.broadcast({ t: 'lantern', id: p.id, on: m.on });
+        case 'gaze':
+          p.gaze = m.yaw;
+          return;
+        case 'calm':
+          if (p.limits.action.take()) p.calm = m.on;
+          return;
         case 'emote':
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
           return;
@@ -382,7 +464,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           return;
         case 'look':
           if (!p.limits.action.take()) return tooFast('Slow down a little');
-          if (!canWear(m.look, p.level)) return send(ws, { t: 'error', code: 'invalid', message: 'You have not unlocked that yet' });
+          if (!canWear(m.look, p.level, p.lights)) return send(ws, { t: 'error', code: 'invalid', message: 'You have not unlocked that yet' });
           return room.wear(p, m.look);
         case 'race':
           if (!p.limits.action.take() || !atStart(p.x, p.z)) return;

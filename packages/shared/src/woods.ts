@@ -179,6 +179,8 @@ export const fromBackGate = (x: number, z: number) => ({ out: (x - BACK_GATE.x) 
 const beforeGate = (out: number, s: number) => ({ x: BACK_GATE.x + gs * out + gc * s, z: BACK_GATE.z + gc * out - gs * s });
 /** Where you come out on each side, and which way you face. */
 export const TO_CAMPUS = { ...beforeGate(4, OPEN_LEAF.s), yaw: BACK_GATE.yaw };
+/** Fast travel stops here, facing the gate: also the way out of the woods. */
+export const BACK_GATE_STOP = { ...beforeGate(9.5, OPEN_LEAF.s), yaw: BACK_GATE.yaw };
 export const TO_WOODS = { x: WOODS_GATE.x + 6.6, z: WOODS_GATE.z, yaw: Math.PI / 2 };
 /** True on the line between the two places. */
 export function atCrossing(x: number, z: number): boolean {

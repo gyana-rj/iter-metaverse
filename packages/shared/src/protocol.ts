@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
+import type { LightState, Scare, WildRow } from './wild.ts';
 
 export const WALK_SPEED = 5.5;
 export const SPRINT_SPEED = 11;
@@ -51,13 +52,15 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
   z.object({ t: z.literal('ride'), on: z.boolean() }),
   z.object({ t: z.literal('lantern'), on: z.boolean() }),
+  z.object({ t: z.literal('calm'), on: z.boolean() }), // calm mode in the woods: no scares
+  z.object({ t: z.literal('gaze'), yaw: num }), // where the camera points, only sent in the woods
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
@@ -94,6 +97,15 @@ export type ServerMessage =
   | { t: 'correct'; seq: number; x: number; y: number; z: number; yaw: number }
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
+  /** Where the animals are, and the Watcher for those who may see it. */
+  | { t: 'wild'; rows: WildRow[]; watcher: [x: number, z: number, yaw: number] | null }
+  | { t: 'scare'; kind: Scare; x: number; z: number }
+  | { t: 'hush'; ms: number }
+  | { t: 'woken' }
+  | { t: 'light'; light: LightState }
+  /** Standing still at an old lantern: time left until it burns, or 0 when that stops. */
+  | { t: 'lighting'; ms: number }
+  | { t: 'survivor'; id: number; day: number }
   | { t: 'emote'; id: number; emote: EmoteId }
   | { t: 'chat'; id: number; name: string; text: string }
   | { t: 'notices'; notices: Notice[] }

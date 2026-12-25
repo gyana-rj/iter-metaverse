@@ -12,6 +12,8 @@ interface Career {
   /** League points earned in `week`. Older weeks count as zero. */
   week: number; points: number;
   day: number; today: Partial<Record<Feat, number>>;
+  /** Light the Way. Missing in files from before the woods. */
+  lights?: number; solo?: number; group?: number;
 }
 export const SAVE_EVERY = 5_000;
 const TOP = 10;
@@ -23,7 +25,7 @@ const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >
 function isCareer(c: Partial<Career> | null): c is Career {
   return !!c && typeof c === 'object' && typeof c.name === 'string' && HOSTELS.includes(c.hostel as Hostel)
     && [c.xp, c.goals, c.wins, c.relics, c.week, c.points, c.day].every(count) && (c.bestLap === null || count(c.bestLap))
-    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object';
+    && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group].every((n) => n === undefined || count(n));
 }
 const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
 
@@ -51,15 +53,16 @@ export class Profiles {
   }
 
   /** Looks a player up when they join. A hostel that already has points from them this week stays theirs until Monday. */
-  join(key: string, p: { name: string; hostel: Hostel }, now: number): { level: number; look: Look; hostel: Hostel } {
+  join(key: string, p: { name: string; hostel: Hostel }, now: number): { level: number; look: Look; hostel: Hostel; lights: number; survivor?: number } {
     const c = this.careers.get(key);
-    if (!c) return { level: 1, look: {}, hostel: p.hostel };
+    if (!c) return { level: 1, look: {}, hostel: p.hostel, lights: 0 };
     const hostel = this.points(c, now) > 0 ? c.hostel : p.hostel, level = levelOf(c.xp);
     if (c.name !== p.name || c.hostel !== hostel) {
       Object.assign(c, { name: p.name, hostel });
       this.touch();
     }
-    return { level, look: canWear(c.look, level) ? c.look : {}, hostel };
+    const lights = c.lights ?? 0;
+    return { level, look: canWear(c.look, level, lights) ? c.look : {}, hostel, lights, ...(c.day === istDay(now) && c.today.light && { survivor: c.day }) };
   }
 
   /** Adds XP for something the server saw happen. `lapMs` goes with a lap, which may also be a personal best. */
@@ -67,7 +70,7 @@ export class Profiles {
     const c = this.careers.get(key) ?? this.create(key, p), before = levelOf(c.xp), week = istWeek(now), day = istDay(now);
     if (c.week !== week) Object.assign(c, { week, points: 0, hostel: p.hostel });
     if (c.day !== day) Object.assign(c, { day, today: {} });
-    let xp: number = XP[feat];
+    let xp: number = feat === 'light' && c.today.light ? 0 : XP[feat]; // once a day
     if (feat === 'goal') c.goals++;
     if (feat === 'win') c.wins++;
     if (feat === 'relic') c.relics++;
@@ -81,6 +84,15 @@ export class Profiles {
     this.touch();
     const level = levelOf(c.xp);
     return { level, levelUp: level > before };
+  }
+
+  /** All five lanterns lit, after the award. True the first time ever. */
+  lit(key: string, ms: number, group: boolean): boolean {
+    const c = this.careers.get(key)!, kind = group ? 'group' : 'solo';
+    c.lights = (c.lights ?? 0) + 1;
+    c[kind] = Math.min(c[kind] ?? Infinity, ms);
+    this.touch();
+    return c.lights === 1;
   }
 
   wear(key: string, look: Look) {
@@ -98,7 +110,7 @@ export class Profiles {
   progress(key: string, now: number): Progress {
     const c = this.careers.get(key), today = c?.day === istDay(now) ? c.today : {};
     return {
-      xp: c?.xp ?? 0, level: levelOf(c?.xp ?? 0), goals: c?.goals ?? 0, wins: c?.wins ?? 0, relics: c?.relics ?? 0, bestLap: c?.bestLap ?? null, look: c?.look ?? {},
+      xp: c?.xp ?? 0, level: levelOf(c?.xp ?? 0), goals: c?.goals ?? 0, wins: c?.wins ?? 0, relics: c?.relics ?? 0, bestLap: c?.bestLap ?? null, look: c?.look ?? {}, lights: c?.lights ?? 0,
       today: challengesFor(istDay(now)).map(({ feat, need, text }) => ({ text, need, done: Math.min(need, today[feat] ?? 0) })),
     };
   }
@@ -109,7 +121,9 @@ export class Profiles {
       const scores = all.filter((c) => c.hostel === hostel).map((c) => this.points(c, now)).filter((n) => n > 0).sort((a, b) => b - a);
       return { hostel, players: scores.length, points: Math.round((scores.slice(0, LEAGUE_TOP).reduce((s, n) => s + n, 0) / LEAGUE_TOP) * 10) / 10 };
     });
+    const times = (kind: 'solo' | 'group') => all.filter((c) => c[kind] !== undefined).sort((a, b) => a[kind]! - b[kind]!).slice(0, TOP).map((c) => ({ name: c.name, hostel: c.hostel, ms: c[kind]! }));
     return {
+      solo: times('solo'), group: times('group'),
       laps: all.filter((c) => c.bestLap !== null).sort((a, b) => a.bestLap! - b.bestLap!).slice(0, TOP).map((c) => ({ name: c.name, hostel: c.hostel, ms: c.bestLap! })),
       scorers: all.filter((c) => c.goals > 0).sort((a, b) => b.goals - a.goals).slice(0, TOP).map((c) => ({ name: c.name, hostel: c.hostel, goals: c.goals })),
       hostels: hostels.filter((h) => h.points > 0).sort((a, b) => b.points - a.points),

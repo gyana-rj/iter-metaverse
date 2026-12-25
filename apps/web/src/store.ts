@@ -72,7 +72,7 @@ export const useStore = create<State>(() => ({
   record: null,
   ghost: 'mine',
   race: { phase: 'idle', remainMs: 0, racers: [], endsAt: 0 },
-  board: { laps: [], scorers: [], hostels: [] },
+  board: { laps: [], scorers: [], hostels: [], solo: [], group: [] },
   counts: { futsal: 0, 'race-start': 0 },
   guide: null,
   progress: null,
