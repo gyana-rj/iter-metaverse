@@ -16,10 +16,11 @@ const TOKEN = 'a1'.repeat(16);
 test('levels follow the curve, and cosmetics need theirs', () => {
   assert.deepEqual([0, 49, 50, 199, 200, 18_050].map(levelOf), [1, 1, 2, 2, 3, 20]);
   for (let l = 1; l < 30; l++) assert.ok(levelOf(levelStart(l)) === l && (l === 1 || levelOf(levelStart(l) - 1) === l - 1));
-  assert.ok(COSMETICS.length === 11 && COSMETICS.every((c) => c.light || (c.level >= 2 && c.level <= 20)));
+  assert.ok(COSMETICS.length === 14 && COSMETICS.every((c) => c.light || c.buy || (c.level >= 2 && c.level <= 20)));
   assert.equal(canWear({ cap: 'cap-gold' }, 13, 0), false);
   assert.equal(canWear({ cap: 'cap-gold' }, 14, 0), true);
   assert.equal(canWear({ cap: 'stripes' }, 20, 0), false, 'wrong slot');
+  assert.deepEqual([[], ['shades']].map((own) => canWear({ shades: 'shades' }, 20, 1, own)), [false, true], 'bought, not earned');
   assert.equal(canWear({ cap: 'crown' }, 99, 0), false, 'no such item');
 });
 
@@ -132,12 +133,13 @@ test('tokens stay secret, XP cannot be claimed, locked cosmetics are refused, an
   assert.ok(!readFileSync(f, 'utf8').includes(TOKEN), 'only the hash is on disk');
 });
 
-test('other rooms show your level but save nothing', async () => {
+test('other rooms show your level but save nothing except the day\'s coins, which all rooms share', async () => {
   const f = file(), s = await startServer({ openGate: true, port: 0, profilesFile: f });
   const a = await enter(s.port, TOKEN, 'friends');
   assert.equal(a.welcome.progress?.xp, 0);
   a.say({ t: 'look', look: {} });
   await a.wait((m) => m.t === 'look');
   s.close();
-  assert.ok(!existsSync(f));
+  const saved = JSON.parse(readFileSync(f, 'utf8'));
+  assert.deepEqual([saved.players, saved.record, Object.values(saved.purses).map((q) => (q as { coins: number }).coins)], [{}, null, [100]]);
 });

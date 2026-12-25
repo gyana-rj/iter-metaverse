@@ -23,7 +23,7 @@ type Look = readonly [near: THREE.BufferGeometry, far: THREE.BufferGeometry];
 /** Ten different students, each dressed once and shared by everyone who looks like that. */
 const wardrobe = new Map<number, Look>();
 const PATTERNS = [undefined, 'stripes', undefined, 'checks', undefined] as const, CAPS = ['cap-red', 'cap-gold'] as const;
-function lookOf(kit: Kit, id: number): Look {
+export function lookOf(kit: Kit, id: number): Look {
   const n = Math.abs(id) % 10, pattern = PATTERNS[n % 5], cap = n % 5 === 2 ? CAPS[n % 2] : undefined;
   const outfit = { id: n, color: HOODIE_COLORS[(n * 3 + 1) % HOODIE_COLORS.length]!, hair: HAIR_STYLES[(n * 2 + (n >> 1)) % HAIR_STYLES.length]!, skin: SKIN_TONES[(n * 3) % SKIN_TONES.length]!, look: { ...(pattern && { pattern }), ...(cap && { cap }) } };
   if (!wardrobe.has(n)) wardrobe.set(n, [dress(kit, outfit, false), dress(kit, outfit, true)]);
@@ -31,7 +31,7 @@ function lookOf(kit: Kit, id: number): Look {
 }
 
 /** A body on the student's skeleton whose pose is decided every frame. */
-function useFigure(kit: Kit, [near, far]: Look, body: Body, seed: number, size: readonly [number, number], shown: RefObject<boolean>, pose: (p: Pose, now: number, dt: number) => Pose) {
+export function useFigure(kit: Kit, [near, far]: Look, body: Body, seed: number, size: readonly [number, number], shown: RefObject<boolean>, pose: (p: Pose, now: number, dt: number) => Pose) {
   const rig = useMemo(() => new Rig(kit), [kit]), mesh = useMemo(() => ({ near: rig.mesh(near, cloth), far: rig.mesh(far, cloth) }), [rig, near, far]);
   useEffect(() => () => { rig.root.remove(mesh.near, mesh.far); }, [rig, mesh]);
   useEffect(() => () => rig.skeleton.dispose(), [rig]);
@@ -56,7 +56,7 @@ export const phones = new Map<number, { at: THREE.Vector3; yaw: number }>();
 export const standing = new Map<number, Body>();
 
 /** What a waiting student does with their time. */
-function pastime(p: Pose, id: number, now: number): { pose: Pose; phone: boolean } {
+export function pastime(p: Pose, id: number, now: number): { pose: Pose; phone: boolean } {
   const t = now / 1000 + Math.abs(id) * 3.7, turn = Math.floor(t / 9), what = (Math.abs(id) + turn) % 4, k = Math.min(1, (t % 9) / 0.5, (9 - (t % 9)) / 0.5);
   if (what === 0) return { pose: { ...p, armRx: p.armRx - 0.72 * k, armRz: p.armRz + 0.1 * k, armRy: 0.3 * k, elbowR: p.elbowR + 1.25 * k, nod: p.nod + 0.38 * k }, phone: k > 0.6 };
   if (what === 1) { const s = Math.sin(t * 3.1) * Math.sin(t * 1.3); return { pose: { ...p, look: p.look + 0.75 * k, twist: p.twist + 0.4 * k, armRx: p.armRx - (0.55 + 0.2 * s) * k, elbowR: p.elbowR + (0.95 + 0.3 * s) * k }, phone: false }; }

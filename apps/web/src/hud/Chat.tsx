@@ -58,10 +58,10 @@ export function Chat() {
     el.blur();
   };
   if (!open)
-    return <button className={`glass absolute left-3 z-10 rounded-xl px-3 py-2 text-sm ${touch ? 'top-30' : 'bottom-18 xl:bottom-3'}`} onClick={() => setOpen(true)}>Chat</button>;
+    return <button className={`glass absolute left-3 z-10 rounded-xl px-3 py-2 text-sm ${touch ? 'top-33' : 'bottom-18 xl:bottom-3'}`} onClick={() => setOpen(true)}>Chat</button>;
   const tab = (on: boolean, label: string) => <button type="button" role="tab" aria-selected={camp === on} className={`rounded-lg px-2 py-0.5 ${camp === on ? 'bg-marigold font-semibold text-ink' : 'bg-stone/10'}`} onClick={() => setWants(on)}>{label}{camp !== on && unread && <span aria-label="new messages" className="ml-1 inline-block size-1.5 rounded-full bg-marigold align-middle" />}</button>;
   return (
-    <section ref={panel} aria-label="Chat" className={`glass absolute left-3 rounded-xl p-2 text-sm ${touch ? 'z-20 !bg-ink' : 'z-10 bottom-18 xl:bottom-3'} ${keyboard ? 'top-1 w-[calc(100vw-1.5rem)] short:w-[56vw]' : `w-72 max-w-[calc(100vw-10.5rem)] ${touch ? 'top-30 short:top-3' : ''}`}`}>
+    <section ref={panel} aria-label="Chat" className={`glass absolute left-3 rounded-xl p-2 text-sm ${touch ? 'z-20 !bg-ink' : 'z-10 bottom-18 xl:bottom-3'} ${keyboard ? 'top-1 w-[calc(100vw-1.5rem)] short:w-[56vw]' : `w-72 max-w-[calc(100vw-10.5rem)] ${touch ? 'top-33 short:top-3' : ''}`}`}>
       <div className="flex w-full items-center gap-1 px-1 pb-1">
         {atCamp ? <div role="tablist" className="flex gap-1">{tab(true, 'Camp')}{tab(false, 'Everyone')}</div> : <span>Chat</span>}
         <button type="button" className="ml-auto cursor-pointer px-1 text-xs opacity-80" onClick={() => setOpen(false)} aria-expanded>Hide</button>

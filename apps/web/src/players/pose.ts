@@ -148,3 +148,16 @@ export function step(m: Motion, body: Body, id: number, dt: number, now: number)
   const w = m.fade ? ease(0, 1, (now - m.since) / 1000 / m.fade) : 1;
   return (m.shown = w < 1 ? mix(m.from, p, w) : p);
 }
+
+/** Something from a shop in the right hand; the left hand feeds the mouth, and fans it after a spicy one. */
+export function holding(p: Pose, body: Body, now: number): Pose {
+  const t = (now - (body.bite?.at ?? -Infinity)) / 1000, flat = body.goods?.left !== undefined;
+  let out: Pose = { ...p, armRx: (flat ? -0.62 : -0.8) + p.armRx * 0.12, armRz: -0.12, armRy: 0.15, elbowR: flat ? 1.0 : 1.05 };
+  if (t < 1) { const k = ease(0, 0.35, t) * (1 - ease(0.65, 1, t)), dip = ease(0, 0.18, t) * (1 - ease(0.18, 0.4, t)); out = { ...out, armLx: p.armLx + (-1.1 + 0.25 * dip - p.armLx) * k, armLz: p.armLz + (0.05 - p.armLz) * k, armLy: (-0.6 - 0.45 * dip) * k, elbowL: p.elbowL + (2.25 - 1.15 * dip - p.elbowL) * k, nod: p.nod + 0.16 * k }; }
+  return out;
+}
+/** Their mouth burns: a hand waves in front of it. */
+export function fanning(p: Pose, body: Body, now: number): Pose {
+  const t = (now - body.bite!.at) / 1000, k = ease(0.9, 1.15, t) * (1 - ease(2.9, 3.2, t)), w = sin(t * 26);
+  return { ...p, armLx: p.armLx + (-1.0 - p.armLx) * k, armLz: p.armLz + (0.12 - p.armLz) * k, armLy: (-0.45 + 0.28 * w) * k, elbowL: p.elbowL + (1.95 + 0.12 * w - p.elbowL) * k, nod: p.nod - 0.16 * k, look: p.look * (1 - k), bend: p.bend - 0.05 * k };
+}

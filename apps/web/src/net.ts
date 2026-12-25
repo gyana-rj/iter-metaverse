@@ -1,9 +1,10 @@
-import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type Goods, type ItemId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { heardClock, wantedClock } from './clock.ts';
 import { clap, clink, strum } from './camp/sound.ts';
 import { heardFee, heardLines } from './fees/state.ts';
+import { heardBite, heardCounter, heardGoods, heardIce } from './shops/state.ts';
 import { heardGate } from './gate/state.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
@@ -16,6 +17,7 @@ import { beasts, heardHush, heardScare, heardWild, still } from './woods/wild.ts
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
   /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
+  /** From one of the shops, in the right hand or both arms. */ goods?: Goods | undefined; /** The last piece they ate. */ bite?: { at: number; item: ItemId };
   /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number }; /** An ID card in their hand: for a guard, or for friends. */ card?: { from: number; to: number; pass: Pass; check: boolean } }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
@@ -90,6 +92,7 @@ const unseen = (r: Remote) => { Object.assign(r, { y: -99, snaps: [] }); };
 function addRemote(p: PlayerInfo) {
   const r = remote(p.x, p.y, p.z, p.yaw, p.anim, p.riding);
   r.lantern = p.lantern;
+  r.goods = p.goods;
   remotes.set(p.id, r);
 }
 function pushSnap(r: Remote | undefined, t: number, [, x, y, z, yaw, anim, riding]: SnapRow) {
@@ -114,6 +117,7 @@ function handle(m: ServerMessage) {
         else addRemote(p);
       me.seq = 0;
       me.riding = false;
+      me.goods = m.players.find((p) => p.id === m.id)?.goods;
       me.lantern = true;
       me.cleared = !!m.players.find((p) => p.id === m.id)?.pass;
       heardBusy();
@@ -147,6 +151,16 @@ function handle(m: ServerMessage) {
       if (r) unseen(r);
       return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, woods: m.woods } : p)) });
     }
+    case 'wallet':
+      return set({ wallet: { coins: m.coins, own: m.own } });
+    case 'goods':
+      return heardGoods(m);
+    case 'bite':
+      return heardBite(m);
+    case 'counter':
+      return heardCounter(m);
+    case 'ice':
+      return heardIce(m.blocks);
     case 'gate':
       return heardGate(m);
     case 'fees':

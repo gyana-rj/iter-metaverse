@@ -10,12 +10,12 @@ export const levelOf = (xp: number) => Math.floor(Math.sqrt(xp / 50)) + 1;
 /** XP at which a level begins. */
 export const levelStart = (level: number) => 50 * (level - 1) ** 2;
 
-export const SLOTS = ['pattern', 'cap', 'scooter', 'celebration', 'name', 'lantern'] as const;
+export const SLOTS = ['pattern', 'cap', 'scooter', 'celebration', 'name', 'lantern', 'clip', 'shades', 'bindi'] as const;
 export type Slot = (typeof SLOTS)[number];
 /** What you are wearing: cosmetic ids by slot. */
 export type Look = Partial<Record<Slot, string>>;
 /** `value` is a colour, or an emote number for celebrations. */
-export const COSMETICS: readonly { id: string; slot: Slot; label: string; level: number; value: string; /** Earned by lighting all five lanterns, not by level. */ light?: true }[] = [
+export const COSMETICS: readonly { id: string; slot: Slot; label: string; level: number; value: string; /** Earned by lighting all five lanterns, not by level. */ light?: true; /** Bought at GAYATRI; the id is the item's. */ buy?: true }[] = [
   { id: 'stripes', slot: 'pattern', label: 'Striped hoodie', level: 2, value: '#fffaf0' },
   { id: 'cap-red', slot: 'cap', label: 'Red cap', level: 3, value: '#c23a34' },
   { id: 'scooter-teal', slot: 'scooter', label: 'Teal scooter', level: 4, value: '#1f8f8a' },
@@ -27,10 +27,13 @@ export const COSMETICS: readonly { id: string; slot: Slot; label: string; level:
   { id: 'spin', slot: 'celebration', label: 'Spin after goals', level: 17, value: '4' },
   { id: 'name-gold', slot: 'name', label: 'Gold name', level: 20, value: '#ffd23f' },
   { id: 'lantern-green', slot: 'lantern', label: 'Green lantern', level: 1, value: '#7dff8f', light: true },
+  { id: 'clip', slot: 'clip', label: 'Hair clip', level: 1, value: '#f2557f', buy: true },
+  { id: 'shades', slot: 'shades', label: 'Sunglasses', level: 1, value: '#14161a', buy: true },
+  { id: 'bindi', slot: 'bindi', label: 'Bindi', level: 1, value: '#b3142c', buy: true },
 ];
 export const cosmetic = (look: Look, slot: Slot) => COSMETICS.find((c) => c.slot === slot && c.id === look[slot]);
 /** True when every item exists, sits in the right slot and has been unlocked. */
-export const canWear = (look: Look, level: number, lights: number) => SLOTS.every((s) => { const c = cosmetic(look, s); return look[s] === undefined || (!!c && c.level <= level && (!c.light || lights > 0)); });
+export const canWear = (look: Look, level: number, lights: number, own: readonly string[] = []) => SLOTS.every((s) => { const c = cosmetic(look, s); return look[s] === undefined || (!!c && c.level <= level && (!c.light || lights > 0) && (!c.buy || own.includes(c.id))); });
 
 const DAY_MS = 86_400_000, IST_MS = 5.5 * 3_600_000; // India has no daylight saving
 /** Days since 1970 by the calendar in Asia/Kolkata. */

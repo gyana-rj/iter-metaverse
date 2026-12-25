@@ -11,6 +11,7 @@ import { Guide, Stretch } from './Guide.tsx';
 import { LineStatus } from './FeeSlip.tsx';
 import { GuardSpeech, ShowMyId } from './IdCard.tsx';
 import { Minimap } from './Minimap.tsx';
+import { Coins, OrderStatus, ShopModals } from './ShopMenu.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
@@ -63,6 +64,7 @@ function TopLeft() {
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
         {status === 'online' ? <button className="-my-1 cursor-pointer py-1 underline decoration-dotted underline-offset-2" aria-label={`${count} online, show players`} onClick={() => set({ modal: 'people' })}>{count} online</button> : 'Reconnecting'}
+        <Coins />
       </p>
       <Clock />
       <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
@@ -193,9 +195,11 @@ export function Hud() {
           <Prompts />
           <GuardSpeech />
           <LineStatus />
+          <OrderStatus />
         </div>
       )}
       {joined && <Modals />}
+      {joined && <ShopModals />}
       {message && !(touch && joined) && <p role="alert" className="glass pointer-events-none absolute bottom-44 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-center text-sm">{message}</p>}
     </>
   );

@@ -1,8 +1,9 @@
 import { istDay, istMinute, istStart } from './progress.ts';
+import type { ShopId } from './shops.ts';
 
 /**
  * The campus day, by the clock in Asia/Kolkata and the sun over Bhubaneswar. The server owns the time (`ClockState`);
- * everything that follows it, now the light and later shops, crowds and buses, reads its hours from here.
+ * everything that follows it, now the light and the shops, later crowds and buses, reads its hours from here.
  */
 export interface ClockState { /** Campus time, in ms since 1970. */ now: number; /** Campus seconds in a real second: 1, except while developing. */ speed: number }
 
@@ -58,4 +59,24 @@ const WEEKDAYS = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday
 export function clockText(now: number): { day: string; time: string } {
   const m = Math.floor(istMinute(now)), h = Math.floor(m / 60);
   return { day: WEEKDAYS[istDay(now) % 7]!, time: `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} IST` };
+}
+
+/** When each shop is open, in minutes after midnight. */
+export const HOURS: Record<ShopId, readonly [from: number, to: number]> = { dahi: [9 * 60, 20 * 60], books: [9 * 60, 20 * 60], gayatri: [9 * 60, 20 * 60], momos: [16 * 60, 21 * 60] };
+export const isOpen = (id: ShopId, now: number) => { const m = istMinute(now); return m >= HOURS[id][0] && m < HOURS[id][1]; };
+/** "4 PM" */
+export const hourText = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}${minute % 60 ? `:${String(minute % 60).padStart(2, '0')}` : ''} ${minute < 720 ? 'AM' : 'PM'}`;
+
+const TURN = 38_000;
+/**
+ * The campus students in a shop's line, worked out from the time so that everybody sees the same ones: `n` names a visitor and `place` 0 is the counter.
+ * They only make the shop look busy. The server's line holds nothing but players, so nobody ever waits for them.
+ */
+export function customersAt(id: ShopId, now: number): { n: number; place: number }[] {
+  const seed = id.length * 7_919, first = Math.floor((now + seed) / TURN), out: { n: number; place: number }[] = [];
+  for (let n = first - 3; n <= first; n++) {
+    const come = n * TURN - seed + ((n * 2_654_435 + seed) % 14_000), go = (n + 2) * TURN - seed;
+    if (now >= come && now < go && isOpen(id, come) && isOpen(id, go)) out.push({ n, place: out.length });
+  }
+  return out;
 }

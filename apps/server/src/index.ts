@@ -2,14 +2,16 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
-  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inFeeHall, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
-  istStart, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Notice, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
+  ANIM, CAMP, CARRY_SPEED, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, REACH, SCOOTER, SHOPS, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
+  MOST_BLOCKS, HOURS, atCamp, atCounter, atCrossing, atStart, canMount, canWear, gridSpot, hourText, inFeeHall, isOpen, itemOf, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
+  istStart, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Goods, type Notice, type ItemId, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Camp, besideSeat } from './camp.ts';
+import { Counters, type Order } from './counters.ts';
 import { FeeHall } from './fees.ts';
 import { FearDirector, type Guest } from './fear.ts';
+import { Ice } from './ice.ts';
 import { HunterDirector, type Prey } from './hunter.ts';
 import { FutsalMatch } from './futsal.ts';
 import { GateCheck } from './gate.ts';
@@ -65,7 +67,12 @@ interface Player extends PlayerInfo {
   /** Names this person for moderation: the key, or `#id` without one. Private too. */
   who: string;
   admin: boolean;
+  /** Who already took a momo from the plate they hold. */
+  shared: Set<number>;
 }
+
+/** What the shops need from the server around a room. */
+interface Office { bank: Profiles; /** Campus time. */ hour: () => number; /** Real time. */ now: () => number; /** Puts a notice up, or says why not. */ post: (p: Player, text: string, poster?: true) => boolean }
 
 class Room {
   players = new Map<number, Player>();
@@ -86,6 +93,9 @@ class Room {
   camp = new Camp();
   gate = new GateCheck();
   fees = new FeeHall();
+  counters = new Counters();
+  ice = new Ice();
+  private office: Office;
   /** Null when this server has no voice chat. */
   voice: Voice | null;
   /** The last chat lines, in case someone is reported. */
@@ -98,8 +108,9 @@ class Room {
   private profiles: Profiles | undefined;
   /** Remembers who was let in at the gate, in every room. */
   private letIn: (key: string, pass: Pass) => void;
-  constructor(name: string, timings: typeof RUSH_TIMINGS, voice: boolean, letIn: (key: string, pass: Pass) => void, profiles?: Profiles) {
+  constructor(name: string, timings: typeof RUSH_TIMINGS, voice: boolean, letIn: (key: string, pass: Pass) => void, office: Office, profiles?: Profiles) {
     this.letIn = letIn;
+    this.office = office;
     this.name = name;
     this.voice = voice ? new Voice() : null;
     this.profiles = profiles;
@@ -124,6 +135,7 @@ class Room {
         this.award(p, 'relic');
       }
     this.tickFees(now);
+    this.tickShops(now);
     this.tickFutsal(now);
     this.tickRace(now);
     this.tickWoods(now);
@@ -156,6 +168,83 @@ class Room {
       if (p.nearFees && (state || !was)) p.ws.send(state ?? JSON.stringify({ t: 'fees', ...this.fees.state() }));
     }
   }
+  private tickShops(now: number) {
+    for (const { order, e } of this.counters.tick(now, this.players)) {
+      const p = this.players.get(order.id)!;
+      if (e === 'ready') this.handOver(p, order, now);
+      else send(p.ws, { t: 'info', message: 'You walked away, so your order was dropped. No coins were taken.' });
+    }
+    for (const { id, e } of this.ice.tick(now, 1 / TICK_HZ, this.players)) {
+      const p = this.players.get(id);
+      if (!p) continue;
+      this.give(p, undefined);
+      send(p.ws, { t: 'info', message: e === 'melted' ? 'Your ice block has melted' : 'Ice may not go there, so you left it behind' });
+    }
+    for (const shop of this.counters.changed) this.broadcast(this.counterNow(shop, now), (p) => !p.woods);
+    this.counters.changed.clear();
+    if (this.ice.changed) this.broadcast({ t: 'ice', blocks: this.ice.rows(now) }, (p) => !p.woods);
+    this.ice.changed = false;
+  }
+  private counterNow(shop: (typeof SHOPS)[number]['id'], now: number): ServerMessage { return { t: 'counter', shop, line: this.counters.lines[shop].map((o) => [o.id, o.item]), ms: Math.round(this.counters.left(shop, now)) }; }
+  /** What someone who came onto the campus has to know about the shops. */
+  welcomeToShops(p: Player) {
+    const now = performance.now();
+    for (const { id } of SHOPS) send(p.ws, this.counterNow(id, now));
+    send(p.ws, { t: 'ice', blocks: this.ice.rows(now) });
+  }
+  tellPurse(p: Player) { const { coins, own } = this.office.bank.purse(p.who, this.office.now()); send(p.ws, { t: 'wallet', coins, own }); }
+  /** Into their hands, or out of them. What they held before is in their bag, eaten, or on the ground. */
+  give(p: Player, goods: Goods | undefined) {
+    p.goods = goods;
+    p.shared.clear();
+    this.keepGoods(p);
+    this.broadcast({ t: 'goods', id: p.id, goods: goods ?? null });
+  }
+  /** Remembers what they hold, for when their connection drops. */
+  keepGoods(p: Player) {
+    const purse = this.office.bank.purse(p.who, this.office.now());
+    if (p.goods) purse.goods = { ...p.goods };
+    else delete purse.goods;
+    this.office.bank.spent();
+  }
+  /** Why they cannot have it, or undefined. */
+  refuse(p: Player, item: ItemId): string | undefined {
+    const { shop, price, kind } = itemOf(item), purse = this.office.bank.purse(p.who, this.office.now()), held = p.goods && itemOf(p.goods.item).kind;
+    if (kind !== 'wear' && kind !== 'poster' && (held === 'food' || held === 'block')) return 'Your hands are full. Finish that or put it down first.';
+    if ((kind === 'keep' || kind === 'wear') && item !== 'print-photo' && purse.own.includes(item)) return 'You have that already. It is in your bag.';
+    if (item === 'print-fee' && !p.fees) return 'Get your receipt at the Fee Counter in A-Block first';
+    if (item === 'block' && this.ice.blocks.length + this.counters.waiting('block') >= MOST_BLOCKS) return `There are ${MOST_BLOCKS} ice blocks on campus already. Wait for one to melt.`;
+    if (purse.coins < price) return `That costs ${price} coins and you have ${purse.coins}. You get more every day.`;
+    return atCounter(shop, p.x, p.z, 1.5) ? undefined : 'Come closer to the counter';
+  }
+  /** Takes the coins and gives the thing, in one step that nothing can come between. */
+  private handOver(p: Player, { item, text }: Order, now: number) {
+    const no = this.refuse(p, item), { price, kind, left } = itemOf(item), purse = this.office.bank.purse(p.who, this.office.now());
+    if (no) return send(p.ws, { t: 'info', message: no });
+    if (kind === 'poster' && !this.office.post(p, text!, true)) return;
+    purse.coins -= price;
+    if ((kind === 'keep' || kind === 'wear') && !purse.own.includes(item)) purse.own.push(item);
+    this.office.bank.spent();
+    if (kind === 'block') { this.ride(p, false); this.ice.give(p, now); }
+    if (kind === 'wear') this.wear(p, { ...p.look, [item]: item });
+    else if (kind !== 'poster') this.give(p, { item, ...(left && { left }) });
+    this.tellPurse(p);
+  }
+  /** Ice stays behind when they leave the ground: on a scooter, by fast travel, or into the woods. */
+  setDown(p: Player) {
+    if (p.goods?.item !== 'block') return;
+    this.ice.down(p.id);
+    this.give(p, undefined);
+  }
+  /** One piece less on the plate of `from`, eaten by `p`. */
+  eat(p: Player, from: Player) {
+    const { item, left = 0 } = from.goods!;
+    this.broadcast({ t: 'bite', id: p.id, item }, (o) => !o.woods);
+    if (left <= 1) return this.give(from, undefined);
+    from.goods = { item, left: left - 1 };
+    this.keepGoods(from);
+    this.broadcast({ t: 'goods', id: from.id, goods: from.goods });
+  }
   campNow(): ServerMessage { return { t: 'camp', camp: { ...this.camp.state(performance.now()), voice: this.voice?.ids ?? null } }; }
   /** Only people in the woods hear about the camp. */
   tellCamp() { this.broadcast(this.campNow(), (p) => p.woods); }
@@ -174,6 +263,8 @@ class Room {
     if (!this.profiles || !p.key) return;
     const now = Date.now(), { level, levelUp } = this.profiles.award(p.key, p, feat, now, lapMs);
     send(p.ws, { t: 'progress', progress: this.profiles.progress(p.key, now) });
+    const coins = this.office.bank.challengeCoins(p.key, now);
+    if (coins) { this.tellPurse(p); send(p.ws, { t: 'info', message: `Challenge done: ${coins} Campus Coins for you` }); }
     if (!levelUp) return;
     p.level = level;
     this.broadcast({ t: 'level', id: p.id, level });
@@ -265,7 +356,7 @@ class Room {
   }
   wear(p: Player, look: Player['look']) {
     p.look = look;
-    if (p.key) this.profiles?.wear(p.key, look);
+    if (p.key) this.profiles?.wear(p.key, p, look);
     this.broadcast({ t: 'look', id: p.id, look });
   }
   private tickRace(now: number) {
@@ -311,6 +402,7 @@ class Room {
   /** Getting on or off. Getting off gives up any lap or race. */
   ride(p: Player, on: boolean) {
     if (p.riding === on) return;
+    if (on) this.setDown(p);
     p.riding = on;
     if (!on) {
       const lost = this.trials.cancel(p.id);
@@ -354,7 +446,7 @@ class Room {
 const atFire = (p: Player) => p.woods && atCamp(p);
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass, fees }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }), ...(fees && { fees }) });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass, fees, goods }: Player, to: Player): PlayerInfo => ({ ...(goods && { goods }), id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }), ...(fees && { fees }) });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -363,7 +455,7 @@ function legalMove(p: Player, x: number, y: number, z: number): boolean {
   if (!p.pass && !inYard(x, z)) return false; // the yard is a rectangle, so no straight move cuts a corner
   const dist = Math.hypot(x - p.x, z - p.z);
   const road = onRoad(x, z, 1.2) || onRoad(p.x, p.z, 1.2);
-  if (!p.limits.travel.take(dist / (woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
+  if (!p.limits.travel.take(dist / (p.goods?.item === 'block' ? CARRY_SPEED : woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
   if (p.riding && (onPitch(x, z) || inFeeHall(x, z))) return false;
   const steps = Math.max(1, Math.ceil(dist / 0.3));
   for (let i = 1; i <= steps; i++)
@@ -378,6 +470,7 @@ function leaveCamp({ room, id }: Player) {
 }
 
 function place(p: Player, x: number, y: number, z: number, yaw: number) {
+  if (Math.hypot(x - p.x, z - p.z) > 3) p.room.setDown(p);
   const woods = inWoods(x), crossed = woods !== p.woods;
   Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1, wasAt: [x, z] });
   if (crossed && woods) Object.assign(p, { cameAt: performance.now(), gaze: yaw });
@@ -389,6 +482,7 @@ function place(p: Player, x: number, y: number, z: number, yaw: number) {
   }
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
   if (crossed && woods) p.room.welcomeToWoods(p);
+  if (crossed && !woods) p.room.welcomeToShops(p);
 }
 
 /** Through the Back Gate, either way. Scooters, matches and races stay on campus. */
@@ -442,9 +536,24 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   const mod = new Moderation(bansFile, reportsFile), addresses = new Addresses();
   let nextId = Math.max(mod.lastId, ...saved.map((n) => n.id)) + 1;
   const profiles = new Profiles(profilesFile);
-  const voice = !!turn || !!directVoice, letIn = (key: string, pass: Pass) => profiles.letIn(key, pass, Date.now()), main = new Room(MAIN_ROOM, timings, voice, letIn, profiles);
+  const voice = !!turn || !!directVoice, letIn = (key: string, pass: Pass) => profiles.letIn(key, pass, Date.now()), main = new Room(MAIN_ROOM, timings, voice, letIn, office(), profiles);
   if (saved.length) main.notices = saved;
   rooms.set(MAIN_ROOM, main);
+  function office(): Office { return { bank: profiles, hour: () => clock().now, now: realNow, post }; }
+  function maySay(p: Player, text: string): boolean {
+    if (mod.silenced.has(p.who)) send(p.ws, { t: 'error', code: 'silenced', message: 'An admin has muted you' });
+    else if (isAbusive(text)) send(p.ws, { t: 'error', code: 'words', message: `That ${NOT_ALLOWED}` });
+    else return true;
+    return false;
+  }
+  function post(p: Player, text: string, poster?: true): boolean {
+    if (!maySay(p, text)) return false;
+    const { room } = p;
+    room.notices = [{ id: nextId++, author: p.name, badge: p.badge, text, at: Date.now(), ...(poster && { poster }) }, ...room.notices].slice(0, MAX_NOTICES);
+    if (noticesFile && room.name === MAIN_ROOM) saveNotices(noticesFile, room.notices);
+    room.broadcast({ t: 'notices', notices: room.notices });
+    return true;
+  }
   /** Takes a player out of their room. Safe to call twice. */
   const drop = (p: Player) => {
     const { room, id, key, who, woods, x, y, z, yaw, pass } = p;
@@ -453,11 +562,13 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     for (const [k, { until }] of room.lostInWoods) if (until < now) room.lostInWoods.delete(k);
     const seat = room.camp.seatOf(id);
     if (woods && key) room.lostInWoods.set(key, { x, y, z, yaw, pass, ...(seat >= 0 && besideSeat(seat)), until: now + WOODS_MEMORY_MS });
+    room.counters.remove(id); // nothing was paid yet
+    if (room.ice.carriedBy(id)) room.ice.take(id); // the coins come back when they do
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
     if (leaveCamp(p)) room.tellCamp();
-    if (!key) mod.forget(who);
+    if (!key) { mod.forget(who); profiles.forget(who); }
     room.broadcast({ t: 'left', id });
     // The default room keeps its notices while the server runs.
     if (!room.players.size && room.name !== MAIN_ROOM) rooms.delete(room.name);
@@ -538,7 +649,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const key = m.token && hashToken(m.token), now = Date.now();
         if (key && mod.banned(key, now)) return send(ws, { t: 'error', code: 'banned', message: 'You are banned for now. Bans last 24 hours.' });
         let room = rooms.get(m.room);
-        if (!room) rooms.set(m.room, (room = new Room(m.room, timings, voice, letIn)));
+        if (!room) rooms.set(m.room, (room = new Room(m.room, timings, voice, letIn, office())));
         // Same person twice: the newest connection wins.
         for (const old of room.players.values()) if (key && old.key === key) dismiss(old, 'replaced', 'You joined from another tab or device');
         rooms.set(room.name, room); // in case that emptied it
@@ -550,7 +661,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const id = nextId++, came = back && spot === back; // whoever dropped out of the woods was inside already, even if midnight has passed
         const pass = openGate ? { card: 'college' as const } : came ? back.pass : key ? profiles.passOf(key, now) : undefined;
         player = {
-          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, ws, room, seq: 0,
+          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, shared: new Set(), ws, room, seq: 0,
           x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, ...(pass && { pass }), ...(known.fees && { fees: true as const }), lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, nearFees: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
@@ -559,6 +670,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
             travel: new Limiter(1.2, 1000),
           },
         };
+        // Back with whatever they held; only a block of ice cannot wait for them.
+        const purse = profiles.purse(player.who, realNow()), kept = purse.goods, elsewhere = everyone().some((o) => o.who === player!.who);
+        if (kept && !elsewhere) {
+          if (kept.item !== 'block') player.goods = { ...kept };
+          else { purse.coins += itemOf('block').price; delete purse.goods; profiles.spent(); }
+        }
         for (const to of room.players.values()) send(to.ws, { t: 'joined', player: publicInfo(player, to) });
         room.players.set(player.id, player);
         send(ws, {
@@ -567,6 +684,9 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           race: room.race.state(performance.now()), record: room.trials.record,
           board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts, clock: clock(),
         });
+        room.tellPurse(player);
+        if (kept?.item === 'block' && !elsewhere) send(ws, { t: 'info', message: `Your ice block melted while you were away, so you have your ${itemOf('block').price} coins back` });
+        if (!player.woods) room.welcomeToShops(player);
         if (player.woods) room.welcomeToWoods(player);
         if (player.woods) send(ws, room.campNow());
         // Mutes outlive a visit, on both sides.
@@ -578,12 +698,6 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
 
       const p = player, room = p.room;
       const tooFast = (message: string) => send(ws, { t: 'error', code: 'rate', message });
-      const maySay = (text: string) => {
-        if (mod.silenced.has(p.who)) send(ws, { t: 'error', code: 'silenced', message: 'An admin has muted you' });
-        else if (isAbusive(text)) send(ws, { t: 'error', code: 'words', message: `That ${NOT_ALLOWED}` });
-        else return true;
-        return false;
-      };
       /** Nothing on campus is open to someone who has not been through the gate. */
       const mustShow = () => {
         if (!p.pass) send(ws, { t: 'error', code: 'gate', message: 'Show your ID card or gate pass at the Main Gate first' });
@@ -598,6 +712,39 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         case 'fees': {
           const e = p.limits.action.take() ? room.fees.act(p, m.act, performance.now()) : undefined;
           return e && send(ws, { t: 'fee', e });
+        }
+        case 'buy': {
+          if (!p.limits.action.take()) return tooFast('Slow down a little');
+          const no = (message: string) => send(ws, { t: 'info', message }), { shop } = itemOf(m.item);
+          if (p.woods || room.counters.has(p.id)) return;
+          if (!isOpen(shop, clock().now)) return no(`Closed. Opens at ${hourText(HOURS[shop][0])}.`);
+          const why = room.refuse(p, m.item);
+          if (why) return no(why);
+          if (m.item === 'poster') {
+            if (!m.text) return no('Write something for your poster first');
+            if (!maySay(p, m.text)) return;
+            if (!p.limits.notice.take()) return tooFast('You can post one notice every 15 seconds');
+          }
+          return room.counters.add({ id: p.id, item: m.item, text: m.text });
+        }
+        case 'goods': {
+          if (!p.goods || !p.limits.action.take()) return;
+          const { kind } = itemOf(p.goods.item);
+          if (m.act === 'bite') { if (kind === 'food' && !p.woods) room.eat(p, p); return; }
+          if (kind === 'block') return room.setDown(p);
+          return room.give(p, undefined); // things to keep are in the bag; food goes in the bin
+        }
+        case 'hold': {
+          if (!p.limits.action.take() || (p.goods && itemOf(p.goods.item).kind !== 'keep')) return;
+          if (itemOf(m.item).kind === 'keep' && profiles.purse(p.who, realNow()).own.includes(m.item)) room.give(p, { item: m.item });
+          return;
+        }
+        case 'take': {
+          const from = room.players.get(m.id);
+          if (!from?.goods?.left || from === p || from.goods.item === 'cubes' || p.goods?.item === 'block' || p.woods || from.woods || Math.hypot(from.x - p.x, from.z - p.z) > REACH || !p.limits.action.take()) return;
+          if (from.shared.has(p.id) || mod.ignores(from.who, p.who)) return send(ws, { t: 'info', message: 'You had one already' });
+          from.shared.add(p.id);
+          return room.eat(p, from);
         }
         case 'card':
           if (p.pass && p.limits.action.take()) room.broadcast({ t: 'gate', id: p.id, e: 'show', pass: p.pass }, (o) => o.woods === p.woods && !mod.ignores(o.who, p.who));
@@ -634,7 +781,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         case 'chat':
           if (!p.limits.chat.take()) return tooFast('Slow down a little before the next message');
           if (m.camp && !atFire(p)) return send(ws, { t: 'error', code: 'invalid', message: 'Come closer to the fire to talk to the camp' });
-          if (!maySay(m.text)) return;
+          if (!maySay(p, m.text)) return;
           room.camp.told(p.id);
           room.recent = [...room.recent, { id: p.id, who: p.who, name: p.name, text: m.text }].slice(-REPORT_LINES);
           return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text, camp: m.camp }, (o) => (!m.camp || atFire(o)) && !mod.ignores(o.who, p.who));
@@ -652,13 +799,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         }
         case 'notice':
           if (!p.limits.notice.take()) return tooFast('You can post one notice every 15 seconds');
-          if (!maySay(m.text)) return;
-          room.notices = [{ id: nextId++, author: p.name, badge: p.badge, text: m.text, at: Date.now() }, ...room.notices].slice(0, MAX_NOTICES);
-          if (noticesFile && room.name === MAIN_ROOM) saveNotices(noticesFile, room.notices);
-          return room.broadcast({ t: 'notices', notices: room.notices });
+          post(p, m.text);
+          return;
         case 'futsal:join':
           if (!p.limits.action.take() || mustShow()) return;
           room.ride(p, false);
+          room.setDown(p);
           if (!room.futsal.join(p, performance.now())) tooFast('Both teams are full right now');
           return;
         case 'kick':
@@ -669,7 +815,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           return;
         case 'look':
           if (!p.limits.action.take()) return tooFast('Slow down a little');
-          if (!canWear(m.look, p.level, p.lights)) return send(ws, { t: 'error', code: 'invalid', message: 'You have not unlocked that yet' });
+          if (!canWear(m.look, p.level, p.lights, profiles.purse(p.who, realNow()).own)) return send(ws, { t: 'error', code: 'invalid', message: 'You have not unlocked that yet' });
           return room.wear(p, m.look);
         case 'race':
           if (!p.limits.action.take() || mustShow() || !atStart(p.x, p.z)) return;
@@ -742,11 +888,13 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     ws.on('close', () => { if (player) drop(player); });
   });
 
+  let coinDay = istDay(realNow());
   let nextBoard = 0, boardWeek = istWeek(Date.now());
   const loop = setInterval(() => {
     const now = performance.now();
     for (const room of rooms.values()) if (room.players.size || room.rush.phase !== 'idle' || room.race.phase !== 'idle') room.tick(now);
     onTick?.(performance.now() - now);
+    if (istDay(realNow()) !== coinDay) { coinDay = istDay(realNow()); for (const p of everyone()) p.room.tellPurse(p); } // midnight brings new coins
     // Rankings go out in batches, and once more when a new league week begins.
     const week = istWeek(Date.now());
     if (now < nextBoard || (!profiles.boardDirty && week === boardWeek)) return;

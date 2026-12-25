@@ -66,7 +66,7 @@ const BOARDS: readonly Board[] = [
     age(c, w, h, 31);
   } },
   { shop: 'books', u: -0.55, y: 0.58, out: -0.21, w: 1.9, h: 0.5, paint: (c, w, h) => { fill(c, w, h, '#f7f3e6'); c.strokeStyle = '#17427e'; c.lineWidth = h * 0.05; c.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h * 0.9); words(c, 'NOTES  •  LAB FILES  •  PROJECTS', w / 2, h * 0.36, w * 0.88, h * 0.26, '#17427e'); words(c, 'Ready in five minutes', w / 2, h * 0.7, w * 0.8, h * 0.22, '#b4291f', HAND); age(c, w, h, 3); } },
-  { shop: 'books', u: 1.08, y: 0.42, out: -0.305, w: 0.3, h: 0.12, fine: 500, paint: (c, w, h) => { fill(c, w, h, '#17427e'); words(c, 'XEROX', w / 2, h / 2, w * 0.8, h * 0.66, '#ffffff'); } },
+  { shop: 'books', u: 1.08, y: 0.42, out: -0.305, w: 0.3, h: 0.12, fine: 500, paint: (c, w, h) => { fill(c, w, h, '#17427e'); words(c, 'COPY', w / 2, h / 2, w * 0.8, h * 0.66, '#ffffff'); } },
   { shop: 'gayatri', u: 0, y: 2.89, out: 0.705, w: 3.82, h: 0.78, paint: (c, w, h) => {
     fill(c, w, h, '#8f1f5f', '#c03a83');
     c.fillStyle = '#ffd9ea';

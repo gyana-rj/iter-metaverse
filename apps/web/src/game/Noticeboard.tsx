@@ -36,6 +36,7 @@ export function Noticeboard() {
       const x = 16 + (i % 2) * 374, y = 14 + Math.floor(i / 2) * 190;
       c.fillStyle = PAPER[i]!;
       c.fillRect(x, y, 362, 180);
+      if (n.poster) { c.fillStyle = '#d1261a'; c.fillRect(x, y, 362, 8); c.fillRect(x, y + 172, 362, 8); c.fillRect(x, y, 8, 180); c.fillRect(x + 354, y, 8, 180); }
       c.fillStyle = '#14213a';
       c.font = '600 24px "Avenir Next", "Segoe UI", sans-serif';
       let line = '', row = 0;

@@ -54,7 +54,7 @@ function Notices() {
 
 const CONTROLS = [
   ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'], ['Lantern', 'F, in The Woods'], ['Guitar', '1 to 6 for chords, E to strum'],
-  ['ID card', 'E at the Main Gate, C to look at a friend\'s'], ['Pay fees', 'E at the Fee Counter in A-Block'], ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Voice at the camp', 'Hold V'], ['Leave a box', 'Esc'],
+  ['ID card', 'E at the Main Gate, C to look at a friend\'s'], ['Pay fees', 'E at the Fee Counter in A-Block'], ['Shops', 'E for the menu, then E to eat, R to take a momo or read, F to put away'], ['Ice block', 'F to put it down, walk into it to push'], ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Voice at the camp', 'Hold V'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);

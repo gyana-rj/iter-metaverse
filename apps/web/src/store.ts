@@ -1,4 +1,4 @@
-import { QUIET, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
+import { QUIET, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState, type ItemId, type ShopId, type Wallet } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 import { type Channel, type LEVELS, readLevels } from './levels.ts';
@@ -7,8 +7,8 @@ import { type Channel, type LEVELS, readLevels } from './levels.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
+export type Action = 'shop' | 'bite' | 'take' | 'read' | 'away' | 'ice-down' | 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
+export type Modal = 'none' | 'shop' | 'paper' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -38,6 +38,10 @@ interface State {
   /** The lines at the Fee Counter, while near it, and my own paper. */
   fees: FeeLines;
   slip: 'none' | 'slip' | 'receipt';
+  /** My pretend coins and what I own. */
+  wallet: Wallet;
+  /** The players in each shop's line, and when the first one's order is ready, by performance.now(). */
+  counters: Partial<Record<ShopId, { line: [id: number, item: ItemId][]; ready: number }>>;
   /** The campsite, and when it was heard: the fire burns on from there. */
   camp: CampState & { heard: number };
   /** Voice chat, as far as this player is concerned. `live` means the microphone is being sent right now. */
@@ -124,6 +128,8 @@ export const useStore = create<State>(() => ({
   atStart: false,
   fees: { lines: [], busy: [], token: [] },
   slip: 'none',
+  wallet: { coins: 0, own: [] },
+  counters: {},
   camp: { ...QUIET, heard: 0 },
   voice: { on: false, asking: false, live: false, always: false, speaking: [] },
   volumes: {},

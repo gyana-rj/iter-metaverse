@@ -1,4 +1,4 @@
-import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inFeeHall, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
+import { ANIM, CARRY_SPEED, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inFeeHall, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -74,6 +74,8 @@ function stepLocal(dt: number) {
     me.anim = ANIM.idle;
     return;
   }
+  const loaded = me.goods?.item === 'block';
+  if (loaded) Object.assign(inp, { sprint: false, jump: false }); // both arms are full
   const ground = groundAt(me.x, me.z, me.y);
   let grounded = me.y <= ground + 0.001 && me.vy <= 0;
   if (inp.jump && grounded && !me.riding) {
@@ -87,7 +89,7 @@ function stepLocal(dt: number) {
     if (Math.abs(me.speed) > 1) me.camYaw += angleDelta(me.camYaw, me.yaw + Math.PI) * (1 - Math.exp(-3.5 * dt));
   }
   if (mag > 0.1) {
-    const speed = (inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
+    const speed = (loaded ? CARRY_SPEED * 0.95 : inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
     const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
     const dx = (-s * inp.y + c * inp.x) / len, dz = (-c * inp.y - s * inp.x) / len;
     const { x, z } = me;

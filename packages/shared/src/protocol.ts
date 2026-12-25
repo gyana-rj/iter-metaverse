@@ -4,6 +4,8 @@ import { PASS_REASONS, type Pass, type PassReason } from './gate.ts';
 import type { FeeLines } from './hall.ts';
 import type { ClockState } from './schedule.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
+import { ITEM_IDS, type Goods, type IceRow, type ItemId, type Wallet } from './trade.ts';
+import type { ShopId } from './shops.ts';
 import type { HUNTERS, HunterRow, LightState, Scare, WildRow } from './wild.ts';
 
 export const WALK_SPEED = 5.5;
@@ -56,6 +58,10 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gate'), card: z.enum(['college', 'visitor']), reason: z.enum(Object.keys(PASS_REASONS) as [PassReason, ...PassReason[]]).optional() }), // shown to a guard at the Main Gate
   z.object({ t: z.literal('fees'), act: z.enum(['slip', 'join', 'leave', 'pay']) }), // at the Fee Counter in A-Block
   z.object({ t: z.literal('card') }), // hold up my card for the people around me
+  z.object({ t: z.literal('buy'), item: z.enum(ITEM_IDS), /** The words on a poster. */ text: text(MAX_TEXT).optional() }), // at that item's shop
+  z.object({ t: z.literal('goods'), act: z.enum(['bite', 'away', 'down']) }), // what I hold: eat a piece, put it away, or put the ice down
+  z.object({ t: z.literal('hold'), item: z.enum(ITEM_IDS) }), // out of my bag
+  z.object({ t: z.literal('take'), id: z.int() }), // one momo from a friend's plate
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('rush:start') }),
   z.object({ t: z.literal('futsal:join') }),
@@ -88,10 +94,10 @@ export const ClientMessage = z.discriminatedUnion('t', [
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean; /** Shown at the gate today. Without one they may not leave the yard. */ pass?: Pass; /** Has a receipt from the Fee Counter for this academic session. */ fees?: true }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean; /** Shown at the gate today. Without one they may not leave the yard. */ pass?: Pass; /** Has a receipt from the Fee Counter for this academic session. */ fees?: true; /** In their hands, from one of the shops. */ goods?: Goods }
 export interface IceServer { urls: string[]; username: string; credential: string }
 export type Signal = Pick<Extract<z.output<typeof ClientMessage>, { t: 'signal' }>, 'sdp' | 'ice'>;
-export interface Notice { id: number; author: string; badge: string; text: string; at: number }
+export interface Notice { id: number; author: string; badge: string; text: string; at: number; /** Printed at GAYATRI. */ poster?: true }
 /** What admins see when a player is reported. `chat` is oldest first. */
 export interface Report { id: number; at: number; playerId: number; name: string; by: string; room: string; chat: { name: string; text: string }[]; /** What the server already did about it. */ note?: string }
 export interface Relic { id: number; kind: number; x: number; z: number }
@@ -139,6 +145,14 @@ export type ServerMessage =
   /** What happened to your own slip. `cut` sent you to the back; `late` and `gone` lost you your place. */
   | { t: 'fee'; e: 'slip' | 'joined' | 'stamping' | 'receipt' | 'cut' | 'late' | 'gone' | 'visitor' | 'no-slip' | 'full' }
   | { t: 'paid'; id: number }
+  | ({ t: 'wallet' } & Wallet)
+  | { t: 'goods'; id: number; goods: Goods | null }
+  /** Someone ate a piece of it. */
+  | { t: 'bite'; id: number; item: ItemId }
+  /** The players in a shop's line, first the one being served, whose order is ready in `ms`. */
+  | { t: 'counter'; shop: ShopId; line: [id: number, item: ItemId][]; ms: number }
+  /** Every block of ice on campus. */
+  | { t: 'ice'; blocks: IceRow[] }
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
   /** Where the animals are, and the Watcher for those who may see it. */

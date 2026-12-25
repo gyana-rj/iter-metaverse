@@ -1,4 +1,4 @@
-import { cosmetic, type Look, type Profile } from '@iter/shared';
+import { COSMETICS, cosmetic, type Look, type Profile } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 
@@ -123,10 +123,46 @@ export function face(skin: string) {
   return { brow: dark ? '#050303' : '#1f1713', lip: `#${(dark ? c.lerp(new THREE.Color('#c4706a'), 0.38) : c.multiplyScalar(0.38)).getHexString()}` };
 }
 
+const made = new WeakMap<Kit['pieces'], true>();
+/** Hair clips, sunglasses and bindis: a few small shapes, placed on whatever face and hair the model has. */
+function trinkets(k: Kit) {
+  if (made.has(k.pieces)) return;
+  made.set(k.pieces, true);
+  const head = k.bones.findIndex((b) => b.name === 'head'), eyes = new THREE.Vector3().setFromMatrixPosition(k.bones.find((b) => b.name === 'eyes')!.rest);
+  /** The vertex of some pieces that lies furthest in a direction, among those close to a height. */
+  const furthest = (names: string, dir: THREE.Vector3, y: number, near: number) => {
+    let best = -Infinity;
+    const out = new THREE.Vector3(), v = new THREE.Vector3();
+    for (const { geometry } of k.pieces[names] ?? []) { const p = geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p as THREE.BufferAttribute, i); const d = v.dot(dir); if (Math.abs(v.y - y) < near && d > best) { best = d; out.copy(v); } } }
+    return out;
+  };
+  const add = (name: string, g: THREE.BufferGeometry, color: string) => {
+    const n = g.getAttribute('position').count, c = new THREE.Color(color);
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, () => c.toArray()).flat()), 3)).setAttribute('_region', new THREE.BufferAttribute(new Float32Array(n), 1));
+    for (const far of ['', '_far']) (k.pieces[name + far] ??= []).push({ geometry: g, joints: (_, j) => (j ? 0 : head), weights: (_, j) => (j ? 0 : 1) });
+  };
+  const forward = new THREE.Vector3(0, 0, 1), z = furthest('student', forward, eyes.y, 0.012).z, value = (slot: string) => COSMETICS.find((c) => c.id === slot)!.value;
+  for (const s of [-1, 1]) {
+    add('shades', new THREE.SphereGeometry(0.027, 12, 8).scale(1, 0.82, 0.3).translate(s * 0.033, eyes.y - 0.002, z + 0.004), value('shades'));
+    add('shades', new THREE.BoxGeometry(0.005, 0.007, 0.1).translate(s * 0.074, eyes.y + 0.006, z - 0.045), value('shades'));
+    add('shades', new THREE.BoxGeometry(0.02, 0.007, 0.008).rotateY(s * 0.6).translate(s * 0.064, eyes.y + 0.006, z - 0.002), value('shades'));
+  }
+  add('shades', new THREE.BoxGeometry(0.02, 0.006, 0.006).translate(0, eyes.y + 0.004, z + 0.008), value('shades'));
+  const brow = furthest('student', forward, eyes.y + 0.032, 0.012);
+  add('bindi', new THREE.SphereGeometry(0.0062, 10, 6).scale(1, 1, 0.45).translate(0, eyes.y + 0.03, brow.z), value('bindi'));
+  for (const hair of Object.keys(k.pieces).filter((n) => /^hair_(short|wavy|long)(_cap)?$/.test(n))) {
+    const at = furthest(hair, new THREE.Vector3(0.8, 0.1, 0.6).normalize(), eyes.y + 0.045, 0.025);
+    add(`clip ${hair}`, new THREE.BoxGeometry(0.05, 0.014, 0.012).rotateZ(-0.35).rotateY(0.9).translate(at.x + 0.003, at.y, at.z + 0.003), value('clip'));
+    add(`clip ${hair}`, new THREE.SphereGeometry(0.0115, 8, 6).translate(at.x + 0.008, at.y + 0.004, at.z + 0.008), '#ffd84a');
+  }
+}
+
 /** Everything one player wears. The far version carries its scooter with it, folded away until they ride. */
 export function dress(k: Kit, { color, hair, skin, look, id }: Outfit, far: boolean) {
   const cap = cosmetic(look, 'cap'), pattern = cosmetic(look, 'pattern'), paint = cosmetic(look, 'scooter');
-  const names = ['student', ...(pattern ? [pattern.id] : []), `hair_${hair}${cap ? '_cap' : ''}`, ...(cap ? ['cap'] : []), ...(far ? ['scooter'] : [])];
+  trinkets(k);
+  const hairs = `hair_${hair}${cap ? '_cap' : ''}`;
+  const names = ['student', ...(look.shades ? ['shades'] : []), ...(look.bindi ? ['bindi'] : []), ...(look.clip ? [`clip ${hairs}`] : []), ...(pattern ? [pattern.id] : []), hairs, ...(cap ? ['cap'] : []), ...(far ? ['scooter'] : [])];
   return assemble(k, far ? names.map((n) => `${n}_far`) : names, { cloth: color, skin, ...face(skin), jeans: JEANS[Math.abs(id) % JEANS.length]!, ...(cap && { cap: cap.value }), ...(pattern && { pattern: pattern.value }), ...(paint && { paint: paint.value }) });
 }
 

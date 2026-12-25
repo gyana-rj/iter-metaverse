@@ -11,8 +11,8 @@ const SOURCES: readonly Source[] = [
 ];
 
 /** Steam over the steamers, mist round the ice and the drops under it, in one draw. `burst` swells the steam while a lid is up. */
-export function vapour(few: boolean) {
-  const spots = SOURCES.filter((s) => !few || s[5] !== 1).flatMap(([id, u, y, out, power, kind, many]) => Array.from({ length: few ? Math.ceil(many / 2) : many }, (_, i) => {
+export function vapour(few: boolean, open: (shop: Source[0]) => boolean) {
+  const spots = SOURCES.filter((s) => open(s[0]) && (!few || s[5] !== 1)).flatMap(([id, u, y, out, power, kind, many]) => Array.from({ length: few ? Math.ceil(many / 2) : many }, (_, i) => {
     const p = fromShop(shopOf(id), u, out);
     return { at: [p.x, y, p.z, power], seed: [i / many, Math.random(), Math.random(), kind] };
   }));

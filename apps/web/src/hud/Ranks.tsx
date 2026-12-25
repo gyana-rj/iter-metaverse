@@ -1,12 +1,12 @@
-import { COSMETICS, LEAGUE_TOP, SLOTS, levelStart, type Look, type Slot } from '@iter/shared';
+import { COSMETICS, itemOf, LEAGUE_TOP, SLOTS, levelStart, PRETEND, type Look, type Slot } from '@iter/shared';
 import { type ReactNode, useState } from 'react';
 import { lapTime } from '../laps.ts';
 import { send } from '../net.ts';
-import { useStore } from '../store.ts';
+import { set, useStore } from '../store.ts';
 import { Dialog } from './Modals.tsx';
 
 const TABS = ['Fastest laps', 'Top scorers', 'Hostels', 'Light the Way', 'You'] as const;
-const SLOT_NAMES: Record<Slot, string> = { pattern: 'Hoodie', cap: 'Cap', scooter: 'Scooter', celebration: 'Goal celebration', name: 'Name colour', lantern: 'Lantern' };
+const SLOT_NAMES: Record<Slot, string> = { pattern: 'Hoodie', cap: 'Cap', scooter: 'Scooter', celebration: 'Goal celebration', name: 'Name colour', lantern: 'Lantern', clip: 'Hair', shades: 'Glasses', bindi: 'Bindi' };
 
 function Rows({ rows, empty }: { rows: { key: string; name: string; sub?: string; value: string }[]; empty: string }) {
   if (!rows.length) return <p className="py-6 text-center text-sm opacity-80">{empty}</p>;
@@ -22,7 +22,7 @@ function Rows({ rows, empty }: { rows: { key: string; name: string; sub?: string
 }
 
 function You() {
-  const p = useStore((s) => s.progress), look = useStore((s) => s.players.find((q) => q.id === s.myId)?.look);
+  const p = useStore((s) => s.progress), look = useStore((s) => s.players.find((q) => q.id === s.myId)?.look), { coins, own } = useStore((s) => s.wallet);
   if (!p || !look) return <p className="py-6 text-center text-sm opacity-80">Progress is not available right now.</p>;
   const from = levelStart(p.level), to = levelStart(p.level + 1);
   const wear = (slot: Slot, id?: string) => {
@@ -42,6 +42,11 @@ function You() {
         <h3 className="font-semibold">Today's challenges</h3>
         <ul className="mt-1 space-y-1">{p.today.map((c) => <li key={c.text} className="flex justify-between rounded-lg bg-stone/10 px-3 py-1.5"><span>{c.text}</span><span className={`tabular-nums ${c.done >= c.need ? 'font-semibold text-green-400' : ''}`}>{c.done >= c.need ? 'Done' : `${c.done}/${c.need}`}</span></li>)}</ul>
       </div>
+      <div>
+        <h3 className="flex justify-between font-semibold"><span>My bag</span><span className="tabular-nums">{coins} coins</span></h3>
+        <div className="mt-1 flex flex-wrap gap-1.5">{own.filter((i) => itemOf(i).kind === 'keep').map((i) => <button key={i} className="btn !px-2 !py-1 text-xs" onClick={() => { send({ t: 'hold', item: i }); set({ modal: 'none' }); }}>Hold: {itemOf(i).label}</button>)}</div>
+        <p className="mt-1 text-xs opacity-80">{PRETEND}</p>
+      </div>
       <div className="space-y-2">
         <h3 className="font-semibold">Unlocks</h3>
         {SLOTS.map((slot) => (
@@ -49,7 +54,7 @@ function You() {
             <span className="w-28">{SLOT_NAMES[slot]}</span>
             <button className="btn !px-2 !py-1 text-xs aria-pressed:bg-marigold aria-pressed:text-ink" aria-pressed={!look[slot]} onClick={() => wear(slot)}>Default</button>
             {COSMETICS.filter((c) => c.slot === slot).map((c) => (
-              <button key={c.id} className="btn !px-2 !py-1 text-xs aria-pressed:bg-marigold aria-pressed:text-ink" aria-pressed={look[slot] === c.id} disabled={c.level > p.level || (c.light && !p.lights)} onClick={() => wear(slot, c.id)}>{c.label}{c.light && !p.lights && ' (Light the Way)'}{c.level > p.level && ` (level ${c.level})`}</button>
+              <button key={c.id} className="btn !px-2 !py-1 text-xs aria-pressed:bg-marigold aria-pressed:text-ink" aria-pressed={look[slot] === c.id} disabled={c.level > p.level || (c.buy && !own.some((i) => i === c.id)) || (c.light && !p.lights)} onClick={() => wear(slot, c.id)}>{c.label}{c.light && !p.lights && ' (Light the Way)'}{c.level > p.level && ` (level ${c.level})`}</button>
             ))}
           </div>
         ))}
