@@ -1,4 +1,4 @@
-import { COURSE, PITCH, PROPS, START } from '@iter/shared';
+import { BARRIER, COURSE, PITCH, PROPS, START } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -15,8 +15,9 @@ function target(): { x: number; z: number } | null {
   const s = get(), { lap, riding } = s, guide = guideStep(s);
   if (s.woods) return null;
   if (lap) return COURSE[lap.next]!;
-  if (guide === 1) return PITCH;
-  if (guide === 2) return nearestScooter();
+  if (guide === 1) return me.cleared ? null : BARRIER;
+  if (guide === 2) return PITCH;
+  if (guide === 3) return nearestScooter();
   return riding && Math.hypot(START.x - me.x, START.z - me.z) < 45 ? START : null;
 }
 

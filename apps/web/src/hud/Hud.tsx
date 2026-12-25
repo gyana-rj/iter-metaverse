@@ -7,6 +7,7 @@ import { saveLevel, set, useStore, type Quality } from '../store.ts';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
+import { GuardSpeech, ShowMyId } from './IdCard.tsx';
 import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
@@ -58,6 +59,7 @@ function TopLeft() {
         <p className="mt-2 text-xs">The Woods</p>
         <Switch<'scary' | 'calm' | null> label="The Woods" value={courage} options={[['scary', 'Scares'], ['calm', 'Calm']]} onPick={(v) => v && choose(v)} />
         <Volumes />
+        <ShowMyId />
       </>}
     </header>
   );
@@ -174,6 +176,7 @@ export function Hud() {
           {woods && <VoiceBar />}
           {touch && <MobileControls />}
           <Prompts />
+          <GuardSpeech />
         </div>
       )}
       {joined && <Modals />}

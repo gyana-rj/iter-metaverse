@@ -15,7 +15,7 @@ test('the built web app is served, and nothing outside it', async () => {
   writeFileSync(join(webDir, 'index.html'), '<title>ITER</title><meta content="/preview.jpg">');
   writeFileSync(join(webDir, 'assets/app-1a2b.js'), 'let x = 1;');
   writeFileSync(join(root, 'secret.txt'), 'no');
-  const s = await startServer({ port: 0, webDir, siteUrl: 'https://campus.example/' });
+  const s = await startServer({ openGate: true, port: 0, webDir, siteUrl: 'https://campus.example/' });
   const get = (path: string) => fetch(`http://localhost:${s.port}${path}`);
   try {
     const page = await get('/?room=friends');
@@ -45,11 +45,11 @@ async function visit(port: number, room: string, post?: string) {
 
 test('main-room notices survive a restart; private rooms are not written down', async () => {
   const noticesFile = join(temp(), 'data/notices.json');
-  const a = await startServer({ port: 0, noticesFile });
+  const a = await startServer({ openGate: true, port: 0, noticesFile });
   await visit(a.port, 'campus', 'Fest on Friday');
   await visit(a.port, 'secret', 'private');
   a.close();
-  const b = await startServer({ port: 0, noticesFile });
+  const b = await startServer({ openGate: true, port: 0, noticesFile });
   const w = await visit(b.port, 'campus');
   b.close();
   assert.equal(w.notices[0]!.text, 'Fest on Friday');
@@ -60,7 +60,7 @@ test('main-room notices survive a restart; private rooms are not written down', 
 test('a damaged notices file does not stop the server', async () => {
   const noticesFile = join(temp(), 'notices.json');
   writeFileSync(noticesFile, '{oops');
-  const s = await startServer({ port: 0, noticesFile });
+  const s = await startServer({ openGate: true, port: 0, noticesFile });
   assert.equal((await visit(s.port, 'campus')).notices.length, 1);
   s.close();
 });

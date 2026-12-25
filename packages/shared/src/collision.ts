@@ -1,4 +1,5 @@
 import { BOUNDS, COLLIDERS, OVERHANGS, type Solid } from './campusLayout.ts';
+import { GATE_FENCES, GATE_FURNITURE } from './gate.ts';
 import { OPEN_LEAF, WOODS_BOUNDS, WOODS_SOLIDS, fromBackGate, inWoods, woodsHeight } from './woods.ts';
 
 export const PLAYER_RADIUS = 0.45;
@@ -7,7 +8,7 @@ export const LEADERBOARD = { x: 91.4, z: 81.6 } as const;
 /** One leaf of the Back Gate stands open, so the wall pieces across it are left out. */
 const inOpening = ([x0, z0, x1, z1]: Solid) => { const { out, along } = fromBackGate((x0 + x1) / 2, (z0 + z1) / 2); return Math.abs(out) < 1 && Math.abs(along - OPEN_LEAF.s) < OPEN_LEAF.half; };
 /** Both places share one grid: they are far apart. */
-const SOLIDS: readonly Solid[] = [...WOODS_SOLIDS, ...COLLIDERS.filter((s) => !inOpening(s)), [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
+const SOLIDS: readonly Solid[] = [...WOODS_SOLIDS, ...COLLIDERS.filter((s) => !inOpening(s)), ...GATE_FENCES.map((f) => f.solid), ...GATE_FURNITURE, [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
 /** Anything this much higher than your feet is a step, not a wall. */
 export const STEP_HEIGHT = 0.5;
 const CELL = 8;

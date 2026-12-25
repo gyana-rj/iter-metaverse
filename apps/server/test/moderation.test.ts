@@ -50,7 +50,7 @@ async function admin(port: number) {
 const code = (c: { wait: Awaited<ReturnType<typeof open>>['wait'] }, want: string) => c.wait('error', (m) => m.code === want);
 
 test('a normal player cannot use any admin action, and admin is off without a key', async () => {
-  const s = await startServer({ port: 0, adminKey: KEY }), off = await startServer({ port: 0 });
+  const s = await startServer({ openGate: true, port: 0, adminKey: KEY }), off = await startServer({ openGate: true, port: 0 });
   try {
     const a = await join(s.port, 'Asha', 'a'), b = await join(s.port, 'Bibhu', 'b');
     a.send({ t: 'notice', text: 'Lost ID card' });
@@ -73,7 +73,7 @@ test('a normal player cannot use any admin action, and admin is off without a ke
 });
 
 test('admin key guesses are limited per address, and the key is never sent to anyone', async () => {
-  const s = await startServer({ port: 0, adminKey: KEY });
+  const s = await startServer({ openGate: true, port: 0, adminKey: KEY });
   try {
     const w = await admin(s.port), b = await join(s.port, 'Guesser', 'b');
     for (let i = 0; i < PER_ADDRESS.adminTries; i++) b.send({ t: 'admin:login', key: `guess ${i}` });
@@ -88,7 +88,7 @@ test('admin key guesses are limited per address, and the key is never sent to an
 });
 
 test('an admin deletes a notice, mutes, unmutes and kicks', async () => {
-  const s = await startServer({ port: 0, adminKey: KEY });
+  const s = await startServer({ openGate: true, port: 0, adminKey: KEY });
   try {
     const w = await admin(s.port), a = await join(s.port, 'Asha', 'a');
     a.send({ t: 'notice', text: 'Buy my notes' });
@@ -117,13 +117,13 @@ test('an admin deletes a notice, mutes, unmutes and kicks', async () => {
 
 test('a ban lasts 24 hours, survives a restart, and stores only the hashed token', async () => {
   const bansFile = path(temp(), 'data/bans.json');
-  let s = await startServer({ port: 0, adminKey: KEY, bansFile });
+  let s = await startServer({ openGate: true, port: 0, adminKey: KEY, bansFile });
   const w = await admin(s.port), a = await join(s.port, 'Asha', 'a');
   w.send({ t: 'admin', act: 'ban', id: a.id });
   await code(a, 'banned');
   s.close();
   assert.ok(readFileSync(bansFile, 'utf8').includes(hashToken('a'.repeat(32))) && !readFileSync(bansFile, 'utf8').includes('a'.repeat(32)));
-  s = await startServer({ port: 0, bansFile });
+  s = await startServer({ openGate: true, port: 0, bansFile });
   try {
     const again = await open(s.port);
     again.send(hello('New name', 'a'));
@@ -139,7 +139,7 @@ test('a ban lasts 24 hours, survives a restart, and stores only the hashed token
 });
 
 test('muting someone for yourself is private, and lasts when they rejoin', async () => {
-  const s = await startServer({ port: 0 });
+  const s = await startServer({ openGate: true, port: 0 });
   try {
     const a = await join(s.port, 'Asha', 'a'), b = await join(s.port, 'Bibhu', 'b'), c = await join(s.port, 'Chitra', 'c');
     a.send({ t: 'mute', id: b.id, on: true });
@@ -161,7 +161,7 @@ test('muting someone for yourself is private, and lasts when they rejoin', async
 });
 
 test('reports carry the recent chat, reach only admins, and work after the person has left', async () => {
-  const reportsFile = path(temp(), 'reports.json'), s = await startServer({ port: 0, adminKey: KEY, reportsFile });
+  const reportsFile = path(temp(), 'reports.json'), s = await startServer({ openGate: true, port: 0, adminKey: KEY, reportsFile });
   try {
     const w = await admin(s.port), a = await join(s.port, 'Asha', 'a'), b = await join(s.port, 'Bibhu', 'b');
     b.send({ t: 'chat', text: 'something nasty' });
@@ -191,7 +191,7 @@ test('reports carry the recent chat, reach only admins, and work after the perso
 });
 
 test('abusive names, chat and notices are refused', async () => {
-  const s = await startServer({ port: 0 });
+  const s = await startServer({ openGate: true, port: 0 });
   try {
     const a = await open(s.port), b = await join(s.port, 'Bibhu', 'b');
     a.send(hello('Ch0du'));
@@ -209,7 +209,7 @@ test('abusive names, chat and notices are refused', async () => {
 });
 
 test('sixty connections from one address get in, a flood does not, and closing gives the place back', async () => {
-  const s = await startServer({ port: 0 });
+  const s = await startServer({ openGate: true, port: 0 });
   try {
     const sixty = await Promise.all(Array.from({ length: 60 }, () => open(s.port)));
     assert.ok(sixty.every((c) => c.status === 101));
@@ -234,7 +234,7 @@ test('an address cannot be faked with a header', async () => {
   assert.equal(clientAddress(req({}, '::ffff:10.0.0.1')), '10.0.0.1');
   assert.equal(clientAddress(req({}, '2001:db8:0:7::1')), clientAddress(req({}, '2001:0db8:0:7:aaaa:bbbb:cccc:dddd')), 'one IPv6 network counts once');
   assert.notEqual(clientAddress(req({}, '2001:db8:0:7::1')), clientAddress(req({}, '2001:db8:0:8::1')));
-  const s = await startServer({ port: 0, adminKey: KEY });
+  const s = await startServer({ openGate: true, port: 0, adminKey: KEY });
   try {
     const guess = async (i: number) => { const c = await join(s.port, 'G', undefined, { 'x-forwarded-for': `6.6.6.${i}`, 'cf-connecting-ip': `6.6.6.${i}` }); c.send({ t: 'admin:login', key: 'no' }); return c; };
     const all = await Promise.all(Array.from({ length: PER_ADDRESS.adminTries + 1 }, (_, i) => guess(i)));
@@ -244,7 +244,7 @@ test('an address cannot be faked with a header', async () => {
 });
 
 test('mute, report, kick, admin mute and the word filter work the same inside the woods', async () => {
-  const s = await startServer({ port: 0, adminKey: KEY });
+  const s = await startServer({ openGate: true, port: 0, adminKey: KEY });
   try {
     const w = await admin(s.port), [a, b, c] = await Promise.all(['Asha', 'Bibhu', 'Chitra'].map((name, i) => player(s.port, name, 'campus', 'abc'[i]!.repeat(32))));
     await Promise.all([a!, b!, c!].map((p) => p.enter()));

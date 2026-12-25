@@ -50,7 +50,7 @@ describe('voice rules', () => {
 });
 
 describe('voice on the server', { concurrency: true }, async () => {
-  const direct = await startServer({ port: 0, directVoice: true, adminKey: 'k'.repeat(20) }), relay = await startServer({ port: 0, turn: { urls: ['turn:t.example:3478'], secret: 'very-secret' } }), none = await startServer({ port: 0 });
+  const direct = await startServer({ openGate: true, port: 0, directVoice: true, adminKey: 'k'.repeat(20) }), relay = await startServer({ openGate: true, port: 0, turn: { urls: ['turn:t.example:3478'], secret: 'very-secret' } }), none = await startServer({ openGate: true, port: 0 });
   after(() => { direct.close(); relay.close(); none.close(); });
 
   test('signals pass only between two people in voice at the camp, within size and rate; walking away ends it', async () => {

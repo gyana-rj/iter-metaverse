@@ -1,7 +1,8 @@
-import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { clap, clink, strum } from './camp/sound.ts';
+import { heardGate } from './gate/state.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
@@ -13,11 +14,11 @@ import { beasts, heardHush, heardScare, heardWild, still } from './woods/wild.ts
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
   /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
-  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number } }
+  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number }; /** An ID card in their hand: for a guard, or for friends. */ card?: { from: number; to: number; pass: Pass; check: boolean } }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me: Body & { speed: number; vy: number; seq: number; camYaw: number; camPitch: number } = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, lantern: true, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me: Body & { speed: number; vy: number; seq: number; camYaw: number; camPitch: number; /** Let in at the Main Gate today. */ cleared: boolean } = { cleared: false, x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, lantern: true, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
 /** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
 const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, lantern: true, snaps: [] });
@@ -25,6 +26,17 @@ export const ball = remote(0, 0, 0);
 
 /** Long enough to read: 4 seconds, and more for more words. */
 export const bubbleMs = (text: string) => 4000 + text.length * 55;
+
+/** Words over someone's head for a while. */
+export function bubble(id: number, text: string) {
+  const key = ++lineKey;
+  set({ bubbles: { ...get().bubbles, [id]: { text, key } } });
+  setTimeout(() => {
+    const { [id]: shown, ...rest } = get().bubbles;
+    if (shown?.key === key) set({ bubbles: rest });
+  }, bubbleMs(text));
+  return key;
+}
 
 const INTERP_DELAY = 110;
 const EMOTE_MS = 3200, PARTY_MS = 15_000;
@@ -98,6 +110,7 @@ function handle(m: ServerMessage) {
       me.seq = 0;
       me.riding = false;
       me.lantern = true;
+      me.cleared = !!m.players.find((p) => p.id === m.id)?.pass;
       heardBusy();
       if (adminKey) send({ t: 'admin:login', key: adminKey });
       if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
@@ -127,6 +140,8 @@ function handle(m: ServerMessage) {
       if (r) unseen(r);
       return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, woods: m.woods } : p)) });
     }
+    case 'gate':
+      return heardGate(m);
     case 'lantern': {
       const b = bodyOf(m.id);
       if (b) b.lantern = m.on;
@@ -167,13 +182,8 @@ function handle(m: ServerMessage) {
       if (m.id !== s.myId) playEmote(remotes.get(m.id), m.emote);
       return;
     case 'chat': {
-      const key = ++lineKey;
       if (m.id !== s.myId) sfx.message();
-      set({ chat: [...s.chat, { key, id: m.id, name: m.name, text: m.text, camp: m.camp }].slice(-60), bubbles: { ...s.bubbles, [m.id]: { text: m.text, key } } });
-      setTimeout(() => {
-        const { [m.id]: shown, ...rest } = get().bubbles;
-        if (shown?.key === key) set({ bubbles: rest });
-      }, bubbleMs(m.text));
+      set({ chat: [...s.chat, { key: bubble(m.id, m.text), id: m.id, name: m.name, text: m.text, camp: m.camp }].slice(-60) });
       const b = bodyOf(m.id);
       if (b) b.talk = { from: performance.now(), to: performance.now() + Math.min(5000, 1000 + m.text.length * 45) };
       return;
@@ -344,7 +354,7 @@ export function playChord(n: number) {
   doCamp('strum', n);
 }
 
-const bodyOf = (id: number): Body | undefined => (id === get().myId ? me : remotes.get(id));
+export const bodyOf = (id: number): Body | undefined => (id === get().myId ? me : remotes.get(id));
 function playEmote(b: Body | undefined, id: Body['emote']) {
   if (b) Object.assign(b, { emote: id, emoteUntil: performance.now() + (id > 4 ? PARTY_MS : EMOTE_MS) });
 }

@@ -144,7 +144,7 @@ describe('hunters', { concurrency: true }, () => {
 });
 
 test('on the server: calm players hear nothing of it, getting to the camp counts once, being caught wakes you at the gate', async () => {
-  const { port, rooms, close } = await startServer({ port: 0, profilesFile: join(mkdtempSync(join(tmpdir(), 'iter-')), 'p.json') });
+  const { port, rooms, close } = await startServer({ openGate: true, port: 0, profilesFile: join(mkdtempSync(join(tmpdir(), 'iter-')), 'p.json') });
   try {
     const main = 'campus', a = await player(port, 'Brave', main, 'a'.repeat(32)), b = await player(port, 'Calm', main, 'b'.repeat(32)), room = rooms.get(main)!;
     a.send({ t: 'calm', on: false });

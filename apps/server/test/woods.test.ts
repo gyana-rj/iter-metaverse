@@ -5,7 +5,7 @@ import { startServer } from '../src/index.ts';
 import { player, sleep } from './player.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
-before(async () => { server = await startServer({ port: 0 }); });
+before(async () => { server = await startServer({ openGate: true, port: 0 }); });
 after(() => server.close());
 
 const join = (name: string, room: string, token?: string) => player(server.port, name, room, token);

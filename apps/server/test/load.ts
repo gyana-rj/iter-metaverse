@@ -58,7 +58,7 @@ if (process.send) {
   });
 } else {
   const ticks: number[] = [], dir = mkdtempSync(join(tmpdir(), 'iter-load-'));
-  const server = await startServer({ port: PORT, profilesFile: join(dir, 'profiles.json'), noticesFile: join(dir, 'notices.json'), onTick: (ms) => ticks.push(ms) });
+  const server = await startServer({ openGate: true, port: PORT, profilesFile: join(dir, 'profiles.json'), noticesFile: join(dir, 'notices.json'), onTick: (ms) => ticks.push(ms) });
   const child = fork(import.meta.filename, process.argv.slice(2));
   child.send({ port: server.port });
   child.once('message', ({ bytes, counts }: { bytes: number[]; counts: Record<string, number> }) => {

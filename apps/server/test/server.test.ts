@@ -8,7 +8,7 @@ import { RelicRush } from '../src/relicRush.ts';
 import { autopilot } from './autopilot.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
-before(async () => { server = await startServer({ port: 0, timings: { countdown: 100, running: 400, podium: 100 } }); });
+before(async () => { server = await startServer({ openGate: true, port: 0, timings: { countdown: 100, running: 400, podium: 100 } }); });
 after(() => server.close());
 
 type Of<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;

@@ -137,9 +137,10 @@ function ModelStudent({ outfit, body }: StudentProps) {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), w = wheels.current, x = motion.x, z = motion.z;
     let pose = step(motion, body, id, dt, now);
     // The arm with the lantern bends and swings less.
-    const held = inWoods(body.x);
+    const held = inWoods(body.x), card = !!body.card && body.card.to > now;
     if (body.held === 'log') pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
     else if (body.held === 'brand') pose = { ...pose, armRx: -1.25 + pose.armRx * 0.12, armRz: -0.2, elbowR: 0.95 };
+    else if (card && body.anim !== ANIM.jump) pose = { ...pose, armRx: -1.05, armRz: -0.12, elbowR: 0.75 };
     else if (held && body.seat === undefined && !body.held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     // At the camp heads turn to whoever speaks, or to the camera. Shoulders help when it is far round.
     const here = held && atCamp(body) && body.anim === ANIM.idle, to = here ? focus(id) : undefined;
@@ -160,7 +161,7 @@ function ModelStudent({ outfit, body }: StudentProps) {
     mesh.near.visible = !simple;
     mesh.bike.visible = body.riding && !simple;
     rig.pose(pose, body.riding, w.steer, w.roll, (now / 1000 + id * 1.3) % (3.4 + (Math.abs(id) % 4) * 0.5) < 0.13);
-    if (held) rig.hand((body.hand ??= new THREE.Vector3()));
+    if (held || card) rig.hand((body.hand ??= new THREE.Vector3()));
   });
   return <primitive object={rig.root} />;
 }
@@ -329,7 +330,7 @@ function spreadBubbles(camera: THREE.Camera, { width, height }: { width: number;
 }
 
 /** What someone says, over their head. Page text and not a picture, because the smoothing of the 3D view eats small letters. */
-function Bubble({ id, body }: { id: number; body: Body }) {
+export function Bubble({ id, body }: { id: number; body: Body }) {
   // Listeners already see the story in large letters.
   const said = useStore((s) => (s.camp.story === id && s.camp.seats.includes(s.myId) ? undefined : s.bubbles[id]));
   useEffect(() => {

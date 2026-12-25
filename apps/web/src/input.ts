@@ -1,7 +1,8 @@
-import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, atBarrier, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
 import { doCamp, emote, kick, me, playChord, remotes, send, tellBusy, toggleLantern } from './net.ts';
+import { lookAtCard, shown } from './gate/state.ts';
 import { type Action, get, set } from './store.ts';
 
 /** Read by the local player each frame; written by the keyboard and the touch controls. */
@@ -70,6 +71,8 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   gasp: { key: 'E', label: 'Gasp', run: () => react('Gasp') },
   laugh: { key: 'R', label: 'Laugh', run: () => react('Laugh') },
   clap: { key: 'G', label: 'Clap', run: () => react('Clap') },
+  'show-pass': { key: 'E', label: 'Show ID or gate pass', run: () => set({ modal: 'pass' }) },
+  'see-card': { key: 'C', label: 'Look at the ID card', run: lookAtCard },
   lantern: { key: 'F', label: 'Lantern', run: toggleLantern },
 };
 const react = (name: string) => doCamp('react', REACTIONS.findIndex((r) => r.name === name));
@@ -98,6 +101,8 @@ export function updateActions() {
   if (me.held === 'log' && nearFire(me)) list.push('feed');
   if (s.woods && me.seat === undefined && !me.held && nearFire(me)) list.push('brand');
   if (me.held === 'brand') list.push('douse');
+  if (!me.cleared && !s.woods && atBarrier(me) && !(me.card && me.card.to > performance.now())) list.push('show-pass');
+  if (shown() !== undefined) list.push('see-card');
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');

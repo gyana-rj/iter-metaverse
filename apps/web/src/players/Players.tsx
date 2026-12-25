@@ -1,4 +1,4 @@
-import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
+import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -92,6 +92,8 @@ function stepLocal(dt: number) {
     const { x, z } = me;
     moveWithCollision(me, dx * speed * dt, dz * speed * dt);
     askAtGate(x, z);
+    // The server's rule, so that nobody is pulled back: without a card you stay on the road outside.
+    if (!me.cleared) Object.assign(me, { x: Math.min(me.x, YARD.east - 0.3), z: Math.min(me.z, YARD.north - 0.3) });
     me.yaw = Math.atan2(dx, dz);
     me.emote = 0;
   }

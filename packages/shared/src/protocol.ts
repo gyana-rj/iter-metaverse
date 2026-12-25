@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
+import { PASS_REASONS, type Pass, type PassReason } from './gate.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 import type { HUNTERS, HunterRow, LightState, Scare, WildRow } from './wild.ts';
 
@@ -50,6 +51,8 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('emote'), id: z.literal([1, 2, 3, 5, 6, 7]) }),
   z.object({ t: z.literal('chat'), text: text(MAX_TEXT), /** Only for the people round the fire. */ camp: z.boolean().default(false) }),
   z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
+  z.object({ t: z.literal('gate'), card: z.enum(['college', 'visitor']), reason: z.enum(Object.keys(PASS_REASONS) as [PassReason, ...PassReason[]]).optional() }), // shown to a guard at the Main Gate
+  z.object({ t: z.literal('card') }), // hold up my card for the people around me
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('rush:start') }),
   z.object({ t: z.literal('futsal:join') }),
@@ -80,7 +83,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean; /** Shown at the gate today. Without one they may not leave the yard. */ pass?: Pass }
 export interface IceServer { urls: string[]; username: string; credential: string }
 export type Signal = Pick<Extract<z.output<typeof ClientMessage>, { t: 'signal' }>, 'sdp' | 'ice'>;
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
@@ -122,6 +125,8 @@ export type ServerMessage =
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }
   | { t: 'correct'; seq: number; x: number; y: number; z: number; yaw: number }
+  /** A guard looks at someone's card, lets them in, or they hold it up for friends. */
+  | { t: 'gate'; id: number; e: 'check' | 'in' | 'show'; pass: Pass }
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
   /** Where the animals are, and the Watcher for those who may see it. */
@@ -166,5 +171,5 @@ export type ServerMessage =
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }
   /** The codes in GOODBYE end the visit. */
-  | { t: 'error'; code: 'rate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | 'voice' | (typeof GOODBYE)[number]; message: string }
+  | { t: 'error'; code: 'rate' | 'gate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | 'voice' | (typeof GOODBYE)[number]; message: string }
   | { t: 'pong'; ts: number };

@@ -177,7 +177,7 @@ describe('friends at the camp', () => {
 });
 
 describe('the camp on the server', { concurrency: true }, async () => {
-  const server = await startServer({ port: 0 });
+  const server = await startServer({ openGate: true, port: 0 });
   after(() => server.close());
 
   test('everyone in the woods sees who carries a log and the fire grow; leaving drops it', async () => {

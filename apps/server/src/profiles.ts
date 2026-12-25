@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  HOSTELS, LEAGUE_TOP, MOST_A_DAY, XP, canWear, challengesFor, istDay, istWeek, levelOf,
-  type Board, type Feat, type LapRecord, type Look, type Profile, type Progress,
+  HOSTELS, LEAGUE_TOP, MOST_A_DAY, PASS_REASONS, XP, canWear, challengesFor, istDay, istWeek, levelOf,
+  type Board, type Feat, type LapRecord, type Look, type Pass, type Profile, type Progress,
 } from '@iter/shared';
 
 type Hostel = Profile['hostel'];
@@ -29,6 +29,7 @@ function isCareer(c: Partial<Career> | null): c is Career {
     && [c.xp, c.goals, c.wins, c.relics, c.week, c.points, c.day].every(count) && (c.bestLap === null || count(c.bestLap))
     && !!c.today && typeof c.today === 'object' && !!c.look && typeof c.look === 'object' && [c.lights, c.solo, c.group, c.hunts].every((n) => n === undefined || count(n));
 }
+const isPass = (p: Partial<Pass & { day: number }> | null): p is Pass & { day: number } => !!p && (p.card === 'college' || p.card === 'visitor') && count(p.day) && (p.reason === undefined || Object.hasOwn(PASS_REASONS, p.reason));
 const isRecord = (r: Partial<LapRecord> | null | undefined): r is LapRecord => !!r && typeof r.name === 'string' && count(r.ms) && Array.isArray(r.ghost);
 
 /** Everyone's progress, by hashed token. Wall-clock time is passed in, because days and weeks matter here. */
@@ -37,6 +38,8 @@ export class Profiles {
   /** The leaderboard changed since someone last looked. */
   boardDirty = false;
   private careers = new Map<string, Career>();
+  /** Who has shown a card at the gate, and on which day. Yesterday's are dropped on saving. */
+  private passes = new Map<string, Pass & { day: number }>();
   private timer: NodeJS.Timeout | undefined;
   private file: string | undefined;
 
@@ -44,8 +47,9 @@ export class Profiles {
     this.file = file;
     if (!file || !existsSync(file)) return;
     try {
-      const data = JSON.parse(readFileSync(file, 'utf8')) as { record?: LapRecord; players?: Record<string, Career> } | null;
+      const data = JSON.parse(readFileSync(file, 'utf8')) as { record?: LapRecord; players?: Record<string, Career>; passes?: Record<string, Pass & { day: number }> } | null;
       for (const [key, c] of Object.entries(data!.players!)) if (isCareer(c)) this.careers.set(key, c);
+      for (const [key, p] of Object.entries(data!.passes ?? {})) if (isPass(p)) this.passes.set(key, p);
       if (isRecord(data!.record)) this.record = data!.record;
     } catch (e) {
       // Start empty, but keep the damaged file: the next save would overwrite what might be repaired by hand.
@@ -65,6 +69,16 @@ export class Profiles {
     }
     const lights = c.lights ?? 0;
     return { level, look: canWear(c.look, level, lights) ? c.look : {}, hostel, lights, ...(c.day === istDay(now) && c.today.light && { survivor: c.day }) };
+  }
+
+  /** Today's card, if they have shown one since midnight in India. */
+  passOf(key: string, now: number): Pass | undefined {
+    const p = this.passes.get(key);
+    return p?.day === istDay(now) ? { card: p.card, ...(p.reason && { reason: p.reason }) } : undefined;
+  }
+  letIn(key: string, pass: Pass, now: number) {
+    this.passes.set(key, { ...pass, day: istDay(now) });
+    this.save();
   }
 
   /** Adds XP for something the server saw happen. `lapMs` goes with a lap, which may also be a personal best. */
@@ -145,11 +159,13 @@ export class Profiles {
     if (!this.timer) return;
     clearTimeout(this.timer);
     this.timer = undefined;
+    const today = istDay(Date.now());
+    for (const [key, p] of this.passes) if (p.day < today) this.passes.delete(key);
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       // shortcut: one file, rewritten whole. Move to SQLite past roughly ten thousand players.
-      writeFileSync(`${this.file}.tmp`, JSON.stringify({ record: this.record, players: Object.fromEntries(this.careers) }));
+      writeFileSync(`${this.file}.tmp`, JSON.stringify({ record: this.record, players: Object.fromEntries(this.careers), passes: Object.fromEntries(this.passes) }));
       renameSync(`${this.file}.tmp`, this.file);
     } catch (e) {
       console.warn(`Could not save ${this.file}:`, e);
@@ -164,6 +180,9 @@ export class Profiles {
   }
   private touch() {
     this.boardDirty = true;
+    this.save();
+  }
+  private save() {
     this.timer ??= setTimeout(() => this.flush(), SAVE_EVERY);
   }
 }

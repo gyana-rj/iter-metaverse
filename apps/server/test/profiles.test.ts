@@ -73,7 +73,7 @@ test('progress is saved, and a damaged file is set aside instead of stopping the
   assert.equal(b.record?.name, 'A');
   for (const junk of ['{oops', 'null', '[]', '{"players":3}']) {
     writeFileSync(f, junk);
-    const s = await startServer({ port: 0, profilesFile: f });
+    const s = await startServer({ openGate: true, port: 0, profilesFile: f });
     s.close();
   }
   assert.ok(existsSync(`${f}.bad`));
@@ -105,7 +105,7 @@ test('tokens stay secret, XP cannot be claimed, locked cosmetics are refused, an
   const f = file(), seeded = new Profiles(f);
   seeded.award(hashToken(TOKEN), who('Asha'), 'win', Date.now()); // level 2: stripes only
   seeded.flush();
-  const s = await startServer({ port: 0, profilesFile: f });
+  const s = await startServer({ openGate: true, port: 0, profilesFile: f });
   try {
     const watcher = await enter(s.port, 'b2'.repeat(16), 'campus', 'Watcher'), a = await enter(s.port, TOKEN);
     assert.equal(a.welcome.progress?.xp, 50);
@@ -133,7 +133,7 @@ test('tokens stay secret, XP cannot be claimed, locked cosmetics are refused, an
 });
 
 test('other rooms show your level but save nothing', async () => {
-  const f = file(), s = await startServer({ port: 0, profilesFile: f });
+  const f = file(), s = await startServer({ openGate: true, port: 0, profilesFile: f });
   const a = await enter(s.port, TOKEN, 'friends');
   assert.equal(a.welcome.progress?.xp, 0);
   a.say({ t: 'look', look: {} });

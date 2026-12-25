@@ -5,6 +5,8 @@ import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import { Futsal } from './game/Futsal.tsx';
 import { Leaderboard } from './game/Leaderboard.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
+import { Cards } from './gate/Cards.tsx';
+import { MainGate } from './gate/MainGate.tsx';
 import { Pointer } from './game/Pointer.tsx';
 import { Racing } from './game/Racing.tsx';
 import { Relics } from './game/Relics.tsx';
@@ -77,11 +79,13 @@ export function App() {
           <Relics />
           <Futsal />
           <Racing />
+          <MainGate />
         </group>
         <WoodsPlace />
         <Pointer />
         <LocalPlayer />
         <RemotePlayers />
+        <Cards />
         {high && <Suspense><Effects msaa={msaa} /></Suspense>}
         <SlowPhone />
         {showStats && <Stats />}
