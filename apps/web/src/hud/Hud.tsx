@@ -2,7 +2,8 @@ import { EMOTES, type EmoteId } from '@iter/shared';
 import { useEffect, useState } from 'react';
 import { ACTIONS, inMatch } from '../input.ts';
 import { choose, emote, send } from '../net.ts';
-import { set, useStore, type Quality } from '../store.ts';
+import type { Channel } from '../levels.ts';
+import { saveLevel, set, useStore, type Quality } from '../store.ts';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
@@ -27,12 +28,22 @@ function Switch<T>({ label, value, options, onPick }: { label: string; value: T;
   );
 }
 
+const SLIDERS: readonly (readonly [Channel, string])[] = [['ambience', 'Music and ambience'], ['effects', 'Effects'], ['voices', 'Voices']];
+function Volumes() {
+  const levels = useStore((s) => s.levels);
+  return SLIDERS.map(([c, text]) => (
+    <label key={c} className="mt-2 block text-xs"><span className="flex justify-between">{text}<span className="tabular-nums">{Math.round(levels[c] * 100)}%</span></span>
+      <input type="range" min={0} max={1} step={0.05} value={levels[c]} aria-valuetext={`${Math.round(levels[c] * 100)}%`} className="block h-6 w-full accent-marigold" onChange={(e) => saveLevel(c, Number(e.target.value))} onPointerUp={(e) => e.currentTarget.blur() /* or the walking keys would stay off */} />
+    </label>
+  ));
+}
+
 function TopLeft() {
   const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
   const [open, setOpen] = usePanel('settings');
   const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), courage = useStore((s) => s.courage), woods = useStore((s) => s.woods);
   return (
-    <header data-corner className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
+    <header data-corner className={`glass absolute top-3 left-3 max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-10.5rem)] overflow-y-auto rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
       <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
@@ -46,6 +57,7 @@ function TopLeft() {
         <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']]} onPick={(v) => set({ quality: v })} />
         <p className="mt-2 text-xs">The Woods</p>
         <Switch<'scary' | 'calm' | null> label="The Woods" value={courage} options={[['scary', 'Scares'], ['calm', 'Calm']]} onPick={(v) => v && choose(v)} />
+        <Volumes />
       </>}
     </header>
   );

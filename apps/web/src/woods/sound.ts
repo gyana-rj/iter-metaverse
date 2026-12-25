@@ -1,7 +1,7 @@
 import { BEASTS, MOOD, STREAM, inWoods, mayScare, waterLevel, woodsHeight } from '@iter/shared';
 import * as THREE from 'three';
 import { audioContext } from '../audio.ts';
-import { bus, place } from '../camp/sound.ts';
+import { bus, place, rise } from '../camp/sound.ts';
 import { me } from '../net.ts';
 import { get } from '../store.ts';
 import { air } from './air.ts';
@@ -13,9 +13,9 @@ import { beasts, calmness, onScare, watcher } from './wild.ts';
 const RATE = 24_000;
 /** Loudness of each sound, and how many metres away it still has it. */
 const LOUD: Record<Sound, readonly [gain: number, reach: number]> = {
-  twig: [1.8, 3], step: [0.5, 2.4], knock: [0.8, 6], call: [0.6, 15], bell: [0.6, 16], breath: [0.5, 1], creak: [0.4, 6], birds: [0.75, 7], pass: [0.75, 6], hoot: [0.5, 11], bark: [0.7, 9], squeak: [0.3, 5], flame: [1.1, 4], whistle: [0.9, 5],
+  twig: [1.17, 3], step: [0.33, 2.4], knock: [0.52, 6], call: [0.39, 15], bell: [0.39, 16], breath: [0.33, 1], creak: [0.26, 6], birds: [0.49, 7], pass: [0.49, 6], hoot: [0.33, 11], bark: [0.46, 9], squeak: [0.2, 5], flame: [0.72, 4], whistle: [0.59, 5],
 };
-const BED: Record<Layer, number> = { wind: 0.26, insects: 0.11, water: 0.5, hum: 0.3 };
+const BED: Record<Layer, number> = { wind: 0.09, insects: 0.04, water: 0.2, hum: 0.07 };
 
 let worker: Worker | undefined, orders = 0;
 const waiting = new Map<number, (d: Float32Array<ArrayBuffer>) => void>();
@@ -57,7 +57,7 @@ export const ground = (x: number, z: number, up = 0.2): Spot => ({ x, y: woodsHe
 export function play(name: Sound, at: Spot, { after = 0, loud = 1, gaps = [0.5, 0.5, 0.5] }: { after?: number; loud?: number; gaps?: readonly number[] } = {}) {
   const ctx = audioContext();
   if (!ctx) return undefined;
-  const source = ctx.createBufferSource(), g = ctx.createGain(), [gain, reach] = LOUD[name], p = place(ctx, at.x, at.y, at.z, bus(ctx), reach);
+  const source = ctx.createBufferSource(), g = ctx.createGain(), [gain, reach] = LOUD[name], p = place(ctx, at.x, at.y, at.z, bus(ctx, 'effects'), reach);
   p.panningModel = 'HRTF';
   source.playbackRate.value = 0.96 + Math.random() * 0.08;
   g.gain.value = gain * loud;
@@ -73,23 +73,26 @@ function atEar(name: Exclude<Sound, 'whistle'>, side: number) {
   if (!ctx) return;
   const source = ctx.createBufferSource(), g = ctx.createGain(), p = new StereoPannerNode(ctx, { pan: side * 0.92 });
   g.gain.value = LOUD[name][0];
-  source.connect(g).connect(p).connect(bus(ctx));
+  source.connect(g).connect(p).connect(bus(ctx, 'effects'));
   void take(ctx, name).then((b) => { source.buffer = b; source.start(); });
   source.onended = () => p.disconnect();
 }
 
 let beds: { gain: Record<Layer, GainNode>; water: PannerNode } | undefined;
 function begin(ctx: AudioContext) {
-  const gain = {} as Record<Layer, GainNode>, water = place(ctx, 2054, 3, -15, bus(ctx), 4);
+  const gain = {} as Record<Layer, GainNode>, water = place(ctx, 2054, 3, -15, bus(ctx, 'ambience'), 4);
   beds = { gain, water };
   void loadRecorded(ctx).then(() => (Object.keys(LAYERS) as Layer[]).forEach(async (name) => {
     const source = ctx.createBufferSource();
     source.buffer = recorded.get(name)?.[0] ?? await make(ctx, name);
     source.loop = true;
-    source.connect(gain[name]);
+    // Making it can take longer than the way in does, so each comes up by itself.
+    const up = new GainNode(ctx, { gain: 0 });
+    source.connect(up).connect(gain[name]);
     source.start();
+    rise(up, ctx.currentTime);
   }));
-  for (const name of Object.keys(LAYERS) as Layer[]) { gain[name] = ctx.createGain(); gain[name].gain.value = 0; gain[name].connect(name === 'water' ? water : bus(ctx)); }
+  for (const name of Object.keys(LAYERS) as Layer[]) { gain[name] = ctx.createGain(); gain[name].gain.value = 0; gain[name].connect(name === 'water' ? water : bus(ctx, 'ambience')); }
   (Object.keys(SOUNDS) as Exclude<Sound, 'whistle'>[]).forEach((name) => ready.set(name, make(ctx, name)));
 }
 
@@ -108,7 +111,7 @@ function mySteps(now: number) {
     walk.went = 0;
     walk.left = !walk.left;
     walk.times = [...walk.times.slice(-6), now];
-    play('step', ground(me.x + Math.cos(me.yaw) * (walk.left ? 0.15 : -0.15), me.z - Math.sin(me.yaw) * (walk.left ? 0.15 : -0.15), 0), { loud: me.anim === 2 ? 0.6 : 0.38 });
+    play('step', ground(me.x + Math.cos(me.yaw) * (walk.left ? 0.15 : -0.15), me.z - Math.sin(me.yaw) * (walk.left ? 0.15 : -0.15), 0), { loud: me.anim === 2 ? 2.2 : 1.6 });
     if (follower) {
       const p = behind(4.6, (Math.random() - 0.5) * 0.8);
       if (now > follower.until) follower = undefined;

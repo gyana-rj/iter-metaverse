@@ -1,6 +1,7 @@
 import { QUIET, type LightState, type Board, type CampState, type Counts, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
+import { type Channel, type LEVELS, readLevels } from './levels.ts';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
 export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
@@ -64,6 +65,8 @@ interface State {
   touch: boolean;
   quality: Quality;
   muted: boolean;
+  /** The volume sliders, 0 to 1. */
+  levels: typeof LEVELS;
   modal: Modal;
   /** Who the 'person' box is about. They may have left. */
   person: { id: number; name: string } | null;
@@ -83,6 +86,14 @@ function loadCourage() {
 export function saveCourage(c: 'scary' | 'calm') {
   try { localStorage.setItem(COURAGE, c); } catch { /* it still holds until the page closes */ }
   useStore.setState({ courage: c });
+}
+const VOLUME = 'iter-levels';
+function loadLevels() { try { return readLevels(localStorage.getItem(VOLUME)); } catch { return readLevels(null); } }
+/** Remembered on this device. */
+export function saveLevel(c: Channel, level: number) {
+  const levels = { ...get().levels, [c]: level };
+  set({ levels });
+  try { localStorage.setItem(VOLUME, JSON.stringify(levels)); } catch { /* it still holds until the page closes */ }
 }
 const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -126,6 +137,7 @@ export const useStore = create<State>(() => ({
   touch,
   quality: touch ? 'balanced' : 'high',
   muted: false,
+  levels: loadLevels(),
   modal: 'none',
   person: null,
   muteList: [],

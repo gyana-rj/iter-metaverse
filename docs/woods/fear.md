@@ -53,16 +53,38 @@ A scripted player walks the path at walking speed and looks back now and then, w
 
 ## Sound
 
-Measured in Chrome at the last step before the speakers, with each sound 1 m away. The limit is 0.8 of full scale.
+Measured in Chrome at the last step before the speakers, with each sound 1 m away and the volume sliders at their defaults. The limit is 0.8 of full scale.
 
-| | Peak |
-|---|---|
-| Quiet forest | 0.21 |
-| Loudest single sounds: knock, bell, hoot | 0.77, 0.76, 0.74 |
-| All 14 sounds, three times over, at once, with the game's own sounds | 0.80 |
-| Silence before a big moment (only the hum stays) | 0.10 |
-| Muted | 0 |
-| While the Watcher has you | 0 |
+"Before" was measured again in the same way as "now", so it differs a little from the 0.21 this table used to give.
+
+| | Before | Now |
+|---|---|---|
+| Quiet forest: Pine Hall, forest, clearing, hut, 30 m from the camp | 0.23 to 0.25 | 0.06 to 0.08 |
+| Beside the stream | 0.30 | 0.09 to 0.11 |
+| Loudest single sounds: twig, knock, flame | 0.80, 0.79, 0.78 | 0.80, 0.69, 0.65 |
+| Bell, hoot | 0.72, 0.54 | 0.49, 0.36 |
+| All 14 sounds, three times over, at once, with the game's own sounds | 0.80 | 0.80 |
+| Silence before a big moment (only the hum stays) | 0.15 | 0.04 |
+| Muted | 0 | 0 |
+| While the Watcher has you | 0 | 0 |
+
+The twig at 1 m still reaches the limiter, so its peak hides that it went down by 35% like the rest.
+
+What you hear with the camera 5 m behind you, over a quiet forest of at most 0.08:
+
+| | Before | Now |
+|---|---|---|
+| Your own step, walking and running | 0.03, 0.05 | 0.08, 0.11 |
+| A step behind you | 0.32 | 0.20 |
+| Twig, knock, 6 m behind you | 0.71, 0.70 | 0.55, 0.49 |
+| Deer's alarm, 12 m away | 0.15 | 0.10 |
+| Call, 42 m away | 0.09 | 0.06 |
+
+Your own steps went up, not down: they were far below the wind. The call is no louder than the wind at its loudest, but it lies much higher. Without the lowest notes (below 180 Hz) its loudest 50 ms are twice as strong as the wind's.
+
+The party music is 40% lower and fades from 12 m to nothing at 30 m from the fire: 0.053 at 5 m, 0.024 at 12 m, 0.007 at 20 m, 0 at 30 m.
+
+Entering the woods, unmuting there and waking at the gate all fade in over 3 seconds. **Settings** has [three sliders](sound-settings.webp), kept in the browser: Music and ambience (60%), Effects (80%), Voices (100%). The numbers above are for these defaults. At 100% ambience is 1.67 times as loud and effects 1.25 times. The limiter comes after the sliders.
 
 One limiter stands in front of the speakers, and everything, voice included, goes through it. The dimming lantern takes a second to sink and two to recover, and nothing flashes.
 
@@ -86,7 +108,7 @@ Quiet 2.9 to 3.6 ms, busy 2.7 to 3.3 ms. The same scene measured twice differs b
 
 ## Tests
 
-139 pass. New: timing rules, nothing in calm mode or on campus, nothing near the camp, the Watcher off the path and only moving unseen, waking at the gate on a real server, dropping out halfway, joining and leaving, 40 XP once a day, every sound, the limiter, and the animals' feet.
+142 pass. New: timing rules, nothing in calm mode or on campus, nothing near the camp, the Watcher off the path and only moving unseen, waking at the gate on a real server, dropping out halfway, joining and leaving, 40 XP once a day, every sound, the limiter, and the animals' feet.
 
 ## What is not scary enough, or looks wrong
 

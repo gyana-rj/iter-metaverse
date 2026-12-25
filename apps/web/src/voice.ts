@@ -111,7 +111,7 @@ function connect(id: number): Peer {
     p.meter = ctx.createAnalyser();
     // Softer with distance than the fire is, so that the far side of the circle can still be understood.
     p.place = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'exponential', refDistance: 4, rolloffFactor: 1.4 });
-    p.source.connect(p.gain).connect(p.place).connect(bus(ctx));
+    p.source.connect(p.gain).connect(p.place).connect(bus(ctx, 'voices'));
     p.gain.connect(p.meter);
     listenIn();
   };

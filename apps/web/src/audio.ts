@@ -1,3 +1,4 @@
+import { type Channel, gainOf } from './levels.ts';
 import { HEADROOM, limitCurve } from './limit.ts';
 import { get, useStore } from './store.ts';
 
@@ -14,14 +15,23 @@ export function speakers(ctx: AudioContext) {
   }
   return out;
 }
+/** A way into `to` that follows one of the volume sliders. */
+export function channel(ctx: AudioContext, c: Channel, to: AudioNode) {
+  const g = new GainNode(ctx, { gain: gainOf(c, get().levels[c]) });
+  useStore.subscribe((s, was) => { if (s.levels[c] !== was.levels[c]) g.gain.setTargetAtTime(gainOf(c, s.levels[c]), ctx.currentTime, 0.05); });
+  g.connect(to);
+  return g;
+}
 /** Must first be called from a click or tap, or browsers keep it silent. */
 export function unlockAudio() {
   ctx ??= new AudioContext();
   void ctx.resume();
 }
 
+let effects: GainNode | undefined;
 function notes(freqs: number[], gap: number, length: number, type: OscillatorType = 'triangle', volume = 0.12) {
   if (!ctx || get().muted) return;
+  const to = (effects ??= channel(ctx, 'effects', speakers(ctx)));
   freqs.forEach((f, i) => {
     const at = ctx!.currentTime + i * gap;
     const osc = ctx!.createOscillator(), gain = ctx!.createGain();
@@ -30,7 +40,7 @@ function notes(freqs: number[], gap: number, length: number, type: OscillatorTyp
     gain.gain.setValueAtTime(0.0001, at);
     gain.gain.exponentialRampToValueAtTime(volume, at + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(gain).connect(speakers(ctx!));
+    osc.connect(gain).connect(to);
     osc.start(at);
     osc.stop(at + length);
   });
