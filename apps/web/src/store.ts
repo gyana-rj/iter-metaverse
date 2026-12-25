@@ -1,4 +1,4 @@
-import type { Board, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, RushState } from '@iter/shared';
+import type { Board, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, Report, RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -7,7 +7,7 @@ export interface ChatLine { key: number; id: number; name: string; text: string 
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -41,6 +41,12 @@ interface State {
   quality: Quality;
   muted: boolean;
   modal: Modal;
+  /** Who the 'person' box is about. They may have left. */
+  person: { id: number; name: string } | null;
+  /** Players you have muted for yourself. */
+  muteList: number[];
+  /** Null unless you are an admin. */
+  reports: Report[] | null;
   actions: Action[];
   toast: string;
 }
@@ -76,6 +82,9 @@ export const useStore = create<State>(() => ({
   quality: touch ? 'balanced' : 'high',
   muted: false,
   modal: 'none',
+  person: null,
+  muteList: [],
+  reports: null,
   actions: [],
   toast: '',
 }));

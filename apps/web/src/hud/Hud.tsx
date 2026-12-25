@@ -33,7 +33,7 @@ function TopLeft() {
       <h1 className="font-semibold">ITER Campus</h1>
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
-        {status === 'online' ? `${count} online` : 'Reconnecting'}
+        {status === 'online' ? <button className="-my-1 cursor-pointer py-1 underline decoration-dotted underline-offset-2" aria-label={`${count} online, show players`} onClick={() => set({ modal: 'people' })}>{count} online</button> : 'Reconnecting'}
       </p>
       <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
       {open && <>
