@@ -6,7 +6,7 @@ export const music = { beat: 0 };
 
 const { sin, cos, abs, max } = Math;
 /** On a bench, facing the fire: hips on the wood, feet flat in front. */
-const seated = (): Pose => ({ // made when asked for: this file and pose.ts load each other
+export const seated = (): Pose => ({ // made when asked for: this file and pose.ts load each other
   ...STAND, hipY: 0.555, hipZ: -0.03, hipPitch: -0.06, bend: 0.24, nod: -0.06, armLx: -0.62, armRx: -0.62, armLz: 0.16, armRz: -0.16, elbowL: 0.72, elbowR: 0.72,
   footLx: 0.12, footLz: 0.47, footRx: -0.12, footRz: 0.43,
 });

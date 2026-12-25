@@ -7,7 +7,7 @@ const url = (n: string) => `${import.meta.env.BASE_URL}models/${n}.glb`, URLS = 
 export type Outfit = Pick<Profile, 'color' | 'hair' | 'skin'> & { look: Look; id: number };
 
 /** What the game may recolour, by the number baked into each vertex. Same order as in assets/blender/smooth.py. */
-const REGIONS = ['fixed', 'cloth', 'skin', 'jeans', 'cap', 'pattern', 'paint', 'brow', 'lip'] as const;
+export const REGIONS = ['fixed', 'cloth', 'skin', 'jeans', 'cap', 'pattern', 'paint', 'brow', 'lip'] as const;
 export type Tints = Partial<Record<(typeof REGIONS)[number], string>>;
 const JEANS = ['#46597f', '#4b4d55', '#6b86ad'];
 
@@ -125,7 +125,7 @@ export function face(skin: string) {
 
 const made = new WeakMap<Kit['pieces'], true>();
 /** Hair clips, sunglasses and bindis: a few small shapes, placed on whatever face and hair the model has. */
-function trinkets(k: Kit) {
+export function trinkets(k: Kit) {
   if (made.has(k.pieces)) return;
   made.set(k.pieces, true);
   const head = k.bones.findIndex((b) => b.name === 'head'), eyes = new THREE.Vector3().setFromMatrixPosition(k.bones.find((b) => b.name === 'eyes')!.rest);
@@ -148,6 +148,11 @@ function trinkets(k: Kit) {
     add('shades', new THREE.BoxGeometry(0.02, 0.007, 0.008).rotateY(s * 0.6).translate(s * 0.064, eyes.y + 0.006, z - 0.002), value('shades'));
   }
   add('shades', new THREE.BoxGeometry(0.02, 0.006, 0.006).translate(0, eyes.y + 0.004, z + 0.008), value('shades'));
+  for (const s of [-1, 1]) {
+    add('specs', new THREE.TorusGeometry(0.0235, 0.0024, 4, 14).scale(1, 0.86, 1).translate(s * 0.032, eyes.y - 0.001, z + 0.006), '#1b1c20');
+    add('specs', new THREE.BoxGeometry(0.003, 0.004, 0.1).translate(s * 0.073, eyes.y + 0.006, z - 0.045), '#1b1c20');
+  }
+  add('specs', new THREE.BoxGeometry(0.02, 0.003, 0.003).translate(0, eyes.y + 0.003, z + 0.009), '#1b1c20');
   const brow = furthest('student', forward, eyes.y + 0.032, 0.012);
   add('bindi', new THREE.SphereGeometry(0.0062, 10, 6).scale(1, 1, 0.45).translate(0, eyes.y + 0.03, brow.z), value('bindi'));
   for (const hair of Object.keys(k.pieces).filter((n) => /^hair_(short|wavy|long)(_cap)?$/.test(n))) {

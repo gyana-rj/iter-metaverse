@@ -1,3 +1,4 @@
+import { crowd } from '../crowd/state.ts';
 import { BARRIER, GATE_FENCES } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
@@ -73,7 +74,7 @@ function Works() {
   const { nodes } = useGLTF(URL, false, false) as unknown as { nodes: Record<string, THREE.Mesh> }; // no Draco or Meshopt: drei would fetch the decoder from a CDN
   const booms = useRef<(THREE.Mesh | null)[]>([]), up = useRef(0);
   useFrame((_, dt) => {
-    const want = isOpen(callers(), me.cleared) ? 1 : 0;
+    const want = isOpen(callers(), me.cleared) || crowd.atGate ? 1 : 0; // students who are not players only lift the boom, which stops nobody by itself
     up.current += Math.max(-dt / 0.9, Math.min(dt / 0.6, want - up.current));
     const a = up.current * up.current * (3 - 2 * up.current) * 1.42;
     booms.current.forEach((b, i) => b?.rotation.set(0, i ? Math.PI : 0, a, 'YXZ'));

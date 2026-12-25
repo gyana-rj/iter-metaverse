@@ -3,7 +3,7 @@ import type { ShopId } from './shops.ts';
 
 /**
  * The campus day, by the clock in Asia/Kolkata and the sun over Bhubaneswar. The server owns the time (`ClockState`);
- * everything that follows it, now the light and the shops, later crowds and buses, reads its hours from here.
+ * everything that follows it, now the light, the shops and the crowd, later buses, reads its hours from here.
  */
 export interface ClockState { /** Campus time, in ms since 1970. */ now: number; /** Campus seconds in a real second: 1, except while developing. */ speed: number }
 
@@ -67,16 +67,18 @@ export const isOpen = (id: ShopId, now: number) => { const m = istMinute(now); r
 /** "4 PM" */
 export const hourText = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}${minute % 60 ? `:${String(minute % 60).padStart(2, '0')}` : ''} ${minute < 720 ? 'AM' : 'PM'}`;
 
-const TURN = 38_000;
 /**
- * The campus students in a shop's line, worked out from the time so that everybody sees the same ones: `n` names a visitor and `place` 0 is the counter.
- * They only make the shop look busy. The server's line holds nothing but players, so nobody ever waits for them.
+ * How many students who are not players are out, by campus time in minutes after midnight. `people` is on High; a slower device shows a part of them, and Sundays a quarter.
+ * What each kind does is in crowd.ts.
  */
-export function customersAt(id: ShopId, now: number): { n: number; place: number }[] {
-  const seed = id.length * 7_919, first = Math.floor((now + seed) / TURN), out: { n: number; place: number }[] = [];
-  for (let n = first - 3; n <= first; n++) {
-    const come = n * TURN - seed + ((n * 2_654_435 + seed) % 14_000), go = (n + 2) * TURN - seed;
-    if (now >= come && now < go && isOpen(id, come) && isOpen(id, go)) out.push({ n, place: out.length });
-  }
-  return out;
-}
+export const CROWD_HOURS = [
+  { from: 0, to: 6 * 60 + 30, people: 1, kind: 'late' },
+  { from: 6 * 60 + 30, to: 8 * 60 + 30, people: 8, kind: 'stroll' },
+  { from: 8 * 60 + 30, to: 9 * 60 + 15, people: 42, kind: 'arrive' },
+  { from: 9 * 60 + 15, to: 12 * 60 + 55, people: 13, kind: 'class' },
+  { from: 12 * 60 + 55, to: 14 * 60, people: 82, kind: 'lunch' },
+  { from: 14 * 60, to: 17 * 60, people: 13, kind: 'class' },
+  { from: 17 * 60, to: 18 * 60 + 30, people: 37, kind: 'evening' },
+  { from: 18 * 60 + 30, to: 21 * 60, people: 16, kind: 'stroll' },
+  { from: 21 * 60, to: 24 * 60, people: 2, kind: 'late' },
+] as const;

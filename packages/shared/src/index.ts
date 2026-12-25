@@ -16,3 +16,4 @@ export * from './woods.ts';
 export * from './camp.ts';
 export * from './shops.ts';
 export * from './trade.ts';
+export * from './crowd.ts';

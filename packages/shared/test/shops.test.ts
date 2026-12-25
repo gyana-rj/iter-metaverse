@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AREAS, HOURS, customersAt, hourText, isOpen, istStart, BUILDINGS, PROPS, ROADS, ROUTE, SHOPS, SHOP_SOLIDS, SHOP_ZONES, TRAVEL, ZONES, fromShop, isBlocked, lineDistance, moveWithCollision, toShop } from '../src/index.ts';
+import { AREAS, HOURS, hourText, isOpen, istStart, BUILDINGS, PROPS, ROADS, ROUTE, SHOPS, SHOP_SOLIDS, SHOP_ZONES, TRAVEL, ZONES, fromShop, isBlocked, lineDistance, moveWithCollision, toShop } from '../src/index.ts';
 
 /** Points all over a shop's floor and the strip its customers stand on. */
 const floor = SHOPS.flatMap((s) => Array.from({ length: 63 }, (_, i) => ({ s, ...fromShop(s, ((i % 9) / 8 - 0.5) * (s.w + 0.4), 0.8 - Math.floor(i / 9) * ((s.d + 0.8) / 6)) })));
@@ -29,18 +29,9 @@ test('customers can walk up to each counter but not through it, and fast travel 
   assert.deepEqual(SHOPS.map((s) => s.name).sort(), ['BOOK ISLAND', 'DAHI', 'GAYATRI', 'MAMAN MOMOS']);
 });
 
-test('opening hours, and a short line of students that nobody sees outside them', () => {
+test('opening hours', () => {
   const day = istStart(20_000), at = (h: number, m = 0) => day + (h * 60 + m) * 60_000;
   assert.deepEqual([at(8, 59), at(9), at(19, 59), at(20)].map((t) => isOpen('dahi', t)), [false, true, true, false]);
   assert.deepEqual([at(15, 59), at(16), at(20, 59), at(21)].map((t) => isOpen('momos', t)), [false, true, true, false]);
   assert.equal(hourText(HOURS.momos[0]), '4 PM');
-  let most = 0, sum = 0;
-  for (let t = at(0); t < at(24); t += 7_000) for (const s of SHOPS) {
-    const line = customersAt(s.id, t);
-    if (!isOpen(s.id, t)) assert.equal(line.length, 0);
-    assert.deepEqual(line.map((c) => c.place), line.map((_, i) => i));
-    most = Math.max(most, line.length);
-    sum += line.length;
-  }
-  assert.ok(most >= 2 && most <= 3 && sum > 0, `${most} at most`);
 });

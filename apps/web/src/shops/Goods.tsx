@@ -1,13 +1,10 @@
-import { MELT_MS, MOST_BLOCKS, SHOPS, type Shop, type ShopId, customersAt, fromShop, inWoods, itemOf, meltSize } from '@iter/shared';
+import { MELT_MS, MOST_BLOCKS, SHOPS, type Shop, type ShopId, inWoods, itemOf, meltSize } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { steam } from '../camp/fire.ts';
-import { campusNow } from '../clock.ts';
-import { lookOf, pastime, useFigure } from '../fees/People.tsx';
-import { type Body, bodyOf, me, remotes } from '../net.ts';
-import { useGuards } from '../players/model.ts';
-import { get, useStore } from '../store.ts';
+import { bodyOf, me, remotes } from '../net.ts';
+import { useStore } from '../store.ts';
 import { canvasTexture } from '../world/labels.ts';
 import { goodsGeometry, goodsMaterial, isFlat, isHot } from './goods.ts';
 import { iceMaterial } from './ice.ts';
@@ -128,47 +125,13 @@ function PlateSteam() {
   return <mesh geometry={mist.g} material={mist.m} frustumCulled={false} renderOrder={9} />;
 }
 
-/** The side of the counter where the campus students wait; players walk straight up the middle. */
-const SIDE: Record<ShopId, number> = { momos: -0.85, dahi: 0.95, books: -0.85, gayatri: -0.95 };
-const PACE = 1.6, visible = { current: true };
-function Customer({ shop, n, place, onGone }: { shop: Shop; n: number; place: number | null; onGone: () => void }) {
-  const kit = useGuards(), door = useMemo(() => fromShop(shop, SIDE[shop.id] * 3.2, 7), [shop]), gone = useRef(false);
-  const spot = (p: number) => fromShop(shop, SIDE[shop.id] + (p % 2) * 0.12, 0.85 + p * 0.85);
-  const body = useMemo<Body>(() => ({ ...door, y: 0, yaw: shop.yaw + Math.PI, anim: 0, emote: 0, emoteUntil: 0, kickAt: -Infinity, levelAt: -Infinity, riding: false, lantern: false }), []);
-  const rig = useFigure(kit, lookOf(kit, n), body, n % 97, [0.97 + (n % 3) * 0.03, 0.95 + (n % 4) * 0.03], visible, (p, now) => (body.anim || !place ? p : pastime(p, n, now).pose));
-  useFrame((_, dt) => {
-    const to = place === null ? door : spot(place), dx = to.x - body.x, dz = to.z - body.z, d = Math.hypot(dx, dz), go = Math.min(d, PACE * Math.min(dt, 0.1));
-    if (d < 0.05) { body.anim = 0; body.yaw = shop.yaw + Math.PI; if (place === null && !gone.current) { gone.current = true; onGone(); } return; }
-    Object.assign(body, { x: body.x + (dx / d) * go, z: body.z + (dz / d) * go, yaw: Math.atan2(dx, dz), anim: 1 });
-  }, -1);
-  return <primitive object={rig.root} />;
-}
-/** A shop's short line of students who are not players. Everybody sees the same ones. */
-function Customers({ shop }: { shop: Shop }) {
-  const few = useStore((s) => s.quality === 'low'), [list, setList] = useState<{ n: number; place: number | null }[]>([]);
-  useEffect(() => {
-    const look = () => {
-      const now = campusNow(), near = Math.hypot(me.x - shop.x, me.z - shop.z) < 45 && !get().woods, line = now !== undefined && near ? customersAt(shop.id, now).slice(0, few ? 1 : 3) : [];
-      setList((was) => {
-        const next = near ? [...line, ...was.filter((w) => !line.some((l) => l.n === w.n)).map((w) => ({ n: w.n, place: null }))] : [];
-        return JSON.stringify(next) === JSON.stringify(was) ? was : next;
-      });
-    };
-    look();
-    const t = setInterval(look, 700);
-    return () => clearInterval(t);
-  }, [shop, few]);
-  return list.map(({ n, place }) => <Customer key={n} shop={shop} n={n} place={place} onGone={() => setList((l) => l.filter((c) => c.n !== n))} />);
-}
-
-/** Everything that comes out of the shops, and who waits for it. */
+/** Everything that comes out of the shops. */
 export function Goods({ ice }: { ice: THREE.BufferGeometry }) {
   const holders = useStore((s) => s.players.filter((p) => p.goods).map((p) => p.id).join());
   return (
     <>
       {holders && holders.split(',').map((id) => <InHand key={id} id={Number(id)} />)}
       {SHOPS.map((s) => <Making key={s.id} shop={s} />)}
-      {SHOPS.map((s) => <Customers key={s.id} shop={s} />)}
       <Slabs geometry={ice} />
       <PlateSteam />
     </>

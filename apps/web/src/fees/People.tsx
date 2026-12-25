@@ -23,7 +23,7 @@ type Look = readonly [near: THREE.BufferGeometry, far: THREE.BufferGeometry];
 /** Ten different students, each dressed once and shared by everyone who looks like that. */
 const wardrobe = new Map<number, Look>();
 const PATTERNS = [undefined, 'stripes', undefined, 'checks', undefined] as const, CAPS = ['cap-red', 'cap-gold'] as const;
-export function lookOf(kit: Kit, id: number): Look {
+function lookOf(kit: Kit, id: number): Look {
   const n = Math.abs(id) % 10, pattern = PATTERNS[n % 5], cap = n % 5 === 2 ? CAPS[n % 2] : undefined;
   const outfit = { id: n, color: HOODIE_COLORS[(n * 3 + 1) % HOODIE_COLORS.length]!, hair: HAIR_STYLES[(n * 2 + (n >> 1)) % HAIR_STYLES.length]!, skin: SKIN_TONES[(n * 3) % SKIN_TONES.length]!, look: { ...(pattern && { pattern }), ...(cap && { cap }) } };
   if (!wardrobe.has(n)) wardrobe.set(n, [dress(kit, outfit, false), dress(kit, outfit, true)]);

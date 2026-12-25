@@ -2,6 +2,7 @@ import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import { Crowd } from './crowd/Crowd.tsx';
 import { Futsal } from './game/Futsal.tsx';
 import { Leaderboard } from './game/Leaderboard.tsx';
 import { Noticeboard } from './game/Noticeboard.tsx';
@@ -84,6 +85,7 @@ export function App() {
           <Futsal />
           <Racing />
           <MainGate />
+          <Crowd />
         </group>
         <WoodsPlace />
         <Pointer />

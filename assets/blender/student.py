@@ -319,14 +319,14 @@ def leg_weights(z):
 
 def jeans(far):
     n, inner = (8, 1) if far else (16, 3)
-    seat = [(0.80, 0.166, 0.122)] if far else [(0.900, 0.138, 0.104), (0.855, 0.151, 0.112), (0.802, 0.163, 0.120)]
+    seat = [(0.895, 0.138, 0.104), (0.80, 0.166, 0.122)] if far else [(0.900, 0.138, 0.104), (0.855, 0.151, 0.112), (0.802, 0.163, 0.120)]
     verts, weights, shades, faces = [], [], [], []
     for z, rx, ry in seat:
         for p in oval((0, 0.004, z), (rx, 0, 0), (0, ry, 0), n, 0, 2.2):
             if p.y > 0.05:
                 p.y += 0.010 * bump(p.z - 0.83, 0, 0.05, 1)
             verts.append(p)
-            up = (1 - ease(0.84, 0.76, p.z)) if not far else 0.7
+            up = (1 - ease(0.84, 0.76, p.z)) if not far or z > 0.85 else 0.7
             side = "upper_leg_l" if p.x > 0 else "upper_leg_r"
             keep = up + (1 - up) * (1 - ease(0.01, 0.05, abs(p.x)))
             weights.append(blend(("hips", keep), (side, 1 - keep)))
@@ -616,6 +616,9 @@ def hair(scalp, style, capped, far):
             parts.append(loft([oval((0, y, z), (0.0245, 0, 0), Vector((0, 0.45, 0.9)) * 0.0215, 10) for y, z in ((0.112, 1.608), (0.124, 1.614), (0.134, 1.615))], "head", "#b8433a", FIXED))
             for s in (1, -1):  # a loose strand in front of each ear
                 parts.append(scalp.lock([(50 * s, 60, 0.008), (58 * s, 76, 0.011), (62 * s, 96, 0.010), (58 * s, 116, 0.007)], 0.0085, 0.006, 1.1))
+    if far:  # so few rows cut the corners of the skull, which must not show through
+        near = lift
+        lift = lambda r, s: near(r, s) + 0.013
     thick = under(lift)
     under_cap = (lambda r: min(0.92, (curve(CAP_EDGE, abs(r)) - 9) / edge(r))) if capped else None
     parts.insert(0, scalp.shell(edge, lambda r, s: thick(r, s, edge(r)), n, rows, streak, start=under_cap))
