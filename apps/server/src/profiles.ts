@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  HOSTELS, LEAGUE_TOP, XP, canWear, challengesFor, istDay, istWeek, levelOf,
+  HOSTELS, LEAGUE_TOP, ONCE_A_DAY, XP, canWear, challengesFor, istDay, istWeek, levelOf,
   type Board, type Feat, type LapRecord, type Look, type Profile, type Progress,
 } from '@iter/shared';
 
@@ -67,6 +67,7 @@ export class Profiles {
     const c = this.careers.get(key) ?? this.create(key, p), before = levelOf(c.xp), week = istWeek(now), day = istDay(now);
     if (c.week !== week) Object.assign(c, { week, points: 0, hostel: p.hostel });
     if (c.day !== day) Object.assign(c, { day, today: {} });
+    if (ONCE_A_DAY.includes(feat) && c.today[feat]) return { level: before, levelUp: false };
     let xp: number = XP[feat];
     if (feat === 'goal') c.goals++;
     if (feat === 'win') c.wins++;

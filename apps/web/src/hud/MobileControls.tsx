@@ -5,7 +5,7 @@ import { useStore } from '../store.ts';
 const R = 52;
 const BIG = 'glass size-20 touch-none rounded-full font-semibold active:bg-stone/40';
 export function MobileControls() {
-  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding);
+  const actions = useStore((s) => s.actions), pitch = useStore((s) => s.onPitch), riding = useStore((s) => s.riding), sits = useStore((s) => s.woods && s.camp.seats.includes(s.myId));
   const knob = useRef<HTMLDivElement>(null), finger = useRef(-1);
   const put = (x: number, y: number) => {
     Object.assign(stick, { x: x / R, y: -y / R });
@@ -36,7 +36,7 @@ export function MobileControls() {
       <div className="absolute right-5 bottom-20 short:right-3 short:bottom-3 z-10">
         {riding ? <button className={BIG} onPointerDown={ACTIONS.dismount.run}>Get off</button>
           : pitch ? <button className={BIG} onPointerDown={pressKick} onPointerUp={releaseKick} onPointerCancel={releaseKick}>Kick</button>
-          : <button className={BIG} onPointerDown={() => { input.jump = true; }}>Jump</button>}
+          : !sits && <button className={BIG} onPointerDown={() => { input.jump = true; }}>Jump</button>}
       </div>
     </>
   );

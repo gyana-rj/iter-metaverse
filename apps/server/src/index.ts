@@ -2,12 +2,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
-  atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istWeek, onPitch, onRoad, woodsHeight,
+  ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
+  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istWeek, onPitch, onRoad, woodsHeight,
   type ClientMessage as Client, type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Camp } from './camp.ts';
+import { Camp, besideSeat } from './camp.ts';
 import { FutsalMatch } from './futsal.ts';
 import { Addresses, Limiter, clientAddress } from './limiter.ts';
 import { Moderation, REPORT_LINES, keyMatches } from './moderation.ts';
@@ -33,7 +33,7 @@ interface Player extends PlayerInfo {
   ws: WebSocket;
   room: Room;
   seq: number;
-  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; kick: Limiter; report: Limiter; mute: Limiter };
+  limits: { chat: Limiter; notice: Limiter; emote: Limiter; teleport: Limiter; travel: Limiter; action: Limiter; camp: Limiter; kick: Limiter; report: Limiter; mute: Limiter };
   /** Close enough to the pitch to be sent the match. */
   nearPitch: boolean;
   /** In the match, as of the last tick. */
@@ -82,6 +82,8 @@ class Room {
       }
     this.tickFutsal(now);
     this.tickRace(now);
+    if (this.camp.tick(now, this.players)) this.tellCamp();
+    this.campEvents();
     const futsal = this.futsal.humans.length, race = new Set([...this.race.ids, ...this.trials.riding]).size;
     if (futsal !== this.counts.futsal || race !== this.counts['race-start']) this.broadcast({ t: 'counts', counts: (this.counts = { futsal, 'race-start': race }) });
     // Campus and woods each hear only about their own.
@@ -93,6 +95,16 @@ class Room {
   campNow(): ServerMessage { return { t: 'camp', camp: this.camp.state(performance.now()) }; }
   /** Only people in the woods hear about the camp. */
   tellCamp() { this.broadcast(this.campNow(), (p) => p.woods); }
+  /** Does what the camp decided. */
+  campEvents() {
+    for (const ev of this.camp.events.splice(0)) {
+      const p = this.players.get(ev.id);
+      if (!p) continue;
+      if (ev.e === 'place') { p.anim = ANIM.idle; place(p, ev.x, CAMP.y, ev.z, ev.yaw); } // their last step may have been a run
+      if (ev.e === 'award') this.award(p, ev.feat);
+      if (ev.e === 'deed') this.broadcast({ t: 'deed', id: ev.id, what: ev.what, n: ev.n }, (o) => o.woods);
+    }
+  }
   /** The only way to earn XP: the server saw it happen. */
   award(p: Player, feat: Feat, lapMs?: number) {
     if (!this.profiles || !p.key) return;
@@ -214,7 +226,7 @@ function place(p: Player, x: number, y: number, z: number, yaw: number) {
   // Said before the move itself, so nobody is drawn in the wrong place.
   if (crossed) {
     p.room.broadcast({ t: 'place', id: p.id, woods });
-    if (!woods && p.room.camp.leave(p.id)) p.room.tellCamp();
+    if (!woods && p.room.camp.leave(p.id, performance.now())) p.room.tellCamp();
     if (woods) send(p.ws, p.room.campNow());
   }
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
@@ -266,11 +278,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     if (!room.players.delete(id)) return;
     const now = Date.now();
     for (const [k, { until }] of room.lostInWoods) if (until < now) room.lostInWoods.delete(k);
-    if (woods && key) room.lostInWoods.set(key, { x, y, z, yaw, until: now + WOODS_MEMORY_MS });
+    const seat = room.camp.seatOf(id);
+    if (woods && key) room.lostInWoods.set(key, { x, y, z, yaw, ...(seat >= 0 && besideSeat(seat)), until: now + WOODS_MEMORY_MS });
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
-    if (room.camp.leave(id)) room.tellCamp();
+    if (room.camp.leave(id, performance.now())) room.tellCamp();
     if (!key) mod.forget(who);
     room.broadcast({ t: 'left', id });
     // The default room keeps its notices while the server runs.
@@ -363,7 +376,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
-            action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000),
+            action: new Limiter(6, 3_000), camp: new Limiter(14, 3_000), kick: new Limiter(6, 1_000), report: new Limiter(3, 60_000), mute: new Limiter(10, 10_000),
             // Seconds of movement at top speed: 20% over real time, with a second of slack for network bursts.
             travel: new Limiter(1.2, 1000),
           },
@@ -394,7 +407,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
       };
       switch (m.t) {
         case 'move':
-          if (m.seq !== p.seq) return;
+          if (m.seq !== p.seq || room.camp.seatOf(p.id) >= 0) return; // sitting: standing up comes first
           if (!legalMove(p, m.x, m.y, m.z)) return place(p, p.x, p.y, p.z, p.yaw);
           if (room.race.phase === 'countdown' && room.race.has(p.id)) return; // held on the grid
           Object.assign(p, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: m.anim });
@@ -406,15 +419,17 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           p.lantern = m.on;
           return room.broadcast({ t: 'lantern', id: p.id, on: m.on });
         case 'camp':
-          if (!p.woods || !p.limits.action.take()) return;
-          if (m.act === 'log' ? room.camp.takeLog(p) : room.camp.feed(p, performance.now())) room.tellCamp();
-          return;
+          if (!p.woods || !p.limits.camp.take()) return;
+          if (room.camp.act(p, m.act, m.n, performance.now())) room.tellCamp();
+          return room.campEvents();
         case 'emote':
+          if (m.id > 3 && !(room.camp.partyOn() && p.woods && atCamp(p))) return;
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
           return;
         case 'chat':
           if (!p.limits.chat.take()) return tooFast('Slow down a little before the next message');
           if (!maySay(m.text)) return;
+          room.camp.told(p.id);
           room.recent = [...room.recent, { id: p.id, who: p.who, name: p.name, text: m.text }].slice(-REPORT_LINES);
           return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text }, (o) => !mod.ignores(o.who, p.who));
         case 'teleport': {

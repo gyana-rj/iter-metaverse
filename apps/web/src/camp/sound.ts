@@ -1,8 +1,9 @@
-import { CAMP } from '@iter/shared';
+import { CAMP, SPEAKER } from '@iter/shared';
 import * as THREE from 'three';
 import { audioContext } from '../audio.ts';
 import { get } from '../store.ts';
-import { fire } from './fire.ts';
+import { chord, track } from './music.ts';
+import { fire, partyMs } from './state.ts';
 
 /** Six seconds of a wood fire that loop without a seam: a soft breath with pops and snaps over it. */
 function crackle(ctx: AudioContext) {
@@ -22,40 +23,100 @@ function crackle(ctx: AudioContext) {
   return b;
 }
 
-let gain: GainNode | undefined, out: GainNode | undefined;
-/** Where every sound of the camp goes, at a place 1 m above the ground. */
-export function speakerAt(ctx: AudioContext, x: number, y: number, z: number, reach: number) {
-  const p = new PannerNode(ctx, { panningModel: 'equalpower', distanceModel: 'exponential', refDistance: 2.2, rolloffFactor: 1.5, maxDistance: reach, positionX: x, positionY: y, positionZ: z });
-  p.connect(bus(ctx));
-  return p;
-}
+let out: GainNode | undefined, fireGain: GainNode | undefined, musicGain: GainNode | undefined;
+let playing: { key: string; source?: AudioBufferSourceNode } = { key: '' };
+/** Every sound of the camp goes through here. */
 export function bus(ctx: AudioContext) {
-  if (!out) { out = ctx.createGain(); out.connect(ctx.destination); }
+  if (!out) { out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); }
   return out;
 }
+export const place = (ctx: AudioContext, x: number, y: number, z: number, to: AudioNode, refDistance = 2.2) => {
+  const p = new PannerNode(ctx, { panningModel: 'equalpower', distanceModel: 'exponential', refDistance, rolloffFactor: 1.5, positionX: x, positionY: y, positionZ: z });
+  p.connect(to);
+  return p;
+};
 
 const ahead = new THREE.Vector3();
-/** Once a frame while in the woods: ears where the camera is, fire as loud as it burns. */
+/** Once a frame while in the woods: ears where the camera is, the fire as loud as it burns, and the music from the speaker. */
 export function listen(camera: THREE.Camera) {
   const ctx = audioContext();
   if (!ctx) return;
-  const { listener: l } = ctx, now = ctx.currentTime, { x, y, z } = camera.position;
+  const { listener: l } = ctx, now = ctx.currentTime, { x, y, z } = camera.position, s = get();
   camera.getWorldDirection(ahead);
   if (l.positionX) {
     l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z;
     l.forwardX.value = ahead.x; l.forwardY.value = ahead.y; l.forwardZ.value = ahead.z;
   } else { l.setPosition(x, y, z); l.setOrientation(ahead.x, ahead.y, ahead.z, 0, 1, 0); } // Firefox
-  if (!gain) {
-    gain = ctx.createGain();
-    gain.gain.value = 0;
+  if (!fireGain) {
+    fireGain = ctx.createGain();
+    musicGain = ctx.createGain();
+    fireGain.gain.value = musicGain.gain.value = 0;
     const source = ctx.createBufferSource();
     source.buffer = crackle(ctx);
     source.loop = true;
-    source.connect(gain).connect(speakerAt(ctx, CAMP.x, CAMP.y + 0.4, CAMP.z, 60));
+    source.connect(fireGain).connect(place(ctx, CAMP.x, CAMP.y + 0.4, CAMP.z, bus(ctx)));
     source.start();
+    musicGain.connect(place(ctx, SPEAKER.x, CAMP.y + 0.6, SPEAKER.z, bus(ctx), 4));
   }
-  gain.gain.setTargetAtTime(0.35 + 0.75 * fire.power.value, now, 0.4);
-  bus(ctx).gain.setTargetAtTime(get().muted || !get().woods ? 0 : 1, now, 0.08);
+  fireGain.gain.setTargetAtTime(0.35 + 0.75 * fire.power.value, now, 0.4);
+  musicGain!.gain.setTargetAtTime(s.camp.story ? 0.06 : 0.75, now, 0.8);
+  bus(ctx).gain.setTargetAtTime(s.muted || !s.woods ? 0 : 1, now, 0.08);
+  const { party } = s.camp, key = party ? `${party.track} ${Math.round((performance.now() - partyMs()) / 500)}` : '';
+  if (key !== playing.key && !sameSong(key, playing.key)) void play(ctx, key, party?.track);
 }
+/** Each message gives the start again, give or take the journey here: that is not a new song. */
+const sameSong = (a: string, b: string) => { const [p, q] = [a.split(' '), b.split(' ')]; return a !== '' && b !== '' && p[0] === q[0] && Math.abs(Number(p[1]) - Number(q[1])) < 3; };
+async function play(ctx: AudioContext, key: string, n: number | undefined) {
+  playing.source?.stop(ctx.currentTime + 0.05);
+  const mine = (playing = { key } as typeof playing);
+  if (n === undefined) return;
+  const buffer = await track(ctx, n), ms = partyMs();
+  if (playing !== mine || ms < 0) return; // it changed while this was being written
+  const source = (mine.source = ctx.createBufferSource());
+  source.buffer = buffer;
+  source.loop = true;
+  source.connect(musicGain!);
+  source.start(0, (ms / 1000) % buffer.duration);
+}
+
 /** Leaving the woods. */
 export function hush() { const ctx = audioContext(); if (ctx && out) out.gain.setTargetAtTime(0, ctx.currentTime, 0.1); }
+
+type At = { x: number; y: number; z: number };
+const strings = new WeakMap<object, GainNode>();
+/** A strum cuts off that player's last one, as a hand on the strings would. */
+export function strum(at: At, n: number) {
+  const ctx = audioContext();
+  if (!ctx) return;
+  const source = ctx.createBufferSource(), g = ctx.createGain();
+  strings.get(at)?.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
+  strings.set(at, g);
+  g.gain.value = 0.8;
+  source.buffer = chord(ctx, n);
+  source.connect(g).connect(place(ctx, at.x, at.y + 0.8, at.z, bus(ctx), 3));
+  source.start();
+}
+export function clink(at: At) {
+  const ctx = audioContext();
+  if (!ctx) return;
+  const to = place(ctx, at.x, at.y + 1.3, at.z, bus(ctx), 3), now = ctx.currentTime;
+  for (const [f, vol, long] of [[2870, 0.12, 0.5], [4390, 0.07, 0.35], [6120, 0.04, 0.2]] as const) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + long);
+    o.connect(g).connect(to);
+    o.start();
+    o.stop(now + long);
+  }
+}
+export function clap(at: At) {
+  const ctx = audioContext();
+  if (!ctx) return;
+  const n = Math.round(ctx.sampleRate * 1.3), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+  for (let k = 0; k < 6; k++) { const from = Math.floor(ctx.sampleRate * (k * 0.19 + Math.random() * 0.02)); let v = 0; for (let i = 0; i < 1800 && from + i < n; i++) { v += (Math.random() * 2 - 1 - v) * 0.4; d[from + i]! += v * 0.5 * Math.exp(-i / 260); } }
+  const source = ctx.createBufferSource();
+  source.buffer = b;
+  source.connect(place(ctx, at.x, at.y + 1, at.z, bus(ctx), 3));
+  source.start();
+}

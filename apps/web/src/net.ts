@@ -1,6 +1,7 @@
-import { ANIM, type CampState, type CampThing, COURSE, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
+import { clap, clink, strum } from './camp/sound.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { banner, get, set, toast } from './store.ts';
@@ -8,7 +9,8 @@ import { banner, get, set, toast } from './store.ts';
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
-  /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined }
+  /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
+  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
@@ -19,7 +21,7 @@ const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = fal
 export const ball = remote(0, 0, 0);
 
 const INTERP_DELAY = 110;
-const EMOTE_MS = 3200;
+const EMOTE_MS = 3200, PARTY_MS = 15_000;
 let ws: WebSocket | undefined;
 let retry = 0;
 let clockOffset = Infinity;
@@ -122,6 +124,8 @@ function handle(m: ServerMessage) {
     }
     case 'camp':
       return heardCamp(m.camp);
+    case 'deed':
+      return campDeed(m.id, m.what, m.n);
     case 'emote':
       if (m.id !== s.myId) playEmote(remotes.get(m.id), m.emote);
       return;
@@ -249,17 +253,51 @@ function lapEvent(m: Extract<ServerMessage, { t: 'lap' }>) {
 }
 
 function heardCamp(camp: CampState) {
-  const held = new Map(camp.held);
-  me.held = held.get(get().myId);
-  for (const [id, r] of remotes) r.held = held.get(id);
+  const held = new Map(camp.held.map((h) => [h.id, h])), { myId } = get(), sat = me.seat;
+  for (const [id, b] of [[myId, me] as const, ...remotes]) {
+    const h = held.get(id), seat = camp.seats.indexOf(id);
+    b.held = h?.thing;
+    b.item = h?.thing === 'stick' ? { cook: h.cook, over: h.over } : undefined;
+    b.seat = id > 0 && seat >= 0 ? seat : undefined;
+  }
+  // Sitting down: look over your own shoulder at the circle.
+  if (me.seat !== undefined && sat === undefined) Object.assign(me, { camYaw: SEATS[me.seat]!.yaw + Math.PI + 0.5, camPitch: 0.3, emote: 0 });
   set({ camp: { ...camp, heard: performance.now() } });
+}
+export const doCamp = (act: Extract<ClientMessage, { t: 'camp' }>['act'], n = 0) => send({ t: 'camp', act, n });
+
+let reactionKey = 0;
+function campDeed(id: number, what: CampDeed, n: number) {
+  const b = bodyOf(id), s = get();
+  if (!b) return;
+  if (what !== 'clink') b.deed = { what, n, at: performance.now() };
+  if (what === 'clink') clink(b);
+  if (what === 'strum' && b !== me) strum(b, n); // your own is heard at once
+  if (what === 'out' && b === me) toast(['Still raw. Hold it a little longer.', 'Golden! Perfect.', 'Burnt. Crunchy, at least.'][n]!);
+  if (what !== 'react') return;
+  if (REACTIONS[n]?.name === 'Clap') clap(b);
+  const key = ++reactionKey;
+  set({ reactions: { ...s.reactions, [id]: { n, key } } });
+  setTimeout(() => {
+    const { [id]: shown, ...rest } = get().reactions;
+    if (shown?.key === key) set({ reactions: rest });
+  }, 2600);
+}
+/** Picks a chord and plays it. */
+export function playChord(n: number) {
+  set({ chord: n });
+  me.deed = { what: 'strum', n, at: performance.now() };
+  strum(me, n);
+  doCamp('strum', n);
 }
 
 const bodyOf = (id: number): Body | undefined => (id === get().myId ? me : remotes.get(id));
 function playEmote(b: Body | undefined, id: Body['emote']) {
-  if (b) Object.assign(b, { emote: id, emoteUntil: performance.now() + EMOTE_MS });
+  if (b) Object.assign(b, { emote: id, emoteUntil: performance.now() + (id > 4 ? PARTY_MS : EMOTE_MS) });
 }
+let moves = 0;
 export function emote(id: EmoteId) {
+  if (id === 3 && get().camp.party && atCamp(me)) id = PARTY_MOVES[moves++ % 3]!; // Dance goes through the three party moves
   playEmote(me, id);
   send({ t: 'emote', id });
 }

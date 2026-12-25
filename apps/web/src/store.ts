@@ -1,4 +1,4 @@
-import type { Board, CampState, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, Report, RushState } from '@iter/shared';
+import { QUIET, type Board, type CampState, type Counts, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -6,8 +6,8 @@ import { type BestLap, loadBest } from './laps.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person';
+export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -30,6 +30,12 @@ interface State {
   atStart: boolean;
   /** The campsite, and when it was heard: the fire burns on from there. */
   camp: CampState & { heard: number };
+  /** Which of CHORDS the guitar plays next. */
+  chord: number;
+  /** The last group photo, with and without names. */
+  photo: { plain: string; named: string } | null;
+  /** Small pictures over people's heads. */
+  reactions: Record<number, { n: number; key: number }>;
   /** The lap in progress. `gap` is the last split against your best, in ms. */
   lap: { startedAt: number; next: number; gap: number | null } | null;
   best: BestLap | null;
@@ -75,7 +81,10 @@ export const useStore = create<State>(() => ({
   woods: false,
   woodsReady: false,
   atStart: false,
-  camp: { fuel: 1, held: [], heard: 0 },
+  camp: { ...QUIET, heard: 0 },
+  chord: 0,
+  photo: null,
+  reactions: {},
   lap: null,
   best: loadBest(),
   record: null,

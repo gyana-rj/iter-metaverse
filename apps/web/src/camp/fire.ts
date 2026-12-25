@@ -1,19 +1,11 @@
-import { CAMP, FIRE_BURNS_MS } from '@iter/shared';
+import { CAMP } from '@iter/shared';
 import * as THREE from 'three';
-import { get } from '../store.ts';
 import { air } from '../woods/air.ts';
 import { softSpot } from '../woods/Air.tsx';
+import { fire, strings } from './state.ts';
 
-/** 0 is red embers and 1 a full fire. Moved once a frame by Firelight. */
-export const fire = { power: { value: 1 }, light: 1 };
-export const fuelNow = () => { const { fuel, heard } = get().camp; return Math.max(0, fuel - (performance.now() - heard) / FIRE_BURNS_MS); };
-export function burn(dt: number, t: number) {
-  // Falls slowly at first: a half burnt fire is still a good fire. By day it is kept small.
-  const want = Math.pow(fuelNow(), 0.6) * (0.62 + 0.38 * air.night.value);
-  fire.power.value += (want - fire.power.value) * (1 - Math.exp(-1.2 * dt));
-  // Slow waves only, far below three a second and never more than a tenth.
-  fire.light = (0.16 + 0.84 * fire.power.value) * (1 + 0.05 * Math.sin(t * 5.1) * Math.sin(t * 2.3) + 0.035 * Math.sin(t * 8.3 + 1.7 * Math.sin(t * 1.1)));
-}
+/** One turn through the colours takes 40 seconds, each bulb a little behind the last. */
+const HUE = 'vec3 hue( float k ) { return 0.55 + 0.45 * cos( 6.283 * ( k + time * 0.025 + vec3( 0.0, 0.33, 0.67 ) ) ); }';
 
 const quad = (count: number, foot: number, seedOf = Math.random) => {
   const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5 - foot, 0), g = new THREE.InstancedBufferGeometry();
@@ -127,9 +119,11 @@ export function halos(spots: readonly (readonly [number, number, number, number]
   const g = quad(spots.length, 0.5);
   g.setAttribute('spotAt', new THREE.InstancedBufferAttribute(new Float32Array(spots.flat()), 4));
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...shared, spot: { value: softSpot() }, tint, glow: { value: 1 } },
-    vertexShader: `attribute vec4 spotAt; varying vec2 vUv; varying float vFire; varying float vFar;
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...shared, spot: { value: softSpot() }, tint, glow: { value: 1 }, ...strings },
+    vertexShader: `attribute vec4 spotAt; varying vec2 vUv; varying float vFire; varying float vFar; varying vec3 vTint; uniform float time; uniform float party; uniform vec3 tint;
+      ${HUE}
       void main() {
+        vTint = mix( tint, hue( mod( float( gl_InstanceID - 1 ), 13.0 ) / 13.0 ), party );
         vUv = uv; vFire = float( gl_InstanceID == 0 );
         vec4 root = viewMatrix * modelMatrix * vec4( spotAt.xyz, 1.0 );
         // From far off the glow spreads and lifts, as it does in mist, so it can be found from the meadow.
@@ -138,9 +132,36 @@ export function halos(spots: readonly (readonly [number, number, number, number]
         root.z += vFire * 1.2 + 0.05; // in front of the logs and the bulbs themselves
         gl_Position = projectionMatrix * root;
       }`,
-    fragmentShader: `uniform sampler2D spot; uniform float night; uniform float glow; uniform vec3 tint; varying vec2 vUv; varying float vFire; varying float vFar;
-      void main() { float a = texture2D( spot, vUv ).a; gl_FragColor = vec4( mix( tint, vec3( 1.0, 0.42, 0.12 ), vFire ), a * a * night * mix( 0.5, ( 0.5 + 0.35 * vFar ) * glow, vFire ) ); }`,
+    fragmentShader: `uniform sampler2D spot; uniform float night; uniform float glow; uniform float lit; varying vec2 vUv; varying float vFire; varying float vFar; varying vec3 vTint;
+      void main() { float a = texture2D( spot, vUv ).a; gl_FragColor = vec4( mix( vTint, vec3( 1.0, 0.42, 0.12 ), vFire ), a * a * mix( lit, night, vFire ) * mix( 0.5, ( 0.5 + 0.35 * vFar ) * glow, vFire ) ); }`,
   });
   return { g, m };
+}
+export const bulbs = () => new THREE.ShaderMaterial({
+  uniforms: { time: air.time, ...strings },
+  vertexShader: `uniform float time; uniform float party; uniform float lit; varying vec3 vColor; ${HUE}
+    void main() { vColor = mix( vec3( 0.3, 0.28, 0.23 ), mix( vec3( 3.0, 1.75, 0.75 ), hue( uv.x ) * 2.4 + 0.15, party ), lit ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
+  fragmentShader: 'varying vec3 vColor;\nvoid main() { gl_FragColor = vec4( vColor, 1.0 );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+});
+
+/** A little steam over each cup. `cups` holds x, y, z and a number of its own, moved every frame. */
+export function steam(most: number) {
+  const g = quad(most * 3, 0.5), cups = new THREE.InstancedBufferAttribute(new Float32Array(most * 12), 4);
+  g.setAttribute('cup', cups);
+  const m = new THREE.ShaderMaterial({
+    ...covering, uniforms: { ...shared, spot: { value: softSpot() } },
+    vertexShader: `attribute vec4 seed; attribute vec4 cup; uniform float time; varying vec2 vUv; varying float vShow;
+      void main() {
+        vUv = uv;
+        float life = fract( time * 0.35 + float( gl_InstanceID ) / 3.0 + cup.w );
+        vShow = smoothstep( 0.0, 0.25, life ) * ( 1.0 - life );
+        vec3 at = cup.xyz + vec3( 0.02 * sin( time * 2.0 + life * 5.0 + cup.w * 9.0 ), 0.04 + 0.22 * life, 0.0 );
+        vec2 p = position.xy * vec2( 0.05 + 0.07 * life, 0.1 + 0.1 * life );
+        ${FACE}
+      }`,
+    fragmentShader: `uniform sampler2D spot; uniform float night; varying vec2 vUv; varying float vShow;
+      void main() { float a = texture2D( spot, vUv ).a * vShow * 0.5; gl_FragColor = vec4( mix( vec3( 0.7 ), vec3( 0.5, 0.34, 0.22 ), night ) * a, a ); }`,
+  });
+  return { g, m, cups };
 }
 export const HEARTH = [CAMP.x, CAMP.y, CAMP.z] as const;

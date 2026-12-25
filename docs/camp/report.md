@@ -34,3 +34,36 @@ Balanced, 1440 x 810, measured in turn with the campus spawn view, 5 rounds. Ano
 - Nothing at the camp casts a moving shadow from the fire: one shadow light would cost more than the whole camp.
 - Close to the fire at night, light clothes still go pale.
 - The fire was heard only as numbers, not by ear. Its loudness against the campus sounds needs a listen.
+
+## Stage 2: things to do together
+
+![Day, evening, party and story, from a seat](together.webp)
+![The same on a phone, 740 x 360](together-phone.webp)
+![Torch, guitar, chai and the three dance moves](together-close.webp)
+
+- 12 seats round the fire. The server (`apps/server/src/camp.ts`) decides seats, what people hold, the vote, the music and the story, and sends the whole state, so someone who arrives late sees the same as everyone else.
+- E sits down, then opens "Things to do": marshmallow, chai, guitar, story, group photo, party. Moving or jumping stands you up.
+- Marshmallow: golden from 7 to 10.5 seconds over the fire. Earlier is raw, later is burnt.
+- Music: three original loops and the guitar are made in code. Everyone hears the same beat, because the server says how long the track has been playing.
+- The string lights take 40 seconds for one turn through the colours. Nothing flashes.
+- `CAMP_SAFE` (25 m) and `mayScare` in `packages/shared/src/camp.ts` are the one place that keeps the camp safe, with a test.
+- XP: 5 for the first golden marshmallow and 5 for the first story each day. A story counts after 30 seconds of listening to at least one told line.
+- Phones: at most three action buttons, right of the fire and away from the stick.
+
+Tested on the server: seats, passing, votes, leaving while holding something, joining halfway through a party, the story, the photo and the daily XP. The pictures are from a real browser with 8 other real connections.
+
+### What was seen and fixed
+
+| Seen | Fixed |
+|---|---|
+| Name tags filled the screen from a seat. | Small tags while seated, none for yourself. |
+| Faces in the photo looked at the fire. People who ran to their seat still counted as running. | Sitting down makes you idle. Heads and shoulders turn to the camera. |
+| Names in the photo differed in size and covered faces. | All the same small size, just above the head. |
+| The storyteller's speech bubble covered the large story text. | Listeners see only the large text. |
+
+### What still looks wrong
+
+- In the evening photo, the people nearest the camera are dark because the fire is behind them.
+- Fingers do not close round the cup, the neck of the guitar or the torch.
+- The simple figure shown while the student model loads cannot sit. It stands on the bench.
+- The music, guitar and clinks were not judged by ear.

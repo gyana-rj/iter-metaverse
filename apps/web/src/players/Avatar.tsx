@@ -1,7 +1,8 @@
-import { ANIM, cosmetic, inWoods, type Look, type PlayerInfo } from '@iter/shared';
+import { ANIM, REACTIONS, atCamp, cosmetic, inWoods, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { focus } from '../camp/state.ts';
 import { useStore } from '../store.ts';
 import { type Body, angleDelta, me } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
@@ -137,7 +138,15 @@ function ModelStudent({ outfit, body }: StudentProps) {
     // The arm with the lantern bends and swings less.
     const held = inWoods(body.x);
     if (body.held === 'log') pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
-    else if (held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
+    else if (held && body.seat === undefined && !body.held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
+    // At the camp heads turn to whoever speaks, or to the camera. Shoulders help when it is far round.
+    const to = held && atCamp(body) && body.anim === ANIM.idle ? focus(id) : undefined;
+    const want = to && to !== body ? Math.max(-1.75, Math.min(1.75, angleDelta(body.yaw, Math.atan2(to.x - body.x, to.z - body.z)))) : 0;
+    body.gaze = (body.gaze ?? 0) + (want - (body.gaze ?? 0)) * (1 - Math.exp(-4 * dt));
+    if (Math.abs(body.gaze) > 0.01) {
+      const k = Math.min(1, Math.abs(body.gaze) / 0.3);
+      pose = { ...pose, look: pose.look * (1 - k) + body.gaze * 0.62, twist: pose.twist + body.gaze * 0.36, nod: pose.nod - (to?.y ? 0.16 * k : 0) };
+    }
     const moved = (body.x - x) * Math.sin(body.yaw) + (body.z - z) * Math.cos(body.yaw);
     if (Math.abs(moved) < 3) w.roll = (w.roll + moved / WHEEL) % (Math.PI * 2);
     const turn = dt > 0 ? Math.max(-0.45, Math.min(0.45, (angleDelta(w.yaw, body.yaw) / dt) * 0.25)) : 0;
@@ -189,25 +198,28 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} />
+      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} />
       <Bubble id={id} />
+      <Reaction id={id} />
     </Student>
   );
 }
 
-const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45, TAG_FOOT = 2, FULL = 3, ARRANGE_EVERY = 0.15;
+const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45, TAG_FOOT = 2, SAT = 0.5, FULL = 3, ARRANGE_EVERY = 0.15;
 const at = new THREE.Vector3(), BOTTOM = new THREE.Vector2(0.5, 0);
 
 /** A tag on screen: how far away, its size in metres, and the raise it is heading for. */
-interface Plate { sprite: THREE.Sprite; mine: boolean; away: number; h: number; aspect: number; lift: number; hidden: boolean; full: (on: boolean) => void }
+interface Plate { sprite: THREE.Sprite; mine: boolean; /** Metres above the feet: lower for people who sit. */ foot: number; away: number; h: number; aspect: number; lift: number; hidden: boolean; full: (on: boolean) => void }
 const plates = new Set<Plate>();
 let arranged = 0;
 /** Once for everybody: the nearest few tags are shown in full, and the rest make room for the ones in front of them. */
 function arrange(camera: THREE.Camera, size: { width: number; height: number }) {
   const near = [...plates].sort((a, b) => a.away - b.away), scale = size.height / (2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2)));
-  near.filter((p) => !p.mine).forEach((p, i) => p.full(i < FULL));
+  const sits = me.seat !== undefined;
+  for (const p of near) if (p.mine) p.full(!sits);
+  near.filter((p) => !p.mine).forEach((p, i) => p.full(i < FULL && !sits));
   const seen = near.flatMap((p) => {
-    p.sprite.parent!.getWorldPosition(at).y += TAG_FOOT;
+    p.sprite.parent!.getWorldPosition(at).y += p.foot;
     const px = scale / -at.clone().applyMatrix4(camera.matrixWorldInverse).z;
     return px > 0 ? [{ p, px, x: (at.project(camera).x * size.width) / 2, y: (at.y * size.height) / 2, w: p.h * p.aspect * px, h: p.h * px }] : [];
   });
@@ -219,13 +231,13 @@ function arrange(camera: THREE.Camera, size: { width: number; height: number }) 
 }
 
 /** Grows with distance so it never drops below TAG_MIN_PX tall, up to TAG_FAR metres away. */
-function Nameplate({ name, tag, color, mine }: { name: string; tag: string; color?: string | undefined; mine: boolean }) {
+function Nameplate({ name, tag, color, mine, body }: { name: string; tag: string; color?: string | undefined; mine: boolean; body: Body }) {
   const ref = useRef<THREE.Sprite>(null), plate = useRef<Plate>(null);
   const [full, setFull] = useState(mine);
   const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: 'rgba(8,14,28,0.92)', ...(color && { fg: color }) }), [name, tag, color, full]);
   useEffect(() => () => label.texture.dispose(), [label]);
   useEffect(() => {
-    const p: Plate = { sprite: ref.current!, mine, away: 0, h: TAG_HEIGHT, aspect: 1, lift: 0, hidden: false, full: setFull };
+    const p: Plate = { sprite: ref.current!, mine, foot: TAG_FOOT, away: 0, h: TAG_HEIGHT, aspect: 1, lift: 0, hidden: false, full: setFull };
     plate.current = p;
     plates.add(p);
     return () => { plates.delete(p); };
@@ -236,22 +248,42 @@ function Nameplate({ name, tag, color, mine }: { name: string; tag: string; colo
     p.away = sprite.parent!.getWorldPosition(at).distanceTo(camera.position);
     const metresPerPx = (2 * Math.min(TAG_FAR, p.away) * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
     // Without its second line a tag is only as tall as the name.
-    const h = Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7);
-    Object.assign(p, { h, aspect: label.aspect });
+    // From a seat everyone is close, so tags are all small, and your own is not needed.
+    const h = (me.seat === undefined ? Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) : TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7), foot = TAG_FOOT - (body.seat === undefined ? 0 : SAT);
+    Object.assign(p, { h, foot, aspect: label.aspect });
     sprite.scale.set(h * label.aspect, h, 1);
     if (Math.abs(clock.elapsedTime - arranged) > ARRANGE_EVERY) { arranged = clock.elapsedTime; arrange(camera, size); }
-    sprite.visible = !p.hidden;
-    sprite.position.y += (TAG_FOOT + p.lift - sprite.position.y) * (1 - Math.exp(-14 * Math.min(dt, 0.1)));
+    sprite.userData.foot = foot; // for the group photo
+    sprite.visible = !p.hidden && !(mine && me.seat !== undefined);
+    sprite.position.y += (foot + p.lift - sprite.position.y) * (1 - Math.exp(-14 * Math.min(dt, 0.1)));
   });
   return (
-    <sprite ref={ref} position={[0, TAG_FOOT, 0]} center={BOTTOM}>
+    <sprite ref={ref} name="nameplate" position={[0, TAG_FOOT, 0]} center={BOTTOM}>
       <spriteMaterial key={label.texture.uuid} map={label.texture} toneMapped={false} depthWrite={false} />
     </sprite>
   );
 }
 
+const faces = new Map<number, ReturnType<typeof makeLabel>>();
+/** Rises over the head and fades. */
+function Reaction({ id }: { id: number }) {
+  const shown = useStore((s) => s.reactions[id]), ref = useRef<THREE.Sprite>(null), start = useMemo(() => performance.now(), [shown]);
+  useFrame(() => {
+    const k = (performance.now() - start) / 2600, s = ref.current;
+    if (!s) return;
+    s.position.y = 2.35 + k * 0.7;
+    s.scale.setScalar(0.42 * Math.min(1, k * 9));
+    s.material.opacity = Math.min(1, (1 - k) * 2.5);
+  });
+  if (!shown) return null;
+  const face = faces.get(shown.n) ?? makeLabel(REACTIONS[shown.n]!.icon, { bg: 'rgba(0,0,0,0)', size: 96 });
+  faces.set(shown.n, face);
+  return <sprite ref={ref} position={[0, 2.35, 0]} scale={0} renderOrder={3}><spriteMaterial map={face.texture} toneMapped={false} depthWrite={false} depthTest={false} /></sprite>;
+}
+
 function Bubble({ id }: { id: number }) {
-  const text = useStore((s) => s.bubbles[id]?.text);
+  // Listeners already see the story in large letters.
+  const text = useStore((s) => (s.camp.story === id && s.camp.seats.includes(s.myId) ? undefined : s.bubbles[id]?.text));
   const label = useMemo(() => (text ? makeLabel(text, { bg: '#fffaf0', fg: '#14213a', border: '#14213a', maxWidth: 640, radius: 30, size: 44 }) : null), [text]);
   useEffect(() => () => label?.texture.dispose(), [label]);
   if (!label) return null;

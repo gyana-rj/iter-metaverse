@@ -1,5 +1,6 @@
-import { KICK_CHARGE, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
-import { emote, kick, me, send, toggleLantern } from './net.ts';
+import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { beside } from './camp/state.ts';
+import { doCamp, emote, kick, me, playChord, remotes, send, toggleLantern } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
 /** Read by the local player each frame; written by the keyboard and the touch controls. */
@@ -49,16 +50,47 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   'ghost-record': { key: 'G', label: 'Ghost: record', run: () => set({ ghost: 'mine' }) },
   ranks: { key: 'E', label: 'Leaderboard', run: () => set({ modal: 'ranks' }) },
   board: { key: 'E', label: 'Read notices', run: () => set({ modal: 'notices' }) },
-  log: { key: 'E', label: 'Take a log', run: () => send({ t: 'camp', act: 'log' }) },
-  feed: { key: 'E', label: 'Add the log', run: () => send({ t: 'camp', act: 'feed' }) },
+  log: { key: 'E', label: 'Take a log', run: () => doCamp('log') },
+  feed: { key: 'E', label: 'Add the log', run: () => doCamp('feed') },
+  sit: { key: 'E', label: 'Sit', run: () => doCamp('sit', Math.max(0, freeSeat(me, get().camp.seats))) },
+  camp: { key: 'E', label: 'Things to do', run: () => set({ modal: 'camp' }) },
+  agree: { key: 'R', label: 'I agree', run: () => doCamp('agree') },
+  over: { key: 'E', label: 'Hold over the fire', run: () => doCamp('over') },
+  out: { key: 'E', label: 'Pull it out', run: () => doCamp('out') },
+  eat: { key: 'R', label: 'Eat', run: () => doCamp('eat') },
+  sip: { key: 'E', label: 'Sip', run: () => doCamp('sip') },
+  cheers: { key: 'R', label: 'Cheers', run: () => doCamp('cheers') },
+  strum: { key: 'E', label: 'Strum', run: () => playChord(get().chord) },
+  pass: { key: 'G', label: 'Pass it on', run: () => doCamp('pass') },
+  down: { key: 'F', label: 'Put down', run: () => doCamp('down') },
+  end: { key: 'E', label: 'End the story', run: () => doCamp('down') },
+  gasp: { key: 'E', label: 'Gasp', run: () => react('Gasp') },
+  laugh: { key: 'R', label: 'Laugh', run: () => react('Laugh') },
+  clap: { key: 'G', label: 'Clap', run: () => react('Clap') },
   lantern: { key: 'F', label: 'Lantern', run: toggleLantern },
 };
+const react = (name: string) => doCamp('react', REACTIONS.findIndex((r) => r.name === name));
+/** What you can do on your seat: never more than three things at once. */
+function seatActions(s = get()): Action[] {
+  const vote: Action[] = s.camp.vote && !s.camp.vote.ids.includes(s.myId) ? ['agree'] : [];
+  if (me.held === 'torch') return ['end'];
+  if (s.camp.story) return ['gasp', 'laugh', 'clap'];
+  const free = beside(me.seat!).some((id) => !remotes.get(id)?.held);
+  if (me.held === 'stick') return me.item?.over ? ['out'] : ['over', 'eat', free ? 'pass' : 'down'];
+  if (me.held === 'cup') return ['sip', 'cheers', free ? 'pass' : 'down'];
+  if (me.held === 'guitar') return free ? ['strum', 'pass', 'down'] : ['strum', 'down'];
+  return ['camp', ...vote];
+}
 /** Called every frame; only touches the store when something changed. */
 export function updateActions() {
   const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
-  const list: Action[] = s.woods && !me.held ? ['lantern'] : [];
-  if (s.woods && !me.held && nearSpot(me, WOODPILE)) list.push('log');
+  const list: Action[] = me.seat !== undefined ? seatActions(s) : s.woods && !me.held ? ['lantern'] : [];
+  if (me.seat === undefined && s.woods && !me.held && atCamp(me)) {
+    if (!nearSpot(me, WOODPILE) && freeSeat(me, s.camp.seats) >= 0) list.push('sit');
+    if (s.camp.vote && !s.camp.vote.ids.includes(s.myId)) list.push('agree');
+  }
+  if (s.woods && me.seat === undefined && !me.held && nearSpot(me, WOODPILE)) list.push('log');
   if (me.held === 'log' && nearFire(me)) list.push('feed');
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
@@ -92,8 +124,9 @@ export function listenKeyboard() {
     }
     keys.add(e.code);
     if (e.repeat) return;
-    const n = /^Digit([123])$/.exec(e.code)?.[1];
-    if (n) emote(Number(n) as EmoteId);
+    const n = Number(/^Digit([1-6])$/.exec(e.code)?.[1]);
+    if (me.held === 'guitar' && n <= CHORDS.length) playChord(n - 1);
+    else if (n <= 3) emote(n as EmoteId);
     if (e.code === 'Space') pressKick();
     act(e.code);
     if (e.code === 'KeyL') set({ modal: 'ranks' });

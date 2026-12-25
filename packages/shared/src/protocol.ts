@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CampState } from './camp.ts';
+import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 
 export const WALK_SPEED = 5.5;
@@ -22,7 +22,9 @@ export const RELIC_KINDS = ['Chai Cup', 'Lab Record', 'ID Card', 'Attendance She
 export const ANIM = { idle: 0, walk: 1, run: 2, jump: 3 } as const;
 export const EMOTES = { 1: 'Wave', 2: 'Cheer', 3: 'Dance' } as const;
 export const ADMIN_ACTS = ['delete', 'mute', 'unmute', 'kick', 'ban'] as const;
-export type EmoteId = keyof typeof EMOTES;
+/** The three moves Dance becomes at a camp party. 4 is the spin after a goal. */
+export const PARTY_MOVES = [5, 6, 7] as const;
+export type EmoteId = keyof typeof EMOTES | (typeof PARTY_MOVES)[number];
 
 /** Drops control and invisible direction-changing characters, and collapses whitespace. */
 export const cleanText = (s: string) => s.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
@@ -44,7 +46,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   ProfileSchema.extend({ t: z.literal('join'), room: z.string().regex(/^[a-z0-9-]{1,24}$/).default('campus'), token: z.string().regex(/^[0-9a-f]{32}$/).optional() }),
   // `seq` echoes the last `correct` we applied, so the server can ignore moves sent before it.
   z.object({ t: z.literal('move'), seq: z.int(), x: num, y: num, z: num, yaw: num, anim: z.int().min(0).max(3) }),
-  z.object({ t: z.literal('emote'), id: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
+  z.object({ t: z.literal('emote'), id: z.literal([1, 2, 3, 5, 6, 7]) }),
   z.object({ t: z.literal('chat'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
@@ -61,7 +63,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('admin:login'), key: z.string().min(1).max(200) }),
   // `id` is a notice for 'delete' and a player for everything else.
   z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
-  z.object({ t: z.literal('camp'), act: z.enum(['log', 'feed']) }),
+  z.object({ t: z.literal('camp'), act: z.enum(CAMP_ACTS), n: z.int().min(0).max(11).default(0) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
@@ -129,6 +131,7 @@ export type ServerMessage =
   /** Everyone here you have muted for yourself. */
   | { t: 'muted'; ids: number[] }
   | { t: 'camp'; camp: CampState }
+  | { t: 'deed'; id: number; what: CampDeed; n: number }
   | { t: 'info'; message: string }
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }

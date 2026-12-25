@@ -13,7 +13,7 @@ const MOST = 60, WARM = '#ffae64';
 /** How many of the nearest lanterns and lamps are real lights at night; the rest only glow. The first is always your own. */
 const LIGHTS = { high: [2, 2], balanced: [1, 1], low: [0, 1] } as const;
 /** Light of an old path lamp, 1.9 m up and hanging towards the path. */
-const lamps = LAMPS.map((l) => ({ x: l.x + Math.sin(l.yaw) * 0.46, y: woodsHeight(l.x, l.z) + 2.02, z: l.z + Math.cos(l.yaw) * 0.46, on: true, near: 0 }));
+const lamps = LAMPS.map((l) => ({ x: l.x + Math.sin(l.yaw) * 0.46, y: woodsHeight(l.x, l.z) + 2.02, z: l.z + Math.cos(l.yaw) * 0.46, on: true, near: 0, torch: false }));
 const at = new THREE.Vector3(), o = new THREE.Object3D(), tint = new THREE.Color();
 
 /** Everyone's hand lantern, with real light for the nearest few. */
@@ -32,10 +32,13 @@ export function Lanterns() {
     return { g, m };
   }, []);
   useFrame(({ clock }) => {
-    const t = clock.elapsedTime, dots = glow.g.getAttribute('position') as THREE.BufferAttribute, held: { x: number; y: number; z: number; body: Body; near: number }[] = [];
+    const t = clock.elapsedTime, dots = glow.g.getAttribute('position') as THREE.BufferAttribute, held: { x: number; y: number; z: number; body: Body; near: number; torch?: boolean }[] = [];
     let n = 0, lit = 0;
     for (const body of [me, ...remotes.values()]) {
-      if (body.y < -50 || n >= MOST || body.held) continue; // not in this place, or hands full
+      if (body.y < -50 || n >= MOST) continue; // not in this place
+      // Whoever tells the story is lit from below.
+      if (body.held === 'torch') held.push({ x: body.x + Math.sin(body.yaw) * 0.42, y: body.y + 0.82, z: body.z + Math.cos(body.yaw) * 0.42, body, near: body === me ? -1 : 0, torch: true });
+      if (body.held || body.seat !== undefined) continue; // hands full, or the lantern is put away
       const c = Math.cos(body.yaw), s = Math.sin(body.yaw), h = body.hand;
       // Until the student model has drawn a hand, beside the right hip.
       if (h && Math.hypot(h.x - body.x, h.z - body.z) < 1.2) at.copy(h);
@@ -68,7 +71,7 @@ export function Lanterns() {
       const light = c as THREE.PointLight, from = i === 0 ? mine : i <= others ? held[i - 1] : near[i - 1 - others], post = i > others;
       // By the camp fire a lantern adds little, or whoever holds it would turn white.
       // Lights fade out before another lamp takes their place, so none is seen to jump.
-      light.intensity = from ? (post ? 95 : 46 * (0.2 + 0.8 * smooth(2.5, 8, campDistance(from.x, from.z)))) * (1 - smooth(post ? 20 : 26, post ? 30 : 36, from.near)) * (0.12 + 0.88 * air.night.value) * (0.94 + 0.06 * Math.sin(t * 9 + i * 2) * Math.sin(t * 5.3 + i)) : 0;
+      light.intensity = from ? (from.torch ? 1.5 : post ? 95 : 46 * (0.2 + 0.8 * smooth(2.5, 8, campDistance(from.x, from.z)))) * (1 - smooth(post ? 20 : 26, post ? 30 : 36, from.near)) * (0.12 + 0.88 * air.night.value) * (0.94 + 0.06 * Math.sin(t * 9 + i * 2) * Math.sin(t * 5.3 + i)) : 0;
       if (from) light.position.set(from.x, from.y - (post ? 0.15 : 0), from.z);
     });
   });

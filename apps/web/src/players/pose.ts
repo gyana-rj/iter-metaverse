@@ -1,3 +1,4 @@
+import { partyMove, sitting, stance } from '../camp/sit.ts';
 import type { Body } from '../net.ts';
 import { ANIM } from '@iter/shared';
 
@@ -81,6 +82,7 @@ export const RIDE: Pose = {
 };
 
 function emotePose(emote: Body['emote'], t: number): Pose {
+  if (emote > 4) return partyMove(emote as 5 | 6 | 7);
   if (emote === 1) {
     const w = sin(t * 11);
     return { ...idle(t, 0), tilt: 0.05, cock: -0.08, nod: -0.05, armRx: 0, armRz: -1.95, armRy: -1.45, elbowR: 0.85 + 0.4 * w };
@@ -134,13 +136,14 @@ export function step(m: Motion, body: Body, id: number, dt: number, now: number)
   m.z = body.z;
   const moving = body.anim === ANIM.walk || body.anim === ANIM.run, emote = body.emote && now < body.emoteUntil ? body.emote : 0;
   const k = (now - body.kickAt) / KICK_MS, kick = k >= 0 && k < 1 && !body.riding;
-  const what = body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
-  if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : kick ? 0.05 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
+  const seat = body.seat === undefined ? '' : stance(body, id, now);
+  const what = seat ? `sit ${seat}` : body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
+  if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : kick ? 0.05 : seat ? 0.45 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
   if (moving) m.phase = (m.phase + dt * cadence(m.speed)) % TAU;
   else m.phase = 0;
   const faster = (moving ? max(0, min(1, (m.speed - 5.5) / 5)) : 0) - m.run, most = dt / RUN_EASE;
   m.run += max(-most, min(most, faster));
-  let p = what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, ease(0, 1, m.run)) : idle(t, id);
+  let p = seat ? sitting(body, id, seat, now, (e) => emotePose(e, t)) : what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, ease(0, 1, m.run)) : idle(t, id);
   if (kick) p = kicking(p, k, moving);
   const w = m.fade ? ease(0, 1, (now - m.since) / 1000 / m.fade) : 1;
   return (m.shown = w < 1 ? mix(m.from, p, w) : p);

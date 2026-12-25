@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { music } from '../src/camp/sit.ts';
 import type { Body } from '../src/net.ts';
 import { LEG, RIDE, cadence, gait, still, step, type Pose } from '../src/players/pose.ts';
 
@@ -70,4 +71,17 @@ test('walking turns into running within about 0.2 s, without a jump', () => {
   const runs = Array.from({ length: Math.round(FPS * 0.3) }, () => go(11));
   assert.ok(runs[Math.round(FPS * 0.1)]! < 0.7 && runs.at(-1)! > 0.9, 'takes its time, but not long');
   runs.forEach((r, i) => assert.ok(r - (runs[i - 1] ?? 0) <= 1 / FPS / 0.2 + 1e-6));
+});
+
+test('sitting and dancing keep both feet within reach, and sitting stays on the bench', () => {
+  const b = body({ seat: 0 }), m = still(b), n = still(body({ emote: 5 }));
+  for (let i = 0; i < 900; i++) {
+    const sat = step(m, b, 3, 1 / 30, 1000 + i * 33);
+    if (i > 60) assert.ok(Math.abs(sat.hipY - 0.555) < 0.03, `hips at ${sat.hipY}`);
+    if (i > 60) for (const d of legs(sat)) assert.ok(d < LEG.thigh + LEG.shin + 0.02);
+  }
+  for (const emote of [5, 6, 7] as const) for (let i = 0; i < 60; i++) {
+    music.beat = i / 15;
+    for (const d of legs(step(n, body({ emote, emoteUntil: Infinity }), 3, 1 / 30, 50_000 + i * 33))) assert.ok(d < LEG.thigh + LEG.shin + 0.02, `move ${emote}: needs ${d}`);
+  }
 });

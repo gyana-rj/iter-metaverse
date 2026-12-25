@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ACTIONS, inMatch } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
+import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
 import { Minimap } from './Minimap.tsx';
@@ -89,6 +90,7 @@ function TopCentre() {
       <Scoreboard />
       <LapTimer />
       <RaceBoard />
+      <CampStatus />
       <Guide />
       <Stretch />
       {/* On phones a message joins this column, because the middle of the screen is where the player is. */}
@@ -102,7 +104,7 @@ function Prompts() {
   return (
     <div className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 whitespace-nowrap ${touch ? 'bottom-20 short:bottom-16' : 'bottom-20'}`}>
       {/* The lantern works everywhere in the woods, so it is only announced on the way in. */}
-      {!touch && actions.filter((a) => a !== 'lantern').map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}
+      {!touch && <div className="flex gap-2">{actions.filter((a) => a !== 'lantern').map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}</div>}
       <PowerBar />
     </div>
   );
@@ -134,6 +136,7 @@ function BottomBar() {
 }
 
 export function Hud() {
+  const guitar = useStore((s) => s.woods && s.camp.held.some((h) => h.id === s.myId && h.thing === 'guitar'));
   const joined = useStore((s) => s.profile !== null), woods = useStore((s) => s.woods), touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
   return (
     <>
@@ -146,7 +149,9 @@ export function Hud() {
           {!woods && <RushOverlay />}
           {!woods && <RaceOverlay />}
           <Banner />
-          <BottomBar />
+          {woods && <StoryLine />}
+          {woods && <PhotoCount />}
+          {guitar ? <Chords /> : <BottomBar />}
           {touch && <MobileControls />}
           <Prompts />
         </div>
