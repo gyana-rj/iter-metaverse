@@ -1,5 +1,6 @@
-import { EMOTES, type EmoteId } from '@iter/shared';
+import { EMOTES, type EmoteId, clockText } from '@iter/shared';
 import { useEffect, useState } from 'react';
+import { campusNow } from '../clock.ts';
 import { ACTIONS, inMatch } from '../input.ts';
 import { choose, emote, send } from '../net.ts';
 import type { Channel } from '../levels.ts';
@@ -40,10 +41,22 @@ function Volumes() {
   ));
 }
 
+/** The hour on campus, which is the same for everyone. */
+function Clock() {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const tick = () => { const now = campusNow(); if (now === undefined) return; const { day, time } = clockText(now); setText(`${day.slice(0, 3)} ${time}`); };
+    tick();
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, []);
+  return text && <p className="text-xs whitespace-nowrap tabular-nums">{text}</p>;
+}
+
 function TopLeft() {
   const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
   const [open, setOpen] = usePanel('settings');
-  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), courage = useStore((s) => s.courage), woods = useStore((s) => s.woods);
+  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), view = useStore((s) => s.view), courage = useStore((s) => s.courage), woods = useStore((s) => s.woods);
   return (
     <header data-corner className={`glass absolute top-3 left-3 max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-10.5rem)] overflow-y-auto rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
       <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
@@ -51,10 +64,11 @@ function TopLeft() {
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
         {status === 'online' ? <button className="-my-1 cursor-pointer py-1 underline decoration-dotted underline-offset-2" aria-label={`${count} online, show players`} onClick={() => set({ modal: 'people' })}>{count} online</button> : 'Reconnecting'}
       </p>
+      <Clock />
       <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
       {open && <>
         {/* It is always night in the woods. */}
-        {!woods && <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />}
+        {!woods && <><p className="mt-2 text-xs">Light</p><Switch<'campus' | 'day' | 'evening'> label="Light" value={view} options={[['campus', 'Campus time'], ['day', 'Day'], ['evening', 'Evening']]} onPick={(v) => set({ view: v })} /></>}
         <p className="mt-2 text-xs">Graphics</p>
         <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']]} onPick={(v) => set({ quality: v })} />
         <p className="mt-2 text-xs">The Woods</p>

@@ -64,7 +64,10 @@ interface State {
   guide: number | null;
   progress: Progress | null;
   banner: { text: string; color: string } | null;
+  /** Lamps, windows and signs are lit. Lighting.tsx sets it from the hour. */
   evening: boolean;
+  /** Whose hour the light follows. Only my own view: the clock and the schedule stay the campus's. */
+  view: 'campus' | 'day' | 'evening';
   touch: boolean;
   quality: Quality;
   muted: boolean;
@@ -139,6 +142,7 @@ export const useStore = create<State>(() => ({
   progress: null,
   banner: null,
   evening: false,
+  view: 'campus',
   touch,
   quality: touch ? 'balanced' : 'high',
   muted: false,
@@ -169,5 +173,5 @@ export function banner(text: string, color = '#f2b134') {
   bannerTimer = window.setTimeout(() => set({ banner: null }), 2500);
 }
 
-/** It is always night in the woods, for everyone, whatever the Lighting setting says. */
+/** It is always night in the woods, for everyone, whatever the hour. */
 export const isDark = (s: State) => s.evening || s.woods;

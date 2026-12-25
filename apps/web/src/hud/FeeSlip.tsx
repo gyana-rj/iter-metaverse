@@ -1,5 +1,6 @@
 import { FEES, FEES_TOTAL, NOT_A_RECEIPT, academicSession } from '@iter/shared';
 import { useEffect, useRef } from 'react';
+import { campusNow } from '../clock.ts';
 import { askFees, myPlace } from '../fees/state.ts';
 import { set, useStore } from '../store.ts';
 import { Dialog } from './Modals.tsx';
@@ -19,7 +20,7 @@ export function FeeSlip() {
         <section aria-label={paid ? 'Fee receipt' : 'Fee slip'} className="relative overflow-hidden rounded-xl bg-stone text-ink shadow-lg">
           <h3 className="flex justify-between gap-3 bg-[#1a55a8] px-4 py-2 font-semibold text-white short:py-1"><span>ITER Fee Counter</span><span>{paid ? 'Receipt' : 'Slip'}</span></h3>
           <div className="px-4 py-3 text-sm short:py-1.5 short:text-xs">
-            <p className="font-semibold">Academic Session {academicSession(Date.now())}</p>
+            <p className="font-semibold">Academic Session {academicSession(campusNow() ?? Date.now())}</p>
             <dl className="mt-1 grid grid-cols-[5rem_1fr] gap-y-0.5">{[['Name', mine.name], ['Branch', branch], ['Batch', batch]].map(([k, v]) => <div key={k} className="contents"><dt className="opacity-70">{k}</dt><dd className="truncate">{v}</dd></div>)}</dl>
             <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-0.5 border-t border-ink/15 pt-2">
               {Object.entries(FEES).map(([k, n]) => <div key={k} className="contents"><dt>{k}</dt><dd className="tabular-nums">{rupees(n)}</dd></div>)}

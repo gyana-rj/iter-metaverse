@@ -1,0 +1,61 @@
+import { istDay, istMinute, istStart } from './progress.ts';
+
+/**
+ * The campus day, by the clock in Asia/Kolkata and the sun over Bhubaneswar. The server owns the time (`ClockState`);
+ * everything that follows it, now the light and later shops, crowds and buses, reads its hours from here.
+ */
+export interface ClockState { /** Campus time, in ms since 1970. */ now: number; /** Campus seconds in a real second: 1, except while developing. */ speed: number }
+
+const LAT = 20.2961, LON = 85.8245, RAD = Math.PI / 180, MINUTE = 60_000;
+/** Where the sun stands among the stars, good to about a hundredth of a degree: declination, and the angle west of south at Bhubaneswar. In radians. */
+function sunAngles(now: number) {
+  const d = now / 86_400_000 - 10_957.5, g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d; // days since noon on 1 January 2000
+  const l = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD, tilt = (23.439 - 3.6e-7 * d) * RAD;
+  const hour = (280.46062 + 360.98564737 * d + LON) * RAD - Math.atan2(Math.cos(tilt) * Math.sin(l), Math.cos(l));
+  return { dec: Math.asin(Math.sin(tilt) * Math.sin(l)), hour: Math.atan2(Math.sin(hour), Math.cos(hour)) };
+}
+/** The way to the sun on the campus map: x east, y up, z south, one metre long. */
+export function sunAt(now: number): { x: number; y: number; z: number } {
+  const { dec, hour } = sunAngles(now), lat = LAT * RAD;
+  return { x: -Math.cos(dec) * Math.sin(hour), y: Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(hour), z: Math.sin(lat) * Math.cos(dec) * Math.cos(hour) - Math.cos(lat) * Math.sin(dec) };
+}
+
+export type DayPart = 'night' | 'dawn' | 'morning' | 'noon' | 'afternoon' | 'golden' | 'dusk';
+export interface Day { sunrise: number; noon: number; sunset: number; /** When each part of the day is at its fullest, in order. In between, one turns into the next. */ parts: readonly { part: DayPart; at: number }[] }
+function makeDay(day: number): Day {
+  const start = istStart(day), guess = sunAngles(start + 12 * 60 * MINUTE).hour / RAD, noon = 12 * 60 - guess * 4; // the sky turns a degree in four minutes
+  const { dec } = sunAngles(start + noon * MINUTE), lat = LAT * RAD;
+  const half = (Math.acos((Math.sin(-0.833 * RAD) - Math.sin(lat) * Math.sin(dec)) / (Math.cos(lat) * Math.cos(dec))) / RAD) * 4; // the upper edge of the sun, lifted by the air
+  const sunrise = noon - half, sunset = noon + half;
+  return { sunrise, noon, sunset, parts: [
+    { part: 'night', at: sunrise - 60 }, { part: 'dawn', at: sunrise + 12 }, { part: 'morning', at: sunrise + 120 }, { part: 'noon', at: noon },
+    { part: 'afternoon', at: sunset - 130 }, { part: 'golden', at: sunset - 22 }, { part: 'dusk', at: sunset + 25 }, { part: 'night', at: sunset + 70 },
+  ] };
+}
+let last: { day: number; plan: Day } | undefined;
+/** The sun's times on a day (see istDay), in minutes after midnight. */
+export function dayPlan(day: number): Day {
+  if (last?.day !== day) last = { day, plan: makeDay(day) };
+  return last.plan;
+}
+
+/** Which two parts of the day a minute lies between, and how far along. */
+export function between({ parts }: Day, minute: number): { from: DayPart; to: DayPart; f: number } {
+  const n = parts.findIndex((p) => p.at > minute);
+  if (n <= 0) return { from: 'night', to: 'night', f: 0 };
+  const a = parts[n - 1]!, b = parts[n]!;
+  return { from: a.part, to: b.part, f: (minute - a.at) / (b.at - a.at) };
+}
+
+/** Street lamps, windows and signs: from sunset to sunrise. */
+export function lampsLit(now: number): boolean {
+  const { sunrise, sunset } = dayPlan(istDay(now)), m = istMinute(now);
+  return m >= sunset || m < sunrise;
+}
+
+const WEEKDAYS = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday']; // 1 January 1970 was a Thursday
+/** Never through the device's own calendar, which may be set to another country. */
+export function clockText(now: number): { day: string; time: string } {
+  const m = Math.floor(istMinute(now)), h = Math.floor(m / 60);
+  return { day: WEEKDAYS[istDay(now) % 7]!, time: `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} IST` };
+}

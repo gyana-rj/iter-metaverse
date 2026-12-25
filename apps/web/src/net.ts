@@ -1,6 +1,7 @@
 import { ANIM, type CampDeed, type CampState, type CampThing, COURSE, PARTY_MOVES, REACTIONS, SEATS, atCamp, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Pass, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
+import { heardClock, wantedClock } from './clock.ts';
 import { clap, clink, strum } from './camp/sound.ts';
 import { heardFee, heardLines } from './fees/state.ts';
 import { heardGate } from './gate/state.ts';
@@ -47,6 +48,7 @@ let clockOffset = Infinity;
 let lineKey = 0;
 /** Kept in memory only, to stay an admin when the connection drops. */
 let adminKey = '';
+let wanted = import.meta.env.DEV ? wantedClock(location.search) : undefined;
 
 export function send(m: ClientMessage) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
@@ -61,8 +63,8 @@ export function connect(profile: Profile) {
   set({ profile, status: 'connecting' });
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = socket;
-  const wanted = new URLSearchParams(location.search).get('room') ?? '';
-  const room = /^[a-z0-9-]{1,24}$/.test(wanted) ? wanted : 'campus';
+  const asked = new URLSearchParams(location.search).get('room') ?? '';
+  const room = /^[a-z0-9-]{1,24}$/.test(asked) ? asked : 'campus';
   socket.onopen = () => send({ t: 'join', ...profile, room, token: myToken() });
   socket.onmessage = (e) => handle(JSON.parse(e.data as string) as ServerMessage);
   socket.onclose = () => {
@@ -104,6 +106,8 @@ function handle(m: ServerMessage) {
   switch (m.t) {
     case 'welcome': {
       retry = 0;
+      heardClock(m.clock);
+      if (import.meta.env.DEV && wanted) { send(wanted); wanted = undefined; } // once: a reconnect must not turn the clock back
       clockOffset = Infinity;
       remotes.clear();
       for (const p of m.players) if (p.id === m.id) teleport(p);
@@ -121,6 +125,8 @@ function handle(m: ServerMessage) {
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
     }
+    case 'clock':
+      return heardClock(m.clock);
     case 'joined':
       addRemote(m.player);
       return set({ players: [...s.players, m.player] });

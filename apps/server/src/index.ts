@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
   atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inFeeHall, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
-  type ClientMessage as Client, type Counts, type Feat, type Notice, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
+  istStart, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Notice, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Camp, besideSeat } from './camp.ts';
@@ -425,11 +425,18 @@ interface Options {
   turn?: Turn | undefined;
   /** Without one, let people in voice connect to each other directly, which shows them each other's internet address. For development only. */
   directVoice?: boolean;
+  /** Real time, for tests. */
+  now?: () => number;
+  /** Let anyone set the campus clock. For development only. */
+  devClock?: boolean;
   /** Told how long each tick took, in ms. Used by test/load.ts. */
   onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, onTick }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, now: realNow = Date.now, devClock, onTick }: Options = {}) {
+  /** Set by hand while developing: the campus clock read `from` at real time `at`. What is saved by the day keeps to real time. */
+  let warp: { from: number; at: number; speed: number } | undefined;
+  const clock = (): ClockState => { const now = realNow(); return warp ? { now: warp.from + (now - warp.at) * warp.speed, speed: warp.speed } : { now, speed: 1 }; };
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
   const mod = new Moderation(bansFile, reportsFile), addresses = new Addresses();
@@ -489,6 +496,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     for (const o of here) dismiss(o, act === 'ban' ? 'banned' : 'kicked', act === 'ban' ? 'An admin has banned you for 24 hours' : 'An admin has removed you from the campus');
     done(act === 'ban' ? 'Banned for 24 hours' : 'Removed');
   };
+  const tellTime = () => { for (const room of rooms.values()) room.broadcast({ t: 'clock', clock: clock() }); };
   const http = createServer(serveFolder(webDir, siteUrl && new URL(siteUrl).origin));
   const wss = new WebSocketServer({
     server: http, path: '/ws', maxPayload: 9000, // a call offer is the longest message
@@ -557,7 +565,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map((p) => publicInfo(p, player!)),
           notices: room.notices, rush: room.rush.state(performance.now()),
           race: room.race.state(performance.now()), record: room.trials.record,
-          board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts,
+          board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts, clock: clock(),
         });
         if (player.woods) room.welcomeToWoods(player);
         if (player.woods) send(ws, room.campNow());
@@ -717,6 +725,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           return send(ws, { t: 'reports', reports: mod.list(), all: true });
         case 'admin':
           return moderate(p, m);
+        case 'clock': {
+          if (!devClock) return;
+          const real = realNow();
+          warp = m.minute === undefined && !m.speed ? undefined : { from: m.minute === undefined ? real : istStart(istDay(real)) + m.minute * 60_000, at: real, speed: m.speed ?? 1 };
+          return tellTime();
+        }
         case 'rush:start': {
           if (p.woods || mustShow()) return; // campus only
           const now = performance.now();
@@ -743,6 +757,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     for (const room of rooms.values()) room.broadcast({ t: 'board', board });
   }, 1000 / TICK_HZ);
   const heartbeat = setInterval(() => {
+    tellTime(); // a device's timer drifts, and stops while it sleeps
     for (const ws of wss.clients) {
       if (!alive.has(ws)) ws.terminate();
       else {
@@ -783,6 +798,7 @@ if (import.meta.main) {
     adminKey: process.env.ADMIN_KEY,
     turn: process.env.TURN_URLS && process.env.TURN_SECRET ? { urls: process.env.TURN_URLS.split(',').map((u) => u.trim()), secret: process.env.TURN_SECRET } : undefined,
     directVoice: process.argv.includes('--dev'), // only `pnpm dev` passes it
+    devClock: process.argv.includes('--dev') && process.env.NODE_ENV !== 'production' && !process.env.RENDER,
     // Render puts Cloudflare in front of every service, and Cloudflare always writes this one itself. X-Forwarded-For keeps whatever the visitor sent.
     addressHeader: process.env.RENDER ? 'cf-connecting-ip' : undefined,
     profilesFile: process.env.PROFILES_FILE || fileURLToPath(new URL('../data/profiles.json', import.meta.url)),

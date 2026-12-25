@@ -14,6 +14,8 @@ pnpm build        # typecheck everything, then build apps/web/dist
 
 `pnpm dev` also prints a network address, so phones on the same Wi-Fi can join. Add `?room=name` to the URL for a separate room.
 
+The campus follows the clock in India. To try another hour with `pnpm dev`, add `?time=17:00`, `?speed=60` or both; `?time=now` puts it right. See docs/time/report.md.
+
 ## Things to do
 
 - **Futsal**: walk onto the court (or fast travel there) and join. Bots fill each side to two and leave as people arrive. Matches last 3 minutes or 5 goals, then a golden goal if tied, then a rematch.

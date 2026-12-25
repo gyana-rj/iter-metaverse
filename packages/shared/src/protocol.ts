@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { PASS_REASONS, type Pass, type PassReason } from './gate.ts';
 import type { FeeLines } from './hall.ts';
+import type { ClockState } from './schedule.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 import type { HUNTERS, HunterRow, LightState, Scare, WildRow } from './wild.ts';
 
@@ -82,6 +83,8 @@ export const ClientMessage = z.discriminatedUnion('t', [
     ice: z.array(z.object({ candidate: z.string().max(400), sdpMid: z.string().max(20).nullable(), sdpMLineIndex: z.int().min(0).max(9).nullable() })).max(12).optional(),
   }),
   z.object({ t: z.literal('ping'), ts: num }),
+  /** Another hour for everyone on this server, to try things out. Only a server started for development listens. */
+  z.object({ t: z.literal('clock'), minute: z.number().min(0).lt(1440).optional(), speed: z.number().min(1).max(3600).optional() }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
@@ -122,7 +125,9 @@ export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' |
 export const GOODBYE = ['full', 'replaced', 'name', 'kicked', 'banned'] as const;
 
 export type ServerMessage =
-  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null; counts: Counts }
+  | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null; counts: Counts; clock: ClockState }
+  /** The time again, now and then. */
+  | { t: 'clock'; clock: ClockState }
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }

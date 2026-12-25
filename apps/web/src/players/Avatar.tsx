@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { focus } from '../camp/state.ts';
+import { campusNow } from '../clock.ts';
 import { talking } from '../camp/sit.ts';
 import { useStore } from '../store.ts';
 import { type Body, angleDelta, me } from '../net.ts';
@@ -205,7 +206,7 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={survivor === istDay(Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
+      <Nameplate name={survivor === istDay(campusNow() ?? Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
       <Bubble id={id} body={body} />
       <Reaction id={id} />
     </Student>

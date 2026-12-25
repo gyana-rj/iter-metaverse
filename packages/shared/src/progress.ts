@@ -35,6 +35,10 @@ export const canWear = (look: Look, level: number, lights: number) => SLOTS.ever
 const DAY_MS = 86_400_000, IST_MS = 5.5 * 3_600_000; // India has no daylight saving
 /** Days since 1970 by the calendar in Asia/Kolkata. */
 export const istDay = (now: number) => Math.floor((now + IST_MS) / DAY_MS);
+/** When such a day begins, in ms since 1970. */
+export const istStart = (day: number) => day * DAY_MS - IST_MS;
+/** Minutes since midnight in Asia/Kolkata, with fractions. */
+export const istMinute = (now: number) => (now - istStart(istDay(now))) / 60_000;
 /** Weeks that begin on Monday 00:00 in Asia/Kolkata. 1 January 1970 was a Thursday. */
 export const istWeek = (now: number) => Math.floor((istDay(now) + 3) / 7);
 
