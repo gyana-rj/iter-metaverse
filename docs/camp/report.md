@@ -67,3 +67,19 @@ Tested on the server: seats, passing, votes, leaving while holding something, jo
 - Fingers do not close round the cup, the neck of the guitar or the torch.
 - The simple figure shown while the student model loads cannot sit. It stands on the bench.
 - The music, guitar and clinks were not judged by ear.
+
+## Stage 3: talking by text
+
+![Eight people talking at once: desktop, with one person muted, phone, phone with its keyboard up](talk.webp)
+
+- Within 12 m of the fire the chat has a "Camp" tab, chosen by default. The server checks the distance of the sender and of every receiver, so walking away stops the messages. A dot marks news in the other tab.
+- Bubbles are page text, not pictures, so small letters stay sharp. They wrap, sit above the name tags, and never cover each other. The newest is closest to its speaker. They stay for 4 seconds plus 55 ms a letter.
+- Speakers nod and move their left hand. Seated players turn to whoever spoke last.
+- Reactions: laugh, heart, fire, clap and shock, in the Camp tab and in the Emotes row on phones.
+- With a phone's keyboard up, the chat moves to the top with the last three messages, and the picture shifts so the fire shows in what is left.
+- Word filter, mutes, reports, slow mode and admin tools are the same code as for the normal chat. Muting someone also removes the bubble and reaction they are showing.
+
+What still looks wrong:
+
+- On a phone held sideways there is room for about four bubbles. When more people talk at once, the older ones are only in the chat.
+- The keyboard was simulated: a smaller visible area with a grey block over the rest. Real phones have to be checked.

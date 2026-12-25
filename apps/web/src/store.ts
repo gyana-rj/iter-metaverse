@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
-export interface ChatLine { key: number; id: number; name: string; text: string }
+export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap';
@@ -30,6 +30,8 @@ interface State {
   atStart: boolean;
   /** The campsite, and when it was heard: the fire burns on from there. */
   camp: CampState & { heard: number };
+  /** Within reach of the fire, where the camp's own chat and voice are. */
+  atCamp: boolean;
   /** Which of CHORDS the guitar plays next. */
   chord: number;
   /** The last group photo, with and without names. */
@@ -82,6 +84,7 @@ export const useStore = create<State>(() => ({
   woodsReady: false,
   atStart: false,
   camp: { ...QUIET, heard: 0 },
+  atCamp: false,
   chord: 0,
   photo: null,
   reactions: {},

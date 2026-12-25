@@ -100,6 +100,8 @@ export function updateActions() {
   else if (canMount(me.x, me.z)) list.push('ride');
   if (start && !racing && (s.race.phase === 'idle' || s.race.phase === 'lobby')) list.push('race');
   if (start && me.riding && s.best && s.record) list.push(`ghost-${s.ghost}`);
+  const near = s.woods && atCamp(me);
+  if (near !== s.atCamp) set({ atCamp: near });
   if (list.join() !== s.actions.join()) set({ actions: list });
 }
 const act = (code: string) => get().actions.map((a) => ACTIONS[a]).find((a) => `Key${a.key}` === code)?.run();

@@ -47,7 +47,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   // `seq` echoes the last `correct` we applied, so the server can ignore moves sent before it.
   z.object({ t: z.literal('move'), seq: z.int(), x: num, y: num, z: num, yaw: num, anim: z.int().min(0).max(3) }),
   z.object({ t: z.literal('emote'), id: z.literal([1, 2, 3, 5, 6, 7]) }),
-  z.object({ t: z.literal('chat'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('chat'), text: text(MAX_TEXT), /** Only for the people round the fire. */ camp: z.boolean().default(false) }),
   z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('rush:start') }),
@@ -111,7 +111,7 @@ export type ServerMessage =
   | { t: 'place'; id: number; woods: boolean }
   | { t: 'lantern'; id: number; on: boolean }
   | { t: 'emote'; id: number; emote: EmoteId }
-  | { t: 'chat'; id: number; name: string; text: string }
+  | { t: 'chat'; id: number; name: string; text: string; camp: boolean }
   | { t: 'notices'; notices: Notice[] }
   | { t: 'rush'; rush: RushState }
   | { t: 'rush:pickup'; relicId: number; playerId: number; relic: Relic; scores: Score[] }

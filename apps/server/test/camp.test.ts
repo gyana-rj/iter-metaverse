@@ -6,6 +6,7 @@ import { startServer } from '../src/index.ts';
 import { Profiles } from '../src/profiles.ts';
 import { player, sleep } from './player.ts';
 
+type P = Awaited<ReturnType<typeof player>>;
 const at = (id: number, x: number, z: number) => ({ id, x, z }), pile = (id = 1) => at(id, WOODPILE.x - 0.8, WOODPILE.z), fire = (id = 1) => at(id, CAMP.x + 1.4, CAMP.z + 1.4);
 
 describe('the camp', () => {
@@ -226,5 +227,39 @@ describe('the camp on the server', { concurrency: true }, async () => {
     const back = await player(server.port, 'Asha', 'camp-b', token);
     assert.ok(Math.hypot(back.at.x - s.standX, back.at.z - s.standZ) < 0.01, 'comes back in front of the seat');
     back.ws.close(); late.ws.close();
+  });
+
+  test('camp messages reach only people at the camp who have not muted the speaker, and stop when you walk away', async () => {
+    const [a, b, far, campus] = await Promise.all(['Asha', 'Bibhu', 'Far', 'Campus'].map((n) => player(server.port, n, 'camp-c'))) as [P, P, P, P];
+    await Promise.all([a.enter(), b.enter(), far.enter()]);
+    const say = (p: P, text: string, camp = true) => p.send({ t: 'chat', text, camp }), heard = (p: P, text: string) => p.log.some((m) => m.t === 'chat' && m.text === text);
+    say(a, 'too early');
+    await a.wait('error', (m) => m.code === 'invalid');
+    await Promise.all([a, b].map(async (p) => { for (const [x, z] of [[1935, 24.5], [1947.6, 19]] as const) await p.go(x, z); }));
+    say(a, 'hello camp');
+    assert.ok((await b.wait('chat', (m) => m.text === 'hello camp')).camp);
+    say(a, 'hello all', false);
+    await Promise.all([b, far, campus].map((p) => p.wait('chat', (m) => m.text === 'hello all' && !m.camp)));
+    b.send({ t: 'mute', id: a.id, on: true });
+    await b.wait('muted', (m) => m.ids.includes(a.id));
+    say(a, 'while muted');
+    a.send({ t: 'camp', act: 'react', n: 1 });
+    await a.wait('chat', (m) => m.text === 'while muted');
+    await far.wait('deed', (m) => m.what === 'react');
+    b.send({ t: 'mute', id: a.id, on: false });
+    await b.wait('muted', (m) => !m.ids.length && b.log.indexOf(m) > b.log.findIndex((o) => o.t === 'muted' && o.ids.includes(a.id)));
+    say(a, 'g a n d u');
+    await a.wait('error', (m) => m.code === 'words');
+    await b.go(1935, 24.5);
+    say(a, 'after you left');
+    await a.wait('chat', (m) => m.text === 'after you left');
+    say(b, 'can you hear me'); // from too far away
+    await b.wait('error', (m) => m.code === 'invalid');
+    for (let i = 0; i < 6; i++) say(a, `quick ${i}`);
+    await a.wait('error', (m) => m.code === 'rate');
+    assert.ok(!heard(b, 'while muted') && !b.log.some((m) => m.t === 'deed') && !heard(b, 'after you left'));
+    for (const p of [far, campus]) assert.ok(!heard(p, 'hello camp') && !heard(p, 'while muted') && !heard(p, 'g a n d u'));
+    assert.ok(!heard(a, 'can you hear me') && !heard(a, 'too early'));
+    for (const p of [a, b, far, campus]) p.ws.close();
   });
 });

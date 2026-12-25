@@ -48,6 +48,15 @@ export function sitting(b: Body, id: number, what: string, now: number, arms: (e
   return p;
 }
 
+/** Small movements of the head and the free left hand while someone speaks. */
+export function talking(p: Pose, b: Body, id: number, now: number): Pose {
+  if (!b.talk || now > b.talk.to) return p;
+  const k = Math.min(1, (now - b.talk.from) / 350, (b.talk.to - now) / 350), t = now / 1000 + id, beatOf = sin(t * 5.2) * (0.6 + 0.4 * sin(t * 1.7));
+  const busy = b.held === 'guitar' || b.held === 'log' ? 0 : k;
+  const to = (from: number, want: number) => from + (want - from) * busy;
+  return { ...p, nod: p.nod + k * 0.06 * sin(t * 6.1), tilt: p.tilt + k * 0.04 * sin(t * 2.3), armLx: to(p.armLx, -0.55 + 0.16 * beatOf), armLz: to(p.armLz, 0.24 + 0.08 * sin(t * 2.1)), armLy: to(p.armLy, 0.1), elbowL: to(p.elbowL, 1.35 + 0.28 * beatOf) };
+}
+
 /** The three moves of a camp party. Each is counted in beats, so everybody moves together and with the music. */
 export function partyMove(move: 5 | 6 | 7): Pose {
   const b = music.beat * Math.PI, s = sin(b), up = abs(cos(b)), half = sin(b / 2);

@@ -3,12 +3,13 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { readInput, updateActions } from '../input.ts';
+import { shift } from '../hud/keyboard.ts';
 import { angleDelta, doCamp, interpolateRemotes, me, remotes, sendMove } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
 const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
-const cam = { dist: 8, shown: 8, lift: 0, sit: 0, upAt: 0 };
+const cam = { dist: 8, shown: 8, lift: 0, sit: 0, upAt: 0, x: 0, y: 0 };
 /** In the woods the camera looks straight through trunks (they turn see-through), so only the ground and the hut are in its way. */
 const blocksCamera = (x: number, y: number, z: number) => (inWoods(x)
   ? y < woodsHeight(x, z) + 0.35 || (y < woodsHeight(x, z) + 4.2 && Math.abs(x - HUT.x) < HUT.w / 2 + 0.6 && Math.abs(z - HUT.z) < HUT.d / 2 + 0.6)
@@ -102,7 +103,7 @@ export function LocalPlayer() {
   const mine = useStore((s) => s.players.find((p) => p.id === s.myId)), online = useStore((s) => s.status === 'online');
   const since = useRef(0), look = useRef(new THREE.Vector3());
 
-  useFrame(({ camera, clock }, dtRaw) => {
+  useFrame(({ camera, clock, size }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
     if (!online) {
       // Slow flyover behind the join screen.
@@ -137,6 +138,12 @@ export function LocalPlayer() {
     const px = cx + hx * cam.shown, pz = cz + hz * cam.shown;
     camera.position.set(px, Math.max(inWoods(px) ? woodsHeight(px, pz) + 0.3 : 0.3, ty + hy * cam.shown), pz);
     camera.lookAt(look.current.set(cx, ty, cz));
+    // While a phone's keyboard is up, the middle of the picture moves to where it can be seen.
+    cam.x += (shift.x - cam.x) * (1 - Math.exp(-10 * dt));
+    cam.y += (shift.y - cam.y) * (1 - Math.exp(-10 * dt));
+    const view = camera as THREE.PerspectiveCamera;
+    if (Math.hypot(cam.x, cam.y) > 0.5) view.setViewOffset(size.width, size.height, -cam.x, -cam.y, size.width, size.height);
+    else if (view.view?.enabled) view.clearViewOffset();
   }, -1);
 
   return online && mine ? <Avatar info={mine} body={me} /> : null;

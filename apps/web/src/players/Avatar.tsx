@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { focus } from '../camp/state.ts';
+import { talking } from '../camp/sit.ts';
 import { useStore } from '../store.ts';
 import { type Body, angleDelta, me } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
@@ -12,7 +13,7 @@ import { scooterGeometry } from '../world/scooter.ts';
 import { type Outfit, dress, scooterModel, useKit } from './model.ts';
 import { still, step } from './pose.ts';
 import { Rig, cloth, gloss } from './rig.ts';
-import { stack } from './tags.ts';
+import { type Box, stack } from './tags.ts';
 
 const SKIN = ['#8d5b3e', '#a9714b', '#c08a5f', '#74482f'], PANTS = ['#2f3e5c', '#3c3c40', '#5a4a3a'];
 export const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
@@ -140,7 +141,8 @@ function ModelStudent({ outfit, body }: StudentProps) {
     if (body.held === 'log') pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
     else if (held && body.seat === undefined && !body.held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     // At the camp heads turn to whoever speaks, or to the camera. Shoulders help when it is far round.
-    const to = held && atCamp(body) && body.anim === ANIM.idle ? focus(id) : undefined;
+    const here = held && atCamp(body) && body.anim === ANIM.idle, to = here ? focus(id) : undefined;
+    if (here) pose = talking(pose, body, id, now);
     const want = to && to !== body ? Math.max(-1.75, Math.min(1.75, angleDelta(body.yaw, Math.atan2(to.x - body.x, to.z - body.z)))) : 0;
     body.gaze = (body.gaze ?? 0) + (want - (body.gaze ?? 0)) * (1 - Math.exp(-4 * dt));
     if (Math.abs(body.gaze) > 0.01) {
@@ -199,7 +201,7 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
       <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} />
-      <Bubble id={id} />
+      <Bubble id={id} body={body} />
       <Reaction id={id} />
     </Student>
   );
@@ -264,6 +266,8 @@ function Nameplate({ name, tag, color, mine, body }: { name: string; tag: string
   );
 }
 
+/** To the right of the head, where it covers no words. */
+const BESIDE = new THREE.Vector2(-0.7, 0.5);
 const faces = new Map<number, ReturnType<typeof makeLabel>>();
 /** Rises over the head and fades. */
 function Reaction({ id }: { id: number }) {
@@ -271,26 +275,72 @@ function Reaction({ id }: { id: number }) {
   useFrame(() => {
     const k = (performance.now() - start) / 2600, s = ref.current;
     if (!s) return;
-    s.position.y = 2.35 + k * 0.7;
+    s.position.y = 1.5 + k * 0.7;
     s.scale.setScalar(0.42 * Math.min(1, k * 9));
     s.material.opacity = Math.min(1, (1 - k) * 2.5);
   });
   if (!shown) return null;
   const face = faces.get(shown.n) ?? makeLabel(REACTIONS[shown.n]!.icon, { bg: 'rgba(0,0,0,0)', size: 96 });
   faces.set(shown.n, face);
-  return <sprite ref={ref} position={[0, 2.35, 0]} scale={0} renderOrder={3}><spriteMaterial map={face.texture} toneMapped={false} depthWrite={false} depthTest={false} /></sprite>;
+  return <sprite ref={ref} position={[0, 1.5, 0]} scale={0} center={BESIDE} renderOrder={1}><spriteMaterial map={face.texture} toneMapped={false} depthWrite={false} depthTest={false} /></sprite>;
 }
 
-function Bubble({ id }: { id: number }) {
+interface Talk { el: HTMLElement; key: number; body: Body; w: number; h: number }
+const talks = new Set<Talk>();
+let spread = -1, measured = -1;
+/** The panels at the top left and right, in pixels from the edges. */
+const corners = { left: 0, right: 0, low: 0 };
+function measureCorners(width: number) {
+  Object.assign(corners, { left: 0, right: 0, low: 0 });
+  for (const e of document.querySelectorAll('.hud [data-corner]')) {
+    const r = e.getBoundingClientRect(), k = r.left < width / 2 ? 'left' : 'right';
+    corners[k] = k === 'left' ? r.right : width - r.left;
+    corners.low = Math.max(corners.low, r.bottom);
+  }
+}
+/** Once a frame: every bubble above the name tags and clear of the others. The newest stays closest to its speaker; one that would leave the screen is only in the chat. */
+function spreadBubbles(camera: THREE.Camera, { width, height }: { width: number; height: number }) {
+  if (spread - measured > 0.5 || spread < measured) { measured = spread; measureCorners(width); }
+  const taken: Box[] = [], scale = (height / 2) * camera.projectionMatrix.elements[5]!;
+  const on = (v: THREE.Vector3) => {
+    const px = scale / -v.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    return px > 0 ? { px, x: (v.project(camera).x * width) / 2, y: (v.y * height) / 2 } : undefined;
+  };
+  for (const { sprite, h, aspect } of plates) {
+    const p = sprite.visible && on(sprite.getWorldPosition(at));
+    if (p) taken.push({ x: p.x, y: p.y, w: h * aspect * p.px, h: h * p.px });
+  }
+  const list = [...talks].sort((a, b) => b.key - a.key).flatMap((t) => {
+    const { body, w, h } = t, p = body.y > -50 && on(at.set(body.x, body.y + (body.seat === undefined ? 2 : 1.5), body.z));
+    t.el.style.visibility = 'hidden';
+    if (!p || Math.abs(p.x) > width / 2 || p.px * TAG_FAR < scale) return [];
+    // Up where the panels in the corners are, it keeps between them.
+    const [l, r] = p.y + h > height / 2 - corners.low - 60 ? [corners.left, corners.right] : [0, 0], half = width / 2 - w / 2 - 8;
+    return [{ t, x: Math.min(half - r, Math.max(l - half, p.x)), y: p.y + 6, w, h }];
+  });
+  stack(list, taken, height / 2 - 6).forEach((lift, i) => {
+    const { t, x, y, w, h } = list[i]!;
+    if (lift === null) return;
+    t.el.style.visibility = 'visible';
+    t.el.style.transform = `translate(${Math.round(width / 2 + x - w / 2)}px, ${Math.round(height / 2 - y - lift - h)}px)`;
+  });
+}
+
+/** What someone says, over their head. Page text and not a picture, because the smoothing of the 3D view eats small letters. */
+function Bubble({ id, body }: { id: number; body: Body }) {
   // Listeners already see the story in large letters.
-  const text = useStore((s) => (s.camp.story === id && s.camp.seats.includes(s.myId) ? undefined : s.bubbles[id]?.text));
-  const label = useMemo(() => (text ? makeLabel(text, { bg: '#fffaf0', fg: '#14213a', border: '#14213a', maxWidth: 640, radius: 30, size: 44 }) : null), [text]);
-  useEffect(() => () => label?.texture.dispose(), [label]);
-  if (!label) return null;
-  const h = 0.36 * label.lines + 0.16;
-  return (
-    <sprite position={[0, 2.5 + h / 2, 0]} scale={[h * label.aspect, h, 1]} renderOrder={2}>
-      <spriteMaterial key={label.texture.uuid} map={label.texture} toneMapped={false} depthWrite={false} depthTest={false} />
-    </sprite>
-  );
+  const said = useStore((s) => (s.camp.story === id && s.camp.seats.includes(s.myId) ? undefined : s.bubbles[id]));
+  useEffect(() => {
+    if (!said) return;
+    const el = document.createElement('p');
+    el.className = 'bubble';
+    el.ariaHidden = 'true'; // the chat already reads it out
+    el.textContent = said.text;
+    document.body.append(el);
+    const t: Talk = { el, key: said.key, body, w: el.offsetWidth, h: el.offsetHeight };
+    talks.add(t);
+    return () => { talks.delete(t); el.remove(); };
+  }, [said, body]);
+  useFrame(({ camera, size, clock }) => { if (said && spread !== clock.elapsedTime) { spread = clock.elapsedTime; spreadBubbles(camera, size); } });
+  return null;
 }

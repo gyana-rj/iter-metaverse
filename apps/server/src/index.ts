@@ -96,13 +96,13 @@ class Room {
   /** Only people in the woods hear about the camp. */
   tellCamp() { this.broadcast(this.campNow(), (p) => p.woods); }
   /** Does what the camp decided. */
-  campEvents() {
+  campEvents(mod?: Moderation) {
     for (const ev of this.camp.events.splice(0)) {
       const p = this.players.get(ev.id);
       if (!p) continue;
       if (ev.e === 'place') { p.anim = ANIM.idle; place(p, ev.x, CAMP.y, ev.z, ev.yaw); } // their last step may have been a run
       if (ev.e === 'award') this.award(p, ev.feat);
-      if (ev.e === 'deed') this.broadcast({ t: 'deed', id: ev.id, what: ev.what, n: ev.n }, (o) => o.woods);
+      if (ev.e === 'deed') this.broadcast({ t: 'deed', id: ev.id, what: ev.what, n: ev.n }, (o) => o.woods && !(ev.what === 'react' && mod?.ignores(o.who, p.who)));
     }
   }
   /** The only way to earn XP: the server saw it happen. */
@@ -202,6 +202,7 @@ class Room {
   }
 }
 
+const atFire = (p: Player) => p.woods && atCamp(p);
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, woods, lantern });
@@ -421,17 +422,18 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         case 'camp':
           if (!p.woods || !p.limits.camp.take()) return;
           if (room.camp.act(p, m.act, m.n, performance.now())) room.tellCamp();
-          return room.campEvents();
+          return room.campEvents(mod);
         case 'emote':
-          if (m.id > 3 && !(room.camp.partyOn() && p.woods && atCamp(p))) return;
+          if (m.id > 3 && !(room.camp.partyOn() && atFire(p))) return;
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
           return;
         case 'chat':
           if (!p.limits.chat.take()) return tooFast('Slow down a little before the next message');
+          if (m.camp && !atFire(p)) return send(ws, { t: 'error', code: 'invalid', message: 'Come closer to the fire to talk to the camp' });
           if (!maySay(m.text)) return;
           room.camp.told(p.id);
           room.recent = [...room.recent, { id: p.id, who: p.who, name: p.name, text: m.text }].slice(-REPORT_LINES);
-          return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text }, (o) => !mod.ignores(o.who, p.who));
+          return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text, camp: m.camp }, (o) => (!m.camp || atFire(o)) && !mod.ignores(o.who, p.who));
         case 'teleport': {
           const zone = TRAVEL.find((z) => z.id === m.zoneId);
           if (!zone || !p.limits.teleport.take()) return;

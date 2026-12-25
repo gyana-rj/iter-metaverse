@@ -4,7 +4,7 @@ import { ACTIONS, inMatch } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
-import { Chat } from './Chat.tsx';
+import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
 import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
@@ -30,7 +30,7 @@ function TopLeft() {
   const [open, setOpen] = usePanel('settings');
   const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), woods = useStore((s) => s.woods);
   return (
-    <header className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
+    <header data-corner className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
       <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
@@ -119,11 +119,12 @@ function BottomBar() {
   const idle = useStore((s) => s.rush.phase === 'idle'), playing = useStore(inMatch), touch = useStore((s) => s.touch), woods = useStore((s) => s.woods);
   const [open, setOpen] = useState(false);
   // Phones swap the whole row for the emotes, so nothing ever pops up over the stick.
-  const emotes = touch && open;
+  const emotes = touch && open, atCamp = useStore((s) => s.atCamp);
   return (
     <div className={`glass absolute bottom-3 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl p-1.5 text-sm whitespace-nowrap left-1/2 ${touch ? 'short:max-w-[calc(100%-18rem)]' : ''}`}>
       {touch && <button className="btn !px-2" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Back' : 'Emotes'}</button>}
       {(!touch || open) && <Emotes onPick={() => setOpen(false)} />}
+      {emotes && atCamp && <QuickReactions />}
       {!emotes && <>
         {/* Landing on the pitch brings up the "Join match" prompt. */}
         <button className="btn-main !px-2 !py-1.5 sm:!px-3" disabled={playing} onClick={() => send({ t: 'teleport', zoneId: 'futsal' })}>Play Futsal</button>

@@ -10,7 +10,7 @@ import { banner, get, set, toast } from './store.ts';
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
   /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
-  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number }
+  /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number } }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
@@ -19,6 +19,9 @@ export const me: Body & { speed: number; vy: number; seq: number; camYaw: number
 export const remotes = new Map<number, Remote>();
 const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, lantern: true, snaps: [] });
 export const ball = remote(0, 0, 0);
+
+/** Long enough to read: 4 seconds, and more for more words. */
+export const bubbleMs = (text: string) => 4000 + text.length * 55;
 
 const INTERP_DELAY = 110;
 const EMOTE_MS = 3200, PARTY_MS = 15_000;
@@ -132,11 +135,13 @@ function handle(m: ServerMessage) {
     case 'chat': {
       const key = ++lineKey;
       if (m.id !== s.myId) sfx.message();
-      set({ chat: [...s.chat, { key, id: m.id, name: m.name, text: m.text }].slice(-60), bubbles: { ...s.bubbles, [m.id]: { text: m.text, key } } });
+      set({ chat: [...s.chat, { key, id: m.id, name: m.name, text: m.text, camp: m.camp }].slice(-60), bubbles: { ...s.bubbles, [m.id]: { text: m.text, key } } });
       setTimeout(() => {
         const { [m.id]: shown, ...rest } = get().bubbles;
         if (shown?.key === key) set({ bubbles: rest });
-      }, 5000);
+      }, bubbleMs(m.text));
+      const b = bodyOf(m.id);
+      if (b) b.talk = { from: performance.now(), to: performance.now() + Math.min(5000, 1000 + m.text.length * 45) };
       return;
     }
     case 'notices':
@@ -208,8 +213,10 @@ function handle(m: ServerMessage) {
       }
       return set({ race: timed(m.race) });
     }
-    case 'muted':
-      return set({ muteList: m.ids });
+    case 'muted': {
+      const kept = <T,>(o: Record<number, T>) => Object.fromEntries(Object.entries(o).filter(([id]) => !m.ids.includes(Number(id)))) as Record<number, T>;
+      return set({ muteList: m.ids, bubbles: kept(s.bubbles), reactions: kept(s.reactions) });
+    }
     case 'info':
       return toast(m.message);
     case 'reports':
