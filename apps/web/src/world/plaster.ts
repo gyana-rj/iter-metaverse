@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addBakedLight } from './bakedLight.ts';
 import { FLOOR } from './facades.ts';
 import { levelled, metresPerTile, scan, scanNormals } from './textures.ts';
 
@@ -11,7 +12,7 @@ export function finish<G extends THREE.BufferGeometry>(g: G, kind: Finish = 'pla
   return g;
 }
 
-/** Plaster measured in world metres, with splashed earth at the foot of the wall and faint streaks under every ledge. For geometry baked into world space. */
+/** Plaster measured in world metres, with splashed earth at the foot of the wall and faint streaks under every ledge. For geometry baked into world space, with `lightUvs`. */
 export function plasterMaterial(high: boolean) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 });
   m.customProgramCacheKey = () => `kit-plaster-${high}`;
@@ -52,6 +53,7 @@ export function plasterMaterial(high: boolean) {
         else if ( vFinish > 4.5 ) diffuseColor.rgb *= joints( vec2( 3.6, 0.16 ), 0.5, 0.014 );
       }
       diffuseColor.rgb = mix( diffuseColor.rgb, earth, vUpright * 0.25 * smoothstep( 0.75, 0.0, vPlace.y + patchy * 1.6 ) );`)}`;
+    addBakedLight(shader, 'wall');
   };
   return m;
 }

@@ -2,6 +2,7 @@ import { BACK_GATE, GARDEN, GATE, SCOOTER_BAY, type Vec2 } from '@iter/shared';
 import { Suspense, useMemo } from 'react';
 import * as THREE from 'three';
 import { useStore } from '../store.ts';
+import { addBakedLight } from './bakedLight.ts';
 import { Sign } from './Buildings.tsx';
 import { box, merge, onWall, tint } from './geo.ts';
 import { HeroGate, ModelBoundary } from './HeroGate.tsx';
@@ -106,6 +107,8 @@ export function Gate() {
   );
 }
 
+const onGround = (shader: THREE.WebGLProgramParametersWithUniforms) => addBakedLight(shader, 'ground');
+
 export function Garden() {
   const { statue, pylon } = GARDEN;
   const g = useMemo(() => {
@@ -132,7 +135,7 @@ export function Garden() {
   }, [statue, pylon]);
   return (
     <group>
-      <mesh geometry={g.parts} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.95} /></mesh>
+      <mesh geometry={g.parts} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={0.95} onBeforeCompile={onGround} /></mesh>
       {[1, -1].map((s) => (
         <mesh key={s} position={[pylon.x + s * (pylon.w / 2 + 0.02), pylon.h / 2, pylon.z]} rotation-y={(s * Math.PI) / 2}>
           <planeGeometry args={[pylon.d, pylon.h]} />

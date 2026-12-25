@@ -5,6 +5,7 @@ import { useStore } from '../store.ts';
 import { Sign } from './Buildings.tsx';
 import { BUMP, FLOOR, curtainGlow, curtainWall } from './facades.ts';
 import { box, contains, merge, onWall, tiledPlane, tint, toShape, wallFrames, type Frame } from './geo.ts';
+import { lightUvs } from './bakedLight.ts';
 import { finish, plasterMaterial, type Finish } from './plaster.ts';
 
 /** Everything lands in one of three merged meshes, so all the landmarks together cost three draw calls plus their signs. */
@@ -289,7 +290,7 @@ function build(kit: boolean) {
     if (gallery) for (let i = 0; i < 24; i++) f.box((i + Math.round(s.h * 10)) % 2 ? '#b88844' : '#a8643c', s.w / 24, 0.34, 0.03, ((i + 0.5) / 24 - 0.5) * s.w, s.h - 0.2, s.d / 2);
     else f.box('#b4b3b0', s.w, 0.06, 0.08, 0, s.h - 0.03, s.d / 2);
   }
-  return { solid: merge(layers.solid), glass: merge(layers.glass), lit: merge(layers.lit), boards };
+  return { solid: lightUvs(merge(layers.solid)), glass: merge(layers.glass), lit: merge(layers.lit), boards };
 }
 
 export function LandmarkDetails({ kit = false }: { kit?: boolean }) {

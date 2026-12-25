@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { me } from '../net.ts';
 import { useStore } from '../store.ts';
+import { DAY_SUN, sunBounce } from './bakedLight.ts';
 
 const col = (c: string) => new THREE.Color(c);
 /** Late afternoon, golden hour and twilight. `sun` is where the light comes from; `sunY` is where the sun sits in the sky, which may be below the horizon. */
 const PHASES = [
-  { sun: new THREE.Vector3(-0.8, 0.5, -0.36), sunY: 0.34, color: col('#ffd2a0'), intensity: 4.1, hemi: 0.75, env: 0.6, fog: col('#cfcabf'), haze: 0.0036, night: col('#33465a'), gain: 0.44, day: 1, rayleigh: 1.5, turbidity: 6, mie: 0.004 },
+  { sun: new THREE.Vector3(...DAY_SUN), sunY: 0.34, color: col('#ffd2a0'), intensity: 4.1, hemi: 0.75, env: 0.6, fog: col('#cfcabf'), haze: 0.0036, night: col('#33465a'), gain: 0.44, day: 1, rayleigh: 1.5, turbidity: 6, mie: 0.004 },
   { sun: new THREE.Vector3(-0.86, 0.26, 0.43), sunY: 0.03, color: col('#ff9a55'), intensity: 2.9, hemi: 0.75, env: 0.85, fog: col('#c98d6a'), haze: 0.0036, night: col('#1c2c56'), gain: 0.8, day: 0, rayleigh: 2.2, turbidity: 9, mie: 0.005 },
   { sun: new THREE.Vector3(-0.78, 0.46, 0.42), sunY: -0.015, color: col('#8fa2e0'), intensity: 0.95, hemi: 1, env: 0.7, fog: col('#48456a'), haze: 0.003, night: col('#22356f'), gain: 0.6, day: 0, rayleigh: 2.4, turbidity: 5, mie: 0.006 },
 ] as const;
@@ -87,6 +88,7 @@ export function Lighting() {
     scene.fog = fog.current; // the woods may have put theirs there
     s.color.copy(a.color).lerp(b.color, f);
     s.intensity = num('intensity');
+    sunBounce.value.copy(s.color).multiplyScalar(s.intensity * Math.max(0, 1 - phase.current));
     hemi.current!.intensity = num('hemi');
     scene.environmentIntensity = num('env');
     stars.current!.visible = phase.current > 1.5;

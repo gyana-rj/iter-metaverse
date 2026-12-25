@@ -10,7 +10,7 @@ type Quad = [x: number, y: number, out: number, w: number, h: number, color: 'wa
 const SHADE = '#5d564d', TRIM = '#e6e1d5', RAIL = '#6a6d72';
 const pane = (w: number, h: number): Quad[] => [[0, 0, -0.06, w, h, 'pane']];
 const slab: Quad[] = [[0, -0.16, 0.8, 3, 0.18, TRIM], [0, 0, 0.4, 3, 0, TRIM, 0.8]];
-const SHAPES: Partial<Record<Part, Quad[]>> = {
+export const SHAPES: Partial<Record<Part, Quad[]>> = {
   window: pane(OPENING.window.w, OPENING.window.h), punched: pane(OPENING.punched.w, OPENING.punched.h), grid: pane(OPENING.grid.w, OPENING.grid.h), vent: pane(OPENING.vent.w, OPENING.vent.h),
   tall: [[0, -0.15, 0.1, 1.1, 2.2, '#f0f2f5'], [0, 0, 0.12, 0.8, 1.9, 'pane']],
   door: [[0, 0, -0.06, 2.4, 2.7, '#6a4436']],
