@@ -1,4 +1,5 @@
-import { ANIM, COURSE, cosmetic, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, COURSE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
@@ -6,14 +7,15 @@ import { banner, get, set, toast } from './store.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
-  emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean }
+  emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
+  /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3 }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
-export const me = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0 as Body['emote'], emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
+export const me: Body & { speed: number; vy: number; seq: number; camYaw: number; camPitch: number } = { x: 0, y: 0, z: 0, yaw: 0, anim: 0, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding: false, lantern: true, speed: 0, vy: 0, seq: 0, camYaw: Math.PI, camPitch: 0.16 };
 /** Everyone else, plus the futsal bots under their negative ids. */
 export const remotes = new Map<number, Remote>();
-const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, snaps: [] });
+const remote = (x: number, y: number, z: number, yaw = 0, anim = 0, riding = false): Remote => ({ x, y, z, yaw, anim, emote: 0, emoteUntil: 0, kickAt: 0, levelAt: -Infinity, riding, lantern: true, snaps: [] });
 export const ball = remote(0, 0, 0);
 
 const INTERP_DELAY = 110;
@@ -46,8 +48,18 @@ function teleport(p: { x: number; y: number; z: number; yaw: number }) {
   const far = Math.hypot(p.x - me.x, p.z - me.z) > 6;
   Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, vy: 0, speed: 0 });
   if (far) me.camYaw = p.yaw + Math.PI;
+  const woods = inWoods(p.x);
+  if (woods === get().woods) return;
+  set({ woods });
+  for (const [id, r] of remotes) if (id > 0) unseen(r);
 }
-const addRemote = (p: PlayerInfo) => remotes.set(p.id, remote(p.x, p.y, p.z, p.yaw, p.anim, p.riding));
+/** Out of sight until the server says where they are: they, or we, have just changed place. */
+const unseen = (r: Remote) => { Object.assign(r, { y: -99, snaps: [] }); };
+function addRemote(p: PlayerInfo) {
+  const r = remote(p.x, p.y, p.z, p.yaw, p.anim, p.riding);
+  r.lantern = p.lantern;
+  remotes.set(p.id, r);
+}
 function pushSnap(r: Remote | undefined, t: number, [, x, y, z, yaw, anim, riding]: SnapRow) {
   if (!r) return;
   r.snaps.push({ t, x, y, z, yaw, anim, riding: riding === 1 });
@@ -68,6 +80,7 @@ function handle(m: ServerMessage) {
         else addRemote(p);
       me.seq = 0;
       me.riding = false;
+      me.lantern = true;
       return set({
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
@@ -88,6 +101,16 @@ function handle(m: ServerMessage) {
     case 'correct':
       me.seq = m.seq;
       return teleport(m);
+    case 'place': {
+      const r = remotes.get(m.id);
+      if (r) unseen(r);
+      return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, woods: m.woods } : p)) });
+    }
+    case 'lantern': {
+      const b = bodyOf(m.id);
+      if (b) b.lantern = m.on;
+      return;
+    }
     case 'emote':
       if (m.id !== s.myId) playEmote(remotes.get(m.id), m.emote);
       return;
@@ -104,9 +127,9 @@ function handle(m: ServerMessage) {
     case 'notices':
       return set({ notices: m.notices });
     case 'rush':
-      if (m.rush.phase === 'countdown') sfx.countdown();
-      if (m.rush.phase === 'running') sfx.start();
-      if (m.rush.phase === 'podium') sfx.finish();
+      if (m.rush.phase === 'countdown' && !s.woods) sfx.countdown();
+      if (m.rush.phase === 'running' && !s.woods) sfx.start();
+      if (m.rush.phase === 'podium' && !s.woods) sfx.finish();
       return set({ rush: timed(m.rush) });
     case 'rush:pickup':
       if (m.playerId === s.myId) sfx.pickup();
@@ -212,6 +235,12 @@ function playEmote(b: Body | undefined, id: Body['emote']) {
 export function emote(id: EmoteId) {
   playEmote(me, id);
   send({ t: 'emote', id });
+}
+
+/** Shown at once; the server tells the others. */
+export function toggleLantern() {
+  me.lantern = !me.lantern;
+  send({ t: 'lantern', on: me.lantern });
 }
 
 function swing(b: Body | undefined) {

@@ -27,10 +27,10 @@ function Switch<T>({ label, value, options, onPick }: { label: string; value: T;
 function TopLeft() {
   const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
   const [open, setOpen] = usePanel('settings');
-  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening);
+  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), woods = useStore((s) => s.woods);
   return (
     <header className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
-      <h1 className="font-semibold">ITER Campus</h1>
+      <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
         {status === 'online' ? `${count} online` : 'Reconnecting'}
@@ -82,10 +82,10 @@ function RushOverlay() {
 
 /** Timers and scores share one column, so they stack instead of overlapping. */
 function TopCentre() {
-  const touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
+  const touch = useStore((s) => s.touch), message = useStore((s) => s.toast), woods = useStore((s) => s.woods);
   return (
     <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 ${touch ? 'top-44 left-3 items-start short:top-3 short:left-1/2 short:-translate-x-1/2 short:items-center' : 'top-3 left-1/2 -translate-x-1/2 items-center'}`}>
-      <Rush />
+      {!woods && <Rush />}
       <Scoreboard />
       <LapTimer />
       <RaceBoard />
@@ -101,7 +101,8 @@ function Prompts() {
   const actions = useStore((s) => s.actions), touch = useStore((s) => s.touch);
   return (
     <div className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 whitespace-nowrap ${touch ? 'bottom-20 short:bottom-16' : 'bottom-20'}`}>
-      {!touch && actions.map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}
+      {/* The lantern works everywhere in the woods, so it is only announced on the way in. */}
+      {!touch && actions.filter((a) => a !== 'lantern').map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}
       <PowerBar />
     </div>
   );
@@ -113,7 +114,7 @@ function Emotes({ onPick }: { onPick: () => void }) {
 }
 
 function BottomBar() {
-  const idle = useStore((s) => s.rush.phase === 'idle'), playing = useStore(inMatch), touch = useStore((s) => s.touch);
+  const idle = useStore((s) => s.rush.phase === 'idle'), playing = useStore(inMatch), touch = useStore((s) => s.touch), woods = useStore((s) => s.woods);
   const [open, setOpen] = useState(false);
   // Phones swap the whole row for the emotes, so nothing ever pops up over the stick.
   const emotes = touch && open;
@@ -124,7 +125,7 @@ function BottomBar() {
       {!emotes && <>
         {/* Landing on the pitch brings up the "Join match" prompt. */}
         <button className="btn-main !px-2 !py-1.5 sm:!px-3" disabled={playing} onClick={() => send({ t: 'teleport', zoneId: 'futsal' })}>Play Futsal</button>
-        <button className="btn !px-2 sm:!px-2.5" disabled={!idle} aria-label="Start Relic Rush" onClick={() => send({ t: 'rush:start' })}>{touch ? 'Rush' : 'Relic Rush'}</button>
+        <button className="btn !px-2 sm:!px-2.5" disabled={!idle || woods} aria-label="Start Relic Rush" onClick={() => send({ t: 'rush:start' })}>{touch ? 'Rush' : 'Relic Rush'}</button>
         <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'ranks' })}>{!touch && <kbd className="mr-1 opacity-70">L</kbd>}Ranks</button>
         <button className="btn !px-2 sm:!px-2.5" onClick={() => set({ modal: 'help' })}>{touch ? 'Help' : 'Controls'}</button>
       </>}
@@ -133,7 +134,7 @@ function BottomBar() {
 }
 
 export function Hud() {
-  const joined = useStore((s) => s.profile !== null), touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
+  const joined = useStore((s) => s.profile !== null), woods = useStore((s) => s.woods), touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
   return (
     <>
       {joined && (
@@ -142,8 +143,8 @@ export function Hud() {
           <Minimap />
           <Chat />
           <TopCentre />
-          <RushOverlay />
-          <RaceOverlay />
+          {!woods && <RushOverlay />}
+          {!woods && <RaceOverlay />}
           <Banner />
           <BottomBar />
           {touch && <MobileControls />}

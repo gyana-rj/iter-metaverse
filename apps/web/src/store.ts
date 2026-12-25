@@ -6,7 +6,7 @@ import { type BestLap, loadBest } from './laps.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record';
+export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern';
 export type Modal = 'none' | 'notices' | 'help' | 'ranks';
 
 interface State {
@@ -23,6 +23,10 @@ interface State {
   nearMatch: boolean;
   onPitch: boolean;
   riding: boolean;
+  /** In The Woods instead of on campus. */
+  woods: boolean;
+  /** The forest is on screen, so the fog may clear. */
+  woodsReady: boolean;
   atStart: boolean;
   /** The lap in progress. `gap` is the last split against your best, in ms. */
   lap: { startedAt: number; next: number; gap: number | null } | null;
@@ -60,6 +64,8 @@ export const useStore = create<State>(() => ({
   nearMatch: false,
   onPitch: false,
   riding: false,
+  woods: false,
+  woodsReady: false,
   atStart: false,
   lap: null,
   best: loadBest(),

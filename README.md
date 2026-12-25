@@ -21,6 +21,7 @@ pnpm build        # typecheck everything, then build apps/web/dist
 - **Time trial**: the Gate to Library Loop, 415 m, starts beside the Main Gate. Ride through the glowing gates in order. You can chase your own ghost or the course record.
 - **Group race**: up to 8 riders. Anyone on the start line can open a 15 second lobby.
 - **Relic Rush**: a 60 second hunt across campus.
+- **The Woods**: a misty forest behind the open leaf of the Back Gate, with a 5 to 6 minute loop path. By day it is overcast, in the evening it is real night and everyone carries a lantern.
 - **Progress**: goals, matches, laps and relics earn XP, levels and cosmetics. Three daily challenges, and a weekly hostel league that ranks each hostel's best five players. Only the main room counts; `?room=` rooms save nothing.
 
 There are no logins. Each browser keeps a random secret that identifies the player, so clearing site data starts again from zero.
@@ -38,6 +39,7 @@ There are no logins. Each browser keeps a random secret that identifies the play
 | Swap ghost | G at the start line | Ghost |
 | Leaderboard and unlocks | L | Ranks |
 | Emotes | 1, 2, 3 | Emotes |
+| Lantern (in The Woods) | F | Lantern |
 | Chat | Enter | Chat |
 | Look, zoom | Drag, scroll | Drag, pinch |
 

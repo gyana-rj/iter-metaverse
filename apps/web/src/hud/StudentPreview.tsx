@@ -7,7 +7,7 @@ import { Student } from '../players/Avatar.tsx';
 const SPIN = 0.7; // radians a second
 
 function Turntable({ color, hair, skin }: Pick<Profile, 'color' | 'hair' | 'skin'>) {
-  const body = useMemo<Body>(() => ({ x: 0, y: 0, z: 0, yaw: 0.4, anim: 0, emote: 0, emoteUntil: 0, kickAt: -Infinity, levelAt: -Infinity, riding: false }), []);
+  const body = useMemo<Body>(() => ({ x: 0, y: 0, z: 0, yaw: 0.4, anim: 0, emote: 0, emoteUntil: 0, kickAt: -Infinity, levelAt: -Infinity, riding: false, lantern: false }), []);
   const outfit = useMemo(() => ({ id: 0, look: {}, color, hair, skin }), [color, hair, skin]);
   useFrame((_, dt) => { body.yaw += Math.min(dt, 0.1) * SPIN; }, -1);
   return <Student outfit={outfit} body={body} />;

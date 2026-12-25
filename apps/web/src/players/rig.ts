@@ -45,6 +45,9 @@ export class Rig {
     return m;
   }
 
+  /** Where the right hand is in the world. */
+  hand(out: THREE.Vector3) { return this.bone.hand_r!.getWorldPosition(out); }
+
   /** Turns the upper and lower bone so the lower one's end reaches `v`, given in the parent's space. `bend` is 1 for knees and -1 for elbows. */
   private reach(upper: THREE.Bone, lower: THREE.Bone, a: number, b: number, bend: number, out: number) {
     const far = Math.min((a + b) * 0.9995, Math.max(0.12, v.length())), fold = Math.PI - Math.acos(THREE.MathUtils.clamp((a * a + b * b - far * far) / (2 * a * b), -1, 1));

@@ -13,6 +13,7 @@ const nearestScooter = () => scooters.reduce((a, b) => (Math.hypot(a.x - me.x, a
 /** Where to go next, if anything wants to show the way. */
 function target(): { x: number; z: number } | null {
   const s = get(), { lap, riding } = s, guide = guideStep(s);
+  if (s.woods) return null;
   if (lap) return COURSE[lap.next]!;
   if (guide === 1) return PITCH;
   if (guide === 2) return nearestScooter();

@@ -9,7 +9,8 @@ Ground and wall textures come from [Poly Haven](https://polyhaven.com), released
 | `concrete`, `concrete-n` | [concrete_floor_03](https://polyhaven.com/a/concrete_floor_03) |
 | `paver`, `paver-n` | [herringbone_pavement_03](https://polyhaven.com/a/herringbone_pavement_03) |
 | `plaster`, `plaster-n` | [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) |
+| `bark`, `bark-n` | [pine_bark](https://polyhaven.com/a/pine_bark) |
 
-Models in `apps/web/public/models/` (gate, building kit, student, scooter, bus, plants) are made for this project by the scripts in `assets/blender/`. No downloaded or generated models are used.
+Models in `apps/web/public/models/` (gate, building kit, student, scooter, bus, plants, the woods) are made for this project by the scripts in `assets/blender/`. No downloaded or generated models are used.
 
 Map data © OpenStreetMap contributors.

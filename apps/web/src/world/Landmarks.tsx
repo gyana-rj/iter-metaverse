@@ -175,8 +175,12 @@ export function BackGate() {
     for (const s of [-1, 1]) gate('#ddd4be', pillar, height, 0.8, (s * (opening + pillar)) / 2, height / 2, 0);
     gate('#ddd4be', opening + pillar * 2 + 0.8, 0.6, 1, 0, height, 0);
     for (let i = 0; i < 9; i++) gate('#d2c8b0', 0.2, 0.3, 3, (i / 8 - 0.5) * opening, height + 0.45, 0);
-    for (const s of [-1, 1]) for (let y = 0.3; y < 3; y += 0.32) gate('#d8d2ba', opening / 2 - 0.1, 0.22, 0.08, (s * opening) / 4, y, 0);
-    for (const x of [-opening / 2 + 0.1, -0.08, 0.08, opening / 2 - 0.1]) gate('#8e8874', 0.1, 3, 0.12, x, 1.5, 0);
+    // The leaf on the scooter side stands open, swung out towards the woods.
+    for (const s of [-1, 1]) {
+      const leaf = (color: string, w: number, h: number, d: number, x: number, y: number) => out.push(tint(onWall(box(w, h, d, x, y, 0).rotateY(s < 0 ? 1.2 : 0).translate((s * opening) / 2, 0, 0), BACK_GATE), color));
+      for (let y = 0.3; y < 3; y += 0.32) leaf('#d8d2ba', opening / 2 - 0.1, 0.22, 0.08, (-s * opening) / 4, y);
+      for (const x of [0.1, opening / 2 - 0.08]) leaf('#8e8874', 0.1, 3, 0.12, -s * x, 1.5);
+    }
     const shed = (color: string, g: THREE.BufferGeometry) => out.push(tint(onWall(g, bay), color));
     for (const x of [-1, 0, 1]) for (const z of [-1, 1]) shed('#3a943c', box(0.14, 2.6, 0.14, (x * bay.w) / 2, 1.3, (z * bay.d) / 2));
     for (const z of [-1, 1]) shed('#3a943c', box(bay.w, 0.12, 0.12, 0, 2.6, (z * bay.d) / 2));

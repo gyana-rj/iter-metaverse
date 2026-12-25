@@ -15,6 +15,7 @@ import { me } from './net.ts';
 import { LocalPlayer, RemotePlayers } from './players/Players.tsx';
 import { SlowPhone, Stats, showStats } from './speed.tsx';
 import { useStore } from './store.ts';
+import { FogFade, WoodsPlace } from './woods/Entrance.tsx';
 import { Buildings } from './world/Buildings.tsx';
 import { Courts } from './world/Courts.tsx';
 import { Foliage } from './world/Foliage.tsx';
@@ -43,7 +44,7 @@ function Debug() {
 }
 
 export function App() {
-  const quality = useStore((s) => s.quality), high = quality === 'high';
+  const quality = useStore((s) => s.quality), high = quality === 'high', woods = useStore((s) => s.woods);
   const [msaa, setMsaa] = useState(true);
   // A machine that had to give up multisampling cannot hold more than one pixel per point either.
   const max = Math.min(devicePixelRatio, quality === 'low' ? 0.75 : high && !msaa ? 1 : 1.5), min = Math.min(max, quality === 'low' ? 0.5 : 0.75);
@@ -56,23 +57,27 @@ export function App() {
         <PerformanceMonitor key={`${quality}${high && msaa}`} factor={1} step={0.2} iterations={6} bounds={(hz) => (hz > 100 ? [55, 90] : [47, 58])}
           onDecline={() => high && setMsaa(false)}
           onChange={({ factor }) => { if (!high || !msaa) setDpr(Math.round((min + (max - min) * factor) * 4) / 4); }} />
-        <Lighting />
-        <Ground />
-        <Buildings />
-        <Courts />
-        <Gate />
-        <BackGate />
-        <Garden />
-        <Props />
-        <Foliage />
-        <Outside />
-        {quality !== 'low' && <Scatter />}
-        <Markers />
-        <Noticeboard />
-        <Leaderboard />
-        <Relics />
-        <Futsal />
-        <Racing />
+        {!woods && <Lighting />}
+        {/* Hidden and not unmounted, so coming back is instant. */}
+        <group visible={!woods}>
+          <Ground />
+          <Buildings />
+          <Courts />
+          <Gate />
+          <BackGate />
+          <Garden />
+          <Props />
+          <Foliage />
+          <Outside />
+          {quality !== 'low' && <Scatter />}
+          <Markers />
+          <Noticeboard />
+          <Leaderboard />
+          <Relics />
+          <Futsal />
+          <Racing />
+        </group>
+        <WoodsPlace />
         <Pointer />
         <LocalPlayer />
         <RemotePlayers />
@@ -81,6 +86,7 @@ export function App() {
         {showStats && <Stats />}
         {import.meta.env.DEV && <Debug />}
       </Canvas>
+      <FogFade />
       <Hud />
       <JoinModal />
     </main>

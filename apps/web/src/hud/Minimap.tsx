@@ -47,11 +47,12 @@ export function Minimap() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const base = useMemo(staticLayer, []);
   const [full, setFull] = useState(false);
-  const touch = useStore((s) => s.touch);
+  const touch = useStore((s) => s.touch), woods = useStore((s) => s.woods);
   const [open, setOpen] = usePanel('travel');
   const W = full ? 210 : touch ? 120 : 208, H = full ? Math.round((W * (Z1 - Z0)) / (X1 - X0)) : touch ? 120 : 170;
 
   useEffect(() => {
+    if (woods) return; // the campus map is no use there
     const dpr = Math.min(2, devicePixelRatio), el = canvas.current!, c = el.getContext('2d')!;
     el.width = W * dpr;
     el.height = H * dpr;
@@ -88,7 +89,7 @@ export function Minimap() {
       for (const r of get().rush.relics) dot(r.x, r.z, 3.5, '#ffd23f');
       for (const p of get().players) {
         const r = remotes.get(p.id);
-        if (r) dot(r.x, r.z, 3.5, p.color);
+        if (r && !p.woods) dot(r.x, r.z, 3.5, p.color);
       }
       c.save();
       c.translate(px(me.x), pz(me.z));
@@ -109,7 +110,7 @@ export function Minimap() {
     draw();
     const t = setInterval(draw, 100);
     return () => clearInterval(t);
-  }, [W, H, full, base]);
+  }, [W, H, full, base, woods]);
 
   const go = (zoneId: string) => {
     send({ t: 'teleport', zoneId });
@@ -119,11 +120,11 @@ export function Minimap() {
   const travel = TRAVEL, groups = ['BH', 'LH'].map((name) => ({ name, list: travel.filter((z) => z.label.startsWith(`${name}-`)) }));
   return (
     <section aria-label="Campus map" className={`glass absolute top-3 right-3 ${touch ? 'max-h-[calc(100%-11.75rem)] short:max-h-[calc(100%-1.5rem)]' : 'max-h-[calc(100%-1.5rem)]'} overflow-y-auto rounded-xl p-2 text-xs ${touch && (open || full) ? 'z-20' : 'z-10'}`} style={{ width: W + 18 }}>
-      <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
+      {!woods && <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
         <canvas ref={canvas} className="rounded-lg" style={{ width: W, height: H }} />
-      </button>
+      </button>}
       <button className={touch ? 'mt-1.5 flex w-full cursor-pointer justify-between px-1 py-1' : 'btn mt-1.5 flex w-full justify-between !px-2 !py-1'} onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span>Fast travel</span><span>{open ? 'Hide' : 'Show'}</span>
+        <span>{woods ? 'Leave the woods' : 'Fast travel'}</span><span>{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
         <div className="mt-1 space-y-1.5">
@@ -140,7 +141,7 @@ export function Minimap() {
           </div>)}
         </div>
       )}
-      <p className="mt-1.5 px-1 text-[10px] leading-tight"><OsmCredit /></p>
+      {!woods && <p className="mt-1.5 px-1 text-[10px] leading-tight"><OsmCredit /></p>}
     </section>
   );
 }

@@ -1,9 +1,13 @@
 import { BOUNDS, COLLIDERS, OVERHANGS, type Solid } from './campusLayout.ts';
+import { OPEN_LEAF, WOODS_BOUNDS, WOODS_SOLIDS, fromBackGate, inWoods, woodsHeight } from './woods.ts';
 
 export const PLAYER_RADIUS = 0.45;
 /** Leaderboard stand beside the noticeboard. It is ours, not the map's, so its collider lives here. */
 export const LEADERBOARD = { x: 91.4, z: 81.6 } as const;
-const SOLIDS: readonly Solid[] = [...COLLIDERS, [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
+/** One leaf of the Back Gate stands open, so the wall pieces across it are left out. */
+const inOpening = ([x0, z0, x1, z1]: Solid) => { const { out, along } = fromBackGate((x0 + x1) / 2, (z0 + z1) / 2); return Math.abs(out) < 1 && Math.abs(along - OPEN_LEAF.s) < OPEN_LEAF.half; };
+/** Both places share one grid: they are far apart. */
+const SOLIDS: readonly Solid[] = [...WOODS_SOLIDS, ...COLLIDERS.filter((s) => !inOpening(s)), [LEADERBOARD.x - 1.5, LEADERBOARD.z - 0.3, LEADERBOARD.x + 1.5, LEADERBOARD.z + 0.3, 2.6]];
 /** Anything this much higher than your feet is a step, not a wall. */
 export const STEP_HEIGHT = 0.5;
 const CELL = 8;
@@ -20,19 +24,21 @@ for (const s of SOLIDS)
       else grid.set(cellKey(i, j), [s]);
     }
 const near = (x: number, z: number) => grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
+const boundsAt = (x: number) => (inWoods(x) ? WOODS_BOUNDS : BOUNDS);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Height of the floor under a point for someone whose feet are at `y`. */
 export function groundAt(x: number, z: number, y: number): number {
-  let top = 0;
+  let top = inWoods(x) ? woodsHeight(x, z) : 0;
   for (const s of near(x, z))
     if (s[4] <= y + STEP_HEIGHT && s[4] > top && x >= s[0] && x <= s[2] && z >= s[1] && z <= s[3]) top = s[4];
   return top;
 }
 
-/** True if a circle at (x, z) with feet at `y` overlaps a wall or leaves campus. */
+/** True if a circle at (x, z) with feet at `y` overlaps a wall or leaves the place it is in. */
 export function isBlocked(x: number, z: number, y: number, radius = PLAYER_RADIUS): boolean {
-  if (x < BOUNDS[0] + radius || x > BOUNDS[2] - radius || z < BOUNDS[1] + radius || z > BOUNDS[3] - radius) return true;
+  const b = boundsAt(x);
+  if (x < b[0] + radius || x > b[2] - radius || z < b[1] + radius || z > b[3] - radius) return true;
   return near(x, z).some((s) => {
     if (s[4] <= y + STEP_HEIGHT) return false;
     return Math.hypot(x - clamp(x, s[0], s[2]), z - clamp(z, s[1], s[3])) < radius;
@@ -42,9 +48,9 @@ export function isBlocked(x: number, z: number, y: number, radius = PLAYER_RADIU
 /** True inside an upper floor that players can walk under. Only the camera needs this. */
 export const hitsCeiling = (x: number, z: number, y: number) => OVERHANGS.some((o) => y > o[4] - 0.4 && y < o[5] && x > o[0] && x < o[2] && z > o[1] && z < o[3]);
 
-/** Moves `p` by (dx, dz), sliding along walls and staying on campus. Mutates `p`. */
+/** Moves `p` by (dx, dz), sliding along walls and staying in bounds. Mutates `p`. */
 export function moveWithCollision(p: { x: number; y: number; z: number }, dx: number, dz: number): void {
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.3));
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.3)), b = boundsAt(p.x);
   for (let n = 0; n < steps; n++) {
     const fromX = p.x, fromZ = p.z;
     p.x += dx / steps;
@@ -59,8 +65,8 @@ export function moveWithCollision(p: { x: number; y: number; z: number }, dx: nu
         p.x += (ox / d) * (PLAYER_RADIUS - d);
         p.z += (oz / d) * (PLAYER_RADIUS - d);
       }
-    p.x = clamp(p.x, BOUNDS[0] + PLAYER_RADIUS, BOUNDS[2] - PLAYER_RADIUS);
-    p.z = clamp(p.z, BOUNDS[1] + PLAYER_RADIUS, BOUNDS[3] - PLAYER_RADIUS);
+    p.x = clamp(p.x, b[0] + PLAYER_RADIUS, b[2] - PLAYER_RADIUS);
+    p.z = clamp(p.z, b[1] + PLAYER_RADIUS, b[3] - PLAYER_RADIUS);
     if (isBlocked(p.x, p.z, p.y, PLAYER_RADIUS - 0.05)) {
       p.x = fromX;
       p.z = fromZ;

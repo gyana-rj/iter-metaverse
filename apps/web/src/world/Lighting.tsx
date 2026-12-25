@@ -67,7 +67,7 @@ export function Lighting() {
   const lamps = useRef<THREE.Group>(null), stars = useRef<THREE.Group>(null);
   const sky = useMemo(makeSky, []);
   useEffect(() => () => { sky.geometry.dispose(); sky.material.dispose(); }, [sky]);
-  const phase = useRef(evening ? 1 : 0), nextPick = useRef(0), frame = useRef(0);
+  const phase = useRef(evening ? 2 : 0), nextPick = useRef(0), frame = useRef(0);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.1);
@@ -84,6 +84,7 @@ export function Lighting() {
     u.time!.value = clock.elapsedTime;
     u.cloudCoverage!.value = high || !evening ? 0.36 : 0; // clouds cost several noise lookups per sky pixel
     fog.current!.density = num('haze');
+    scene.fog = fog.current; // the woods may have put theirs there
     s.color.copy(a.color).lerp(b.color, f);
     s.intensity = num('intensity');
     hemi.current!.intensity = num('hemi');

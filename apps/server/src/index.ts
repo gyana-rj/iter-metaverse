@@ -2,8 +2,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-  ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TRAVEL, ZONES,
-  atStart, canMount, canWear, gridSpot, isBlocked, istWeek, onPitch, onRoad,
+  ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
+  atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istWeek, onPitch, onRoad, woodsHeight,
   type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -21,6 +21,8 @@ const MAIN_ROOM = 'campus';
 const MAX_NOTICES = 30;
 const HEARTBEAT_MS = 15_000;
 const BOARD_EVERY = 5_000;
+/** Someone whose connection drops in the woods comes back to the same spot if they return this soon. */
+const WOODS_MEMORY_MS = 120_000;
 
 /** Token bucket: `burst` actions at once, refilled over `perMs`. */
 class Limiter {
@@ -66,6 +68,8 @@ class Room {
   race = new GroupRace();
   counts: Counts = { futsal: 0, 'race-start': 0 };
   name: string;
+  /** Where people were when their connection dropped in the woods, by hashed identity. */
+  lostInWoods = new Map<string, { x: number; y: number; z: number; yaw: number; until: number }>();
   /** Only the main room has these, so nothing done elsewhere earns or saves progress. */
   private profiles: Profiles | undefined;
   constructor(name: string, timings: typeof RUSH_TIMINGS, profiles?: Profiles) {
@@ -89,8 +93,11 @@ class Room {
     this.tickRace(now);
     const futsal = this.futsal.humans.length, race = new Set([...this.race.ids, ...this.trials.riding]).size;
     if (futsal !== this.counts.futsal || race !== this.counts['race-start']) this.broadcast({ t: 'counts', counts: (this.counts = { futsal, 'race-start': race }) });
-    const rows = [...this.players.values()].map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
-    this.broadcast({ t: 'snap', time: Math.round(now), rows });
+    // Campus and woods each hear only about their own.
+    for (const woods of [false, true]) {
+      const rows = [...this.players.values()].filter((p) => p.woods === woods).map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
+      if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
+    }
   }
   /** The only way to earn XP: the server saw it happen. */
   award(p: Player, feat: Feat, lapMs?: number) {
@@ -191,14 +198,15 @@ class Room {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look }: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern }: Player, to: Player): PlayerInfo => ({ id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, woods, lantern });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
-  if (y < 0 || y > MAX_Y) return false;
+  const woods = inWoods(p.x), floor = woods ? woodsHeight(x, z) : 0;
+  if (y < floor - (woods ? 0.6 : 0) || y > floor + MAX_Y) return false;
   const dist = Math.hypot(x - p.x, z - p.z);
   const road = onRoad(x, z, 1.2) || onRoad(p.x, p.z, 1.2);
-  if (!p.limits.travel.take(dist / (!p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
+  if (!p.limits.travel.take(dist / (woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
   if (p.riding && onPitch(x, z)) return false;
   const steps = Math.max(1, Math.ceil(dist / 0.3));
   for (let i = 1; i <= steps; i++)
@@ -207,8 +215,21 @@ function legalMove(p: Player, x: number, y: number, z: number): boolean {
 }
 
 function place(p: Player, x: number, y: number, z: number, yaw: number) {
-  Object.assign(p, { x, y, z, yaw, seq: p.seq + 1 });
+  const woods = inWoods(x), crossed = woods !== p.woods;
+  Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1 });
+  // Said before the move itself, so nobody is drawn in the wrong place.
+  if (crossed) p.room.broadcast({ t: 'place', id: p.id, woods });
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
+}
+
+/** Through the Back Gate, either way. Scooters, matches and races stay on campus. */
+function cross(p: Player) {
+  const { x, z, yaw } = p.woods ? TO_CAMPUS : TO_WOODS, side = (Math.random() - 0.5) * 2;
+  p.room.futsal.leave(p.id);
+  p.room.ride(p, false);
+  // Both ways out of the gate leave room to the sides, so a group does not land in one stack.
+  const at = { x: x + Math.cos(yaw) * side, z: z - Math.sin(yaw) * side };
+  place(p, at.x, p.woods ? 0 : woodsHeight(at.x, at.z), at.z, yaw);
 }
 
 interface Options {
@@ -235,8 +256,11 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   if (saved.length) main.notices = saved;
   rooms.set(MAIN_ROOM, main);
   /** Takes a player out of their room. Safe to call twice. */
-  const drop = ({ room, id }: Player) => {
+  const drop = ({ room, id, key, woods, x, y, z, yaw }: Player) => {
     if (!room.players.delete(id)) return;
+    const now = Date.now();
+    for (const [k, { until }] of room.lostInWoods) if (until < now) room.lostInWoods.delete(k);
+    if (woods && key) room.lostInWoods.set(key, { x, y, z, yaw, until: now + WOODS_MEMORY_MS });
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
@@ -283,10 +307,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         rooms.set(room.name, room); // in case that emptied it
         if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', code: 'full', message: 'This room is full' });
         const known = key ? profiles.join(key, m, now) : { level: 1, look: {}, hostel: m.hostel };
-        const gate = ZONES.find((z) => z.id === 'main-gate')!;
+        const gate = ZONES.find((z) => z.id === 'main-gate')!, back = key ? room.lostInWoods.get(key) : undefined;
+        if (key) room.lostInWoods.delete(key);
+        const spot = back && back.until > now ? back : { x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0 };
         player = {
           id: nextId++, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, ws, room, seq: 0,
-          x: gate.x + (Math.random() - 0.5) * 3, y: 0, z: gate.z + (Math.random() - 0.5) * 3, yaw: 0, anim: 0, riding: false, nearPitch: false, playing: false,
+          x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, nearPitch: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
             action: new Limiter(6, 3_000), kick: new Limiter(6, 1_000),
@@ -294,10 +320,10 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
             travel: new Limiter(1.2, 1000),
           },
         };
-        room.broadcast({ t: 'joined', player: publicInfo(player) });
+        for (const to of room.players.values()) send(to.ws, { t: 'joined', player: publicInfo(player, to) });
         room.players.set(player.id, player);
         send(ws, {
-          t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map(publicInfo),
+          t: 'welcome', id: player.id, room: room.name, players: [...room.players.values()].map((p) => publicInfo(p, player!)),
           notices: room.notices, rush: room.rush.state(performance.now()),
           race: room.race.state(performance.now()), record: room.trials.record,
           board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts,
@@ -315,7 +341,12 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (room.race.phase === 'countdown' && room.race.has(p.id)) return; // held on the grid
           Object.assign(p, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, anim: m.anim });
           if (p.riding) room.lap(p, performance.now());
+          if (atCrossing(p.x, p.z)) cross(p);
           return;
+        case 'lantern':
+          if (!p.limits.action.take()) return;
+          p.lantern = m.on;
+          return room.broadcast({ t: 'lantern', id: p.id, on: m.on });
         case 'emote':
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
           return;
@@ -358,6 +389,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (room.race.enter(p, performance.now())) room.ride(p, true);
           return;
         case 'rush:start': {
+          if (p.woods) return; // campus only
           const now = performance.now();
           if (room.rush.start(now)) room.broadcast({ t: 'rush', rush: room.rush.state(now) });
         }

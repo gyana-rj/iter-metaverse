@@ -1,4 +1,4 @@
-import { ANIM, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, drive, groundAt, hitsCeiling, isBlocked, moveWithCollision } from '@iter/shared';
+import { ANIM, HUT, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -9,6 +9,10 @@ import { Avatar } from './Avatar.tsx';
 
 const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
 const cam = { dist: 8, shown: 8, lift: 0 };
+/** In the woods the camera looks straight through trunks (they turn see-through), so only the ground and the hut are in its way. */
+const blocksCamera = (x: number, y: number, z: number) => (inWoods(x)
+  ? y < woodsHeight(x, z) + 0.35 || (y < woodsHeight(x, z) + 4.2 && Math.abs(x - HUT.x) < HUT.w / 2 + 0.6 && Math.abs(z - HUT.z) < HUT.d / 2 + 0.6)
+  : isBlocked(x, z, y - STEP_HEIGHT, 0.25) || hitsCeiling(x, z, y));
 
 /** Drag to orbit, wheel or pinch to zoom. */
 function useOrbit() {
@@ -66,7 +70,7 @@ function stepLocal(dt: number) {
     if (Math.abs(me.speed) > 1) me.camYaw += angleDelta(me.camYaw, me.yaw + Math.PI) * (1 - Math.exp(-3.5 * dt));
   }
   if (mag > 0.1) {
-    const speed = (inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
+    const speed = (inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
     const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
     const dx = (-s * inp.y + c * inp.x) / len, dz = (-c * inp.y - s * inp.x) / len;
     moveWithCollision(me, dx * speed * dt, dz * speed * dt);
@@ -112,16 +116,17 @@ export function LocalPlayer() {
     if (near !== get().nearMatch) set({ nearMatch: near });
     // On the pitch the camera sits higher and further back, so the ball at your feet stays in view.
     cam.lift += (Number(get().onPitch) - cam.lift) * (1 - Math.exp(-3 * dt));
-    const pitch = Math.min(1.35, me.camPitch + 0.24 * cam.lift), dist = cam.dist + 2 * cam.lift;
+    const pitch = Math.min(1.35, me.camPitch + 0.24 * cam.lift), dist = cam.dist * (inWoods(me.x) ? 0.62 : 1) + 2 * cam.lift; // closer under the trees
 
     // Pull the camera in when a wall is between it and the player.
     const hx = Math.sin(me.camYaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = Math.cos(me.camYaw) * Math.cos(pitch);
     const ty = me.y + 1.6;
     let free = 1.2;
-    while (free < dist && !isBlocked(me.x + hx * free, me.z + hz * free, ty + hy * free - STEP_HEIGHT, 0.25) && !hitsCeiling(me.x + hx * free, me.z + hz * free, ty + hy * free)) free += 0.3;
+    while (free < dist && !blocksCamera(me.x + hx * free, ty + hy * free, me.z + hz * free)) free += 0.3;
     free = Math.min(free, dist);
     cam.shown = free < cam.shown ? free : cam.shown + (free - cam.shown) * (1 - Math.exp(-6 * dt));
-    camera.position.set(me.x + hx * cam.shown, Math.max(0.3, ty + hy * cam.shown), me.z + hz * cam.shown);
+    const px = me.x + hx * cam.shown, pz = me.z + hz * cam.shown;
+    camera.position.set(px, Math.max(inWoods(px) ? woodsHeight(px, pz) + 0.3 : 0.3, ty + hy * cam.shown), pz);
     camera.lookAt(look.current.set(me.x, ty, me.z));
   }, -1);
 
@@ -129,10 +134,10 @@ export function LocalPlayer() {
 }
 
 export function RemotePlayers() {
-  const players = useStore((s) => s.players), myId = useStore((s) => s.myId);
+  const players = useStore((s) => s.players), myId = useStore((s) => s.myId), woods = useStore((s) => s.woods);
   useFrame(interpolateRemotes, -1);
   return players.map((p) => {
     const body = remotes.get(p.id);
-    return p.id === myId || !body ? null : <Avatar key={p.id} info={p} body={body} />;
+    return p.id === myId || !body || p.woods !== woods ? null : <Avatar key={p.id} info={p} body={body} />;
   });
 }

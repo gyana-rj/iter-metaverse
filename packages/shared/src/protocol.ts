@@ -50,13 +50,14 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('futsal:join') }),
   z.object({ t: z.literal('kick'), power: num.min(0).max(1) }),
   z.object({ t: z.literal('ride'), on: z.boolean() }),
+  z.object({ t: z.literal('lantern'), on: z.boolean() }),
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
@@ -91,6 +92,8 @@ export type ServerMessage =
   | { t: 'left'; id: number }
   | { t: 'snap'; time: number; rows: SnapRow[] }
   | { t: 'correct'; seq: number; x: number; y: number; z: number; yaw: number }
+  | { t: 'place'; id: number; woods: boolean }
+  | { t: 'lantern'; id: number; on: boolean }
   | { t: 'emote'; id: number; emote: EmoteId }
   | { t: 'chat'; id: number; name: string; text: string }
   | { t: 'notices'; notices: Notice[] }

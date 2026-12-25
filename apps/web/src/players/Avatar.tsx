@@ -1,4 +1,4 @@
-import { ANIM, cosmetic, type Look, type PlayerInfo } from '@iter/shared';
+import { ANIM, cosmetic, inWoods, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -133,7 +133,11 @@ function ModelStudent({ outfit, body }: StudentProps) {
   const motion = useMemo(() => still(body), [body]), wheels = useRef({ roll: 0, steer: 0, yaw: body.yaw });
   useFrame(({ camera }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), w = wheels.current, x = motion.x, z = motion.z;
-    const pose = step(motion, body, id, dt, now), moved = (body.x - x) * Math.sin(body.yaw) + (body.z - z) * Math.cos(body.yaw);
+    let pose = step(motion, body, id, dt, now);
+    // The arm with the lantern bends and swings less.
+    const held = inWoods(body.x);
+    if (held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
+    const moved = (body.x - x) * Math.sin(body.yaw) + (body.z - z) * Math.cos(body.yaw);
     if (Math.abs(moved) < 3) w.roll = (w.roll + moved / WHEEL) % (Math.PI * 2);
     const turn = dt > 0 ? Math.max(-0.45, Math.min(0.45, (angleDelta(w.yaw, body.yaw) / dt) * 0.25)) : 0;
     w.steer += (turn - w.steer) * (1 - Math.exp(-8 * dt));
@@ -143,6 +147,7 @@ function ModelStudent({ outfit, body }: StudentProps) {
     mesh.near.visible = !simple;
     mesh.bike.visible = body.riding && !simple;
     rig.pose(pose, body.riding, w.steer, w.roll, (now / 1000 + id * 1.3) % (3.4 + (Math.abs(id) % 4) * 0.5) < 0.13);
+    if (held) rig.hand((body.hand ??= new THREE.Vector3()));
   });
   return <primitive object={rig.root} />;
 }

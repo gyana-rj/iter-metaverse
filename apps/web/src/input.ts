@@ -1,5 +1,5 @@
 import { KICK_CHARGE, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
-import { emote, kick, me, send } from './net.ts';
+import { emote, kick, me, send, toggleLantern } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
 /** Read by the local player each frame; written by the keyboard and the touch controls. */
@@ -49,12 +49,13 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   'ghost-record': { key: 'G', label: 'Ghost: record', run: () => set({ ghost: 'mine' }) },
   ranks: { key: 'E', label: 'Leaderboard', run: () => set({ modal: 'ranks' }) },
   board: { key: 'E', label: 'Read notices', run: () => set({ modal: 'notices' }) },
+  lantern: { key: 'F', label: 'Lantern', run: toggleLantern },
 };
 /** Called every frame; only touches the store when something changed. */
 export function updateActions() {
   const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
-  const list: Action[] = [];
+  const list: Action[] = s.woods ? ['lantern'] : [];
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');

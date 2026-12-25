@@ -1,21 +1,11 @@
-import { PROPS, ROADS, SCOOTER_BAY, type Vec2 } from './campusLayout.ts';
+import { PROPS, ROADS, SCOOTER_BAY } from './campusLayout.ts';
 import { moveWithCollision } from './collision.ts';
 import { atStart } from './course.ts';
+import { lineDistance } from './line.ts';
 import { onPitch } from './pitch.ts';
 
 /** Metres and seconds. `road` and `grass` are top speeds. */
 export const SCOOTER = { road: 16, grass: 7, accel: 7, brake: 14, roll: 1.5, reverse: 3, turn: 2.8, reach: 2.5 };
-
-export function lineDistance(x: number, z: number, line: readonly Vec2[]) {
-  let best = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const [ax, az] = line[i - 1]!, [bx, bz] = line[i]!;
-    const dx = bx - ax, dz = bz - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
-  }
-  return best;
-}
 
 export const onRoad = (x: number, z: number, margin = 0) => ROADS.some((r) => lineDistance(x, z, r.points) < r.width / 2 + margin);
 
