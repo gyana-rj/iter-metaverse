@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useStore } from '../store.ts';
-import { DETAILED, Sign, piers, stairhead } from './Buildings.tsx';
+import { addBakedLight, lightUvs, wallLight } from './bakedLight.ts';
+import { DETAILED, Sign } from './Buildings.tsx';
 import { cafeteriaRooms, cafeteriaShell } from './Cafeteria.tsx';
 import { designOf } from './designs.ts';
 import { FLOOR, LOOKS } from './facades.ts';
 import { flatPolygon, merge, onWall, tiledBox, tint, type Frame } from './geo.ts';
-import { UPSTAND, isStair, lights, planWalls, type Hole, type Placed, type Tower } from './kitPlan.ts';
+import { UPSTAND, isStair, lights, piers, planWalls, stairhead, type Hole, type Placed, type Tower } from './kitPlan.ts';
 import { finish, plasterMaterial, type Finish } from './plaster.ts';
 import { sketch } from './sketch.ts';
 
@@ -52,7 +53,7 @@ function layout(list: readonly Building[]) {
       solid(g, ROOF);
     }
     first = stretches.length;
-    areas.push({ shell: merge(shell), walls, sketch: mergeGeometries(own.map((o) => o.geometry)) });
+    areas.push({ shell: lightUvs(merge(shell)), walls, sketch: lightUvs(mergeGeometries(own.map((o) => o.geometry))) });
     shell = [];
   };
   const solid = (g: THREE.BufferGeometry, color: string, kind: Finish = 'plain') => shell.push(finish(tint(g, color), kind));
@@ -147,28 +148,29 @@ function partMaterial() {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vec3( 1.0, 0.5, 0.15 ) * vPane.y * glow;')
       // The scene dims reflections for walls and grass; glass shows them in full.
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= 1.0 + 1.5 * vPane.x;')}`;
+    addBakedLight(shader, 'part');
   };
   return { material, glow, eye, reach };
 }
 
 /** Every kind of part is drawn once for all its copies. (A BatchedMesh looks cheaper, but issues one draw per copy behind a single call.) */
 function parts(items: readonly Item[], stretches: readonly Stretch[], models: Record<string, THREE.BufferGeometry>, material: THREE.Material) {
-  const color = new THREE.Color(), kinds = new Map<string, { mesh: THREE.InstancedMesh; own: THREE.InstancedBufferAttribute }>();
+  const color = new THREE.Color(), kinds = new Map<string, { mesh: THREE.InstancedMesh; own: THREE.InstancedBufferAttribute; light: THREE.InstancedBufferAttribute }>();
   const pieces = items.flatMap((i) => [i.name, `${i.name}_glass`].filter((n) => models[n]).map((model) => {
     const pane = model.endsWith('_glass');
     color.set(pane ? i.glass : i.wall);
     // White glass keeps the model's own grey; a tint is lifted to show through it.
     if (pane && i.glass !== '#ffffff') color.multiplyScalar(1.5);
-    return { model, far: models[`${model}_far`] ? `${model}_far` : model === 'grille' ? null : model, matrix: i.matrix, own: [color.r, color.g, color.b, pane ? 1 + i.glow : 0], at: stretches[i.at], x: i.matrix.elements[12]!, z: i.matrix.elements[14]!, shows: null as string | null };
+    return { model, far: models[`${model}_far`] ? `${model}_far` : model === 'grille' ? null : model, matrix: i.matrix, own: [color.r, color.g, color.b, pane ? 1 + i.glow : 0], light: wallLight(i.matrix.elements[12]!, i.matrix.elements[13]! + 1, i.matrix.elements[14]!, i.matrix.elements[8], i.matrix.elements[10]), at: stretches[i.at], x: i.matrix.elements[12]!, z: i.matrix.elements[14]!, shows: null as string | null };
   }));
   for (const name of new Set(pieces.flatMap((p) => [p.model, p.far]))) {
     if (!name) continue;
-    const count = pieces.filter((p) => p.model === name || p.far === name).length, own = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-    const mesh = new THREE.InstancedMesh(models[name]!.clone().setAttribute('own', own), material, count);
+    const count = pieces.filter((p) => p.model === name || p.far === name).length, own = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4), light = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    const mesh = new THREE.InstancedMesh(models[name]!.clone().setAttribute('own', own).setAttribute('light', light), material, count);
     mesh.frustumCulled = false; // its copies stand all round the player
     mesh.receiveShadow = true;
     mesh.count = 0;
-    kinds.set(name, { mesh, own });
+    kinds.set(name, { mesh, own, light });
   }
   /** Decides what shows from (x, z), and refills the lists only if that changed. */
   const update = (x: number, z: number, near: number, far: number) => {
@@ -183,13 +185,14 @@ function parts(items: readonly Item[], stretches: readonly Stretch[], models: Re
     for (const { mesh } of kinds.values()) mesh.count = 0;
     for (const p of pieces) {
       if (!p.shows) continue;
-      const { mesh, own } = kinds.get(p.shows)!;
+      const { mesh, own, light } = kinds.get(p.shows)!;
       own.set(p.own, mesh.count * 4);
+      light.set(p.light, mesh.count * 3);
       mesh.setMatrixAt(mesh.count++, p.matrix);
     }
-    for (const { mesh, own } of kinds.values()) {
+    for (const { mesh, own, light } of kinds.values()) {
       mesh.visible = mesh.count > 0;
-      for (const a of [mesh.instanceMatrix, own]) {
+      for (const a of [mesh.instanceMatrix, own, light]) {
         a.clearUpdateRanges();
         a.addUpdateRange(0, mesh.count * a.itemSize);
         a.needsUpdate = true;

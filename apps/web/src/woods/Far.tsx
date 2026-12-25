@@ -22,6 +22,7 @@ export function Heaven() {
         gl_FragColor = vec4( mix( day, dark + star * vec3( 0.75, 0.82, 0.8 ) * smoothstep( 0.06, 0.4, up ), night ), 1.0 );
         #include <colorspace_fragment>
         gl_FragColor.rgb = mix( fogColor, gl_FragColor.rgb, smoothstep( 0.02, 0.42, up ) * open );
+        #include <grade_fragment>
       }`,
   }), []);
   useFrame(({ camera }) => ref.current!.position.copy(camera.position));
@@ -64,6 +65,7 @@ export function Ridges() {
           #include <colorspace_fragment>
           float low = 1.0 - smoothstep( -6.0, ${(10 + height * 0.5).toFixed(1)}, vHigh );
           gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, 1.0 - ( 1.0 - lost ) * ( 1.0 - 0.75 * low ) * open );
+          #include <grade_fragment>
         }`,
     }),
   })), [line]);

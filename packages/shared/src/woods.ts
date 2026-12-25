@@ -32,6 +32,7 @@ export const TRAILS = [
   curve(at([[-88, 30], [-76, 31], [-64, 30]])), // in from the gate
   curve(at([[-28, -36], [-24, -22], [-10, -14], [-2, -3]])), // to the spring
   curve(at([[50, 6], [64, 5], [74, 11], [83, 8]])), // to the overlook
+  curve(at([[-52.2, 18.8], [-49, 20.7], [-45.2, 22]])), // to the campsite
 ] as const;
 export const PATH_WIDTH = 2.4;
 export const pathDistance = (x: number, z: number) => Math.min(lineDistance(x, z, LOOP), ...TRAILS.map((t) => lineDistance(x, z, t)));
@@ -53,6 +54,9 @@ export const HUT = { x: CX + 1, z: 67, w: 5.4, d: 4.4, r: 8 };
 export const PINE_HALL = { x: CX - 45, z: -52, rx: 42, rz: 32 };
 export const inHall = (x: number, z: number) => hypot((x - PINE_HALL.x) / PINE_HALL.rx, (z - PINE_HALL.z) / PINE_HALL.rz) < 1;
 
+/** The campsite, with its fire in the middle. No tree stands within `r`; `y` is the height of its levelled ground. */
+export const CAMP = { x: CX - 43, z: 24, r: 7.5, y: 3.64 };
+
 /** Ground height anywhere in or around the woods. The only one: server, client and models all stand on it. */
 export function woodsHeight(x: number, z: number): number {
   const u = x - CX;
@@ -60,6 +64,7 @@ export function woodsHeight(x: number, z: number): number {
   h += 2 * (1 - smooth(4, 19, hypot(x - CLEARING.x, z - CLEARING.z))); // the low rise under the great trees
   h = mix(4.4, h, smooth(3, 9, hypot(x - HUT.x, z - HUT.z)));
   h = mix(4 + 0.12 * sin(u * 0.3) * cos(z * 0.27), h, smooth(10, 26, hypot(x - MEADOW.x, z - MEADOW.z)));
+  h = mix(CAMP.y + 0.03 * sin(u * 0.9) * cos(z * 0.8), h, smooth(6, 12.5, hypot(x - CAMP.x, z - CAMP.z)));
   // Beyond the bounds the hills close in, except in the east, where the ground falls away into the valley.
   const out = hypot(max(0, Math.abs(u) - HALF), max(0, Math.abs(z) - HALF)), valley = u > 0 ? 1 - smooth(26, 62, Math.abs(z + 8)) : 0;
   h += 17 * (1 - valley) * smooth(1, 58, out) - 17 * valley * smooth(0, 38, out) + (1 - valley) * smooth(0, 12, out) * 1.6;
@@ -109,14 +114,19 @@ const tree = (kind: TreeKind, x: number, z: number, scale: number, yaw: number):
 const PLACED: readonly Tree[] = [
   tree('giant', CX + 55, 35, 1, 0.4), tree('giant', CX + 66, 26, 0.94, 2.6), tree('dead_tree', CX + 61, 31.5, 0.9, 1.1),
   tree('pine_old', CX - 53.6, 14, 1.1, 0.5), tree('pine_old', CX - 46.2, 11.4, 0.95, 2.2), tree('pine_old', CX - 53.4, 3.6, 0.9, 4), tree('pine_old', CX - 46.8, -0.6, 1.05, 5.1), tree('pine_old', CX - 60.4, -2.8, 0.95, 1.4), tree('pine_old', CX - 61, -13.6, 1, 3.3),
+  // Four pines round the camp, which hold up its string lights.
+  tree('pine', CAMP.x - 5.2, CAMP.z - 6.2, 0.95, 0.4), tree('pine', CAMP.x + 6.2, CAMP.z - 5.4, 1.05, 2), tree('pine', CAMP.x + 5.9, CAMP.z + 6, 1, 3.5), tree('pine', CAMP.x - 6.3, CAMP.z + 5.2, 0.9, 5),
 ];
+export const LIGHT_TREES = PLACED.slice(-4);
 
 function plant(): Tree[] {
   const trees = [...PLACED];
   const free = (x: number, z: number, gap: number) => PLACED.every((t) => hypot(t.x - x, t.z - z) > t.r + gap);
   const open = (x: number, z: number, r: number) =>
-    pathDistance(x, z) > PATH_WIDTH / 2 + 0.75 + r && lineDistance(x, z, STREAM) > 4.6 + r && hypot(x - CLEARING.x, z - CLEARING.z) > CLEARING.r && hypot(x - HUT.x, z - HUT.z) > HUT.r
+    pathDistance(x, z) > PATH_WIDTH / 2 + 0.75 + r && lineDistance(x, z, STREAM) > 4.6 + r && hypot(x - CLEARING.x, z - CLEARING.z) > CLEARING.r && hypot(x - HUT.x, z - HUT.z) > HUT.r && hypot(x - CAMP.x, z - CAMP.z) > CAMP.r + 0.5 && !hides(x, z)
     && hypot(x - MEADOW.x, (z - MEADOW.z) * 0.95) > MEADOW.r && !(x < MEADOW.x && Math.abs(z - MEADOW.z) < 13) && free(x, z, r > 1.5 ? 5 : 2.2);
+  // Nothing stands between the middle of the meadow and the camp fire, so its glow shows from there.
+  const hides = (x: number, z: number) => lineDistance(x, z, [[MEADOW.x, MEADOW.z], [CAMP.x, CAMP.z]]) < 2.6;
   const outside = (x: number, z: number) => Math.abs(x - CX) > HALF - 1 || Math.abs(z) > HALF - 1;
   // Pine Hall: slim trunks close together. Everywhere else: spruces first, with pines, leafy trees near the water and a few dead ones.
   scatter(2.75, 11, 0, (x, z, rnd) => { if (inHall(x, z) && !outside(x, z) && rnd() < 0.86 && open(x, z, 0.3)) trees.push(tree('pine', x, z, 0.8 + rnd() * 0.45, rnd() * 6.28)); });
@@ -131,7 +141,7 @@ function plant(): Tree[] {
   // Young trees fill the edge of the meadow, so it faces a wall of mixed heights.
   scatter(3.1, 13, 0, (x, z, rnd) => {
     const d = hypot(x - MEADOW.x, (z - MEADOW.z) * 0.95);
-    if (d > MEADOW.r - 1 && d < MEADOW.r + 5 && rnd() < 0.5 && !outside(x, z) && pathDistance(x, z) > 2.7 && x > MEADOW.x - 8 && trees.every((t) => hypot(t.x - x, t.z - z) > 1.8)) trees.push(tree('spruce_young', x, z, 0.5 + rnd() * 0.75, rnd() * 6.28));
+    if (d > MEADOW.r - 1 && d < MEADOW.r + 5 && rnd() < 0.5 && !outside(x, z) && pathDistance(x, z) > 2.7 && !hides(x, z) && x > MEADOW.x - 8 && trees.every((t) => hypot(t.x - x, t.z - z) > 1.8)) trees.push(tree('spruce_young', x, z, 0.5 + rnd() * 0.75, rnd() * 6.28));
   });
   return trees;
 }
@@ -143,7 +153,7 @@ function strew(): Item[] {
   const out: Item[] = [];
   scatter(2.4, 21, 34, (x, z, rnd) => {
     const d = lineDistance(x, z, STREAM), chance = d < 4.6 ? 0.42 : d < 8 ? 0.14 : 0.016, scale = d < 1.6 ? 0.25 + rnd() * 0.4 : 0.3 + rnd() * 0.75;
-    if (rnd() < chance && pathDistance(x, z) > PATH_WIDTH / 2 + 0.4 + scale && (Math.abs(x - BRIDGE.x) > 2.4 || Math.abs(z - BRIDGE.z) > 7) && TREES.every((t) => hypot(t.x - x, t.z - z) > t.r + scale))
+    if (rnd() < chance && pathDistance(x, z) > PATH_WIDTH / 2 + 0.4 + scale && hypot(x - CAMP.x, z - CAMP.z) > CAMP.r + scale && (Math.abs(x - BRIDGE.x) > 2.4 || Math.abs(z - BRIDGE.z) > 7) && TREES.every((t) => hypot(t.x - x, t.z - z) > t.r + scale))
       out.push({ kind: rnd() < 0.5 ? 'rock_a' : 'rock_b', x, z, yaw: round(rnd() * 6.28), scale: round(scale) });
   });
   return out;
@@ -154,6 +164,34 @@ export const LOG = { len: 6.4, r: 0.36 };
 export const LOGS: readonly Item[] = ([[-44.5, 15.8, 0], [-68, -25, 1], [-30, -50, 0], [18, -58, 1], [35, -30, 0], [31, 40, 1], [60, 64, 0], [-24, 58, 1], [-3, -20, 0]] as const)
   .map(([u, z, turned]) => ({ kind: 'log', x: CX + u, z, yaw: turned ? Math.PI / 2 : 0, scale: 1 }));
 
+export type CampModel = 'fire_ring' | 'bench' | 'tent_open' | 'tent_blue' | 'tent_green' | 'table' | 'cool_box' | 'speaker' | 'firewood' | 'rug' | 'backpack' | 'backpack_red' | 'camp_sign';
+/** What stands at the camp: metres from the fire, which way it faces and, if it is solid, its width, depth and height. */
+export const CAMP_ITEMS: readonly { model: CampModel; dx: number; dz: number; yaw: number; up?: number; solid?: readonly [w: number, d: number, h: number] }[] = [
+  { model: 'fire_ring', dx: 0, dz: 0, yaw: 0, solid: [1.3, 1.3, 0.7] },
+  // Taller than they look, so that nobody stands on a bench: people sit there.
+  ...[0, 1, 2, 3].map((k) => ({ model: 'bench' as const, dx: round(sin((k * Math.PI) / 2) * 2.6), dz: round(cos((k * Math.PI) / 2) * 2.6), yaw: round((k * Math.PI) / 2 + Math.PI), solid: [2.1, 0.5, 0.8] as const })),
+  { model: 'tent_open', dx: 4.1, dz: -4.1, yaw: -Math.PI / 4, solid: [2.2, 2.6, 1.4] },
+  { model: 'tent_blue', dx: 4.1, dz: 4.1, yaw: (-3 * Math.PI) / 4, solid: [2.2, 2.6, 1.4] },
+  { model: 'tent_green', dx: -4.1, dz: 4.1, yaw: (3 * Math.PI) / 4, solid: [2.2, 2.6, 1.4] },
+  { model: 'table', dx: -0.7, dz: -4.7, yaw: 0, solid: [1.2, 0.6, 0.75] },
+  { model: 'cool_box', dx: 0.75, dz: -4.75, yaw: 0.15, solid: [0.66, 0.42, 0.75] },
+  { model: 'speaker', dx: 0.75, dz: -4.75, yaw: 0.05, up: 0.44 },
+  { model: 'firewood', dx: -4.8, dz: 0.9, yaw: Math.PI / 2, solid: [1.3, 0.6, 0.7] },
+  { model: 'rug', dx: -2.15, dz: 2.15, yaw: Math.PI / 4 },
+  { model: 'backpack', dx: 1.75, dz: -5, yaw: -0.3 }, { model: 'backpack_red', dx: -1.4, dz: 2.75, yaw: 2.7 }, { model: 'backpack_red', dx: 5.2, dz: 1.7, yaw: -1.9 },
+  { model: 'camp_sign', dx: -7.1, dz: -2, yaw: -1.95, solid: [0.3, 0.3, 1.6] },
+];
+/** A turned rectangle as upright squares, because colliders cannot turn. */
+function turned(x: number, z: number, yaw: number, [w, d, h]: readonly [number, number, number]): Solid[] {
+  const side = min(w, d, 0.8), nx = Math.ceil(w / side), nz = Math.ceil(d / side), top = round(CAMP.y + h), out: Solid[] = [], half = side / 2;
+  if (Math.abs(sin(2 * yaw)) < 0.05) { const [a, b] = Math.abs(sin(yaw)) > 0.5 ? [d / 2, w / 2] : [w / 2, d / 2]; return [[x - a, z - b, x + a, z + b, top]]; }
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const a = nx > 1 ? (i / (nx - 1) - 0.5) * (w - side) : 0, b = nz > 1 ? (j / (nz - 1) - 0.5) * (d - side) : 0, px = x + a * cos(yaw) + b * sin(yaw), pz = z - a * sin(yaw) + b * cos(yaw);
+    out.push([px - half, pz - half, px + half, pz + half, top]);
+  }
+  return out;
+}
+
 const TALL = 40;
 const post = (x: number, z: number, half: number): Solid => [x - half, z - half, x + half, z + half, TALL];
 const { x: BX, z: BZ, w: BW, len: BL, deck } = BRIDGE;
@@ -163,6 +201,7 @@ export const WOODS_SOLIDS: readonly Solid[] = [
   ...LAMPS.map((l) => post(l.x, l.z, 0.08)),
   ...ROCKS.filter((r) => r.scale > 0.55).map((r): Solid => [r.x - r.scale * 0.6, r.z - r.scale * 0.6, r.x + r.scale * 0.6, r.z + r.scale * 0.6, round(woodsHeight(r.x, r.z) + r.scale * 0.7)]),
   ...LOGS.map((l): Solid => { const a = LOG.len / 2, b = LOG.r * 0.9, [w, d] = l.yaw ? [b, a] : [a, b]; return [l.x - w, l.z - d, l.x + w, l.z + d, round(woodsHeight(l.x, l.z) + LOG.r * 1.7)]; }),
+  ...CAMP_ITEMS.flatMap((i) => (i.solid ? turned(CAMP.x + i.dx, CAMP.z + i.dz, i.yaw, i.solid) : [])),
   [HUT.x - HUT.w / 2, HUT.z - HUT.d / 2, HUT.x + HUT.w / 2, HUT.z + HUT.d / 2, TALL],
   [BX - BW / 2, BZ - BL / 2, BX + BW / 2, BZ + BL / 2, deck],
   ...RAILS.map((r): Solid => [r.x - 0.08, r.z - 3, r.x + 0.08, r.z + 3, TALL]),

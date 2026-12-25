@@ -3,12 +3,13 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { readInput, updateActions } from '../input.ts';
-import { angleDelta, interpolateRemotes, me, remotes, sendMove } from '../net.ts';
+import { shift } from '../hud/keyboard.ts';
+import { angleDelta, doCamp, interpolateRemotes, me, remotes, sendMove } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
 const GRAVITY = 22, JUMP = 7.4, SEND_EVERY = 1 / 20;
-const cam = { dist: 8, shown: 8, lift: 0 };
+const cam = { dist: 8, shown: 8, lift: 0, sit: 0, upAt: 0, x: 0, y: 0 };
 /** In the woods the camera looks straight through trunks (they turn see-through), so only the ground and the hut are in its way. */
 const blocksCamera = (x: number, y: number, z: number) => (inWoods(x)
   ? y < woodsHeight(x, z) + 0.35 || (y < woodsHeight(x, z) + 4.2 && Math.abs(x - HUT.x) < HUT.w / 2 + 0.6 && Math.abs(z - HUT.z) < HUT.d / 2 + 0.6)
@@ -57,6 +58,12 @@ function stepLocal(dt: number) {
   const { race, myId } = get();
   if (race.phase === 'countdown' && race.racers.some((r) => r.id === myId)) Object.assign(inp, { x: 0, y: 0, jump: false }); // held on the grid
   const mag = me.riding ? 0 : Math.min(1, Math.hypot(inp.x, inp.y));
+  if (me.seat !== undefined) { // the server stands you up; until then you stay put
+    if ((mag > 0.1 || inp.jump) && performance.now() - cam.upAt > 400) { cam.upAt = performance.now(); doCamp('stand'); }
+    inp.jump = false;
+    me.anim = ANIM.idle;
+    return;
+  }
   const ground = groundAt(me.x, me.z, me.y);
   let grounded = me.y <= ground + 0.001 && me.vy <= 0;
   if (inp.jump && grounded && !me.riding) {
@@ -96,7 +103,7 @@ export function LocalPlayer() {
   const mine = useStore((s) => s.players.find((p) => p.id === s.myId)), online = useStore((s) => s.status === 'online');
   const since = useRef(0), look = useRef(new THREE.Vector3());
 
-  useFrame(({ camera, clock }, dtRaw) => {
+  useFrame(({ camera, clock, size }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
     if (!online) {
       // Slow flyover behind the join screen.
@@ -116,18 +123,27 @@ export function LocalPlayer() {
     if (near !== get().nearMatch) set({ nearMatch: near });
     // On the pitch the camera sits higher and further back, so the ball at your feet stays in view.
     cam.lift += (Number(get().onPitch) - cam.lift) * (1 - Math.exp(-3 * dt));
+    cam.sit += (Number(me.seat !== undefined) - cam.sit) * (1 - Math.exp(-3 * dt));
     const pitch = Math.min(1.35, me.camPitch + 0.24 * cam.lift), dist = cam.dist * (inWoods(me.x) ? 0.62 : 1) + 2 * cam.lift; // closer under the trees
+    // From a seat you look at the circle and not at yourself.
+    const cx = me.x + Math.sin(me.yaw) * 1.5 * cam.sit, cz = me.z + Math.cos(me.yaw) * 1.5 * cam.sit;
 
     // Pull the camera in when a wall is between it and the player.
     const hx = Math.sin(me.camYaw) * Math.cos(pitch), hy = Math.sin(pitch), hz = Math.cos(me.camYaw) * Math.cos(pitch);
-    const ty = me.y + 1.6;
+    const ty = me.y + 1.6 - 0.65 * cam.sit;
     let free = 1.2;
-    while (free < dist && !blocksCamera(me.x + hx * free, ty + hy * free, me.z + hz * free)) free += 0.3;
+    while (free < dist && !blocksCamera(cx + hx * free, ty + hy * free, cz + hz * free)) free += 0.3;
     free = Math.min(free, dist);
     cam.shown = free < cam.shown ? free : cam.shown + (free - cam.shown) * (1 - Math.exp(-6 * dt));
-    const px = me.x + hx * cam.shown, pz = me.z + hz * cam.shown;
+    const px = cx + hx * cam.shown, pz = cz + hz * cam.shown;
     camera.position.set(px, Math.max(inWoods(px) ? woodsHeight(px, pz) + 0.3 : 0.3, ty + hy * cam.shown), pz);
-    camera.lookAt(look.current.set(me.x, ty, me.z));
+    camera.lookAt(look.current.set(cx, ty, cz));
+    // While a phone's keyboard is up, the middle of the picture moves to where it can be seen.
+    cam.x += (shift.x - cam.x) * (1 - Math.exp(-10 * dt));
+    cam.y += (shift.y - cam.y) * (1 - Math.exp(-10 * dt));
+    const view = camera as THREE.PerspectiveCamera;
+    if (Math.hypot(cam.x, cam.y) > 0.5) view.setViewOffset(size.width, size.height, -cam.x, -cam.y, size.width, size.height);
+    else if (view.view?.enabled) view.clearViewOffset();
   }, -1);
 
   return online && mine ? <Avatar info={mine} body={me} /> : null;

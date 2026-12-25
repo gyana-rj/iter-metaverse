@@ -10,6 +10,17 @@ const SCANS = {
 } as const;
 export type Scan = keyof typeof SCANS;
 
+/** Pictures with a KTX2 copy, made by scripts/encode-textures.sh. */
+const PACKED = new Set(['grass', 'dry', 'concrete', 'paver', 'woods-leaves', 'woods-far']);
+/** App.tsx calls this once with the renderer: which compressed format to unpack to depends on the graphics card. */
+export let graphicsReady: (gl: THREE.WebGLRenderer) => void;
+const unpacker = new Promise<THREE.WebGLRenderer>((done) => { graphicsReady = done; }).then(async (gl) => {
+  const { KTX2Loader } = await import('three/examples/jsm/loaders/KTX2Loader.js');
+  return new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(gl); // our own copy of the decoder, from three.js
+});
+/** The KTX2 copy, or null if there is none or it cannot be read: then use the WebP. */
+export const packed = async (file: string) => (PACKED.has(file) ? unpacker.then((u) => u.loadAsync(`${import.meta.env.BASE_URL}textures/${file}.ktx2`)).catch(() => null) : null);
+
 const cache = new Map<string, THREE.Texture>();
 /** One flat pixel until the picture arrives, and for good if it never does: surfaces then keep their colour and only lose their grain. */
 function load(file: string, flat: string, srgb: boolean) {
@@ -26,11 +37,14 @@ function load(file: string, flat: string, srgb: boolean) {
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   cache.set(file, t);
-  new THREE.ImageLoader().load(`${import.meta.env.BASE_URL}textures/${file}.webp`, (image) => {
+  packed(file).then(async (k) => {
+    const image = k ? k.image as TexImageSource : await new THREE.ImageLoader().loadAsync(`${import.meta.env.BASE_URL}textures/${file}.webp`);
     t.dispose(); // the graphics card cannot resize a texture in place
+    // Materials hold on to `t`, so it takes over what is in the compressed one.
+    if (k) Object.assign(t, { isCompressedTexture: true, mipmaps: k.mipmaps, format: k.format, type: k.type, flipY: false, generateMipmaps: false, unpackAlignment: 1 });
     t.image = image;
     t.needsUpdate = true;
-  }, undefined, () => console.warn(`Texture ${file} did not load; using a flat colour`));
+  }).catch(() => console.warn(`Texture ${file} did not load; using a flat colour`));
   return t;
 }
 

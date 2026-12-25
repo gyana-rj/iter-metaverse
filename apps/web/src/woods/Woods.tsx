@@ -6,6 +6,7 @@ import { picture } from './air.ts';
 import { Air, Fireflies, Needles, Sheets } from './Air.tsx';
 import { Heaven, Ridges } from './Far.tsx';
 import { Flora, URL, loadSheets } from './Flora.tsx';
+import { Campsite, Firelight } from '../camp/Campsite.tsx';
 import { Lanterns } from './Lanterns.tsx';
 import { Terrain } from './Terrain.tsx';
 
@@ -38,6 +39,8 @@ export default function Woods() {
         <Heaven />
         <Try><Ridges /></Try>
         <Try><Lanterns /></Try>
+        <Firelight />
+        <Try><Campsite /></Try>
         {!low && <Sheets count={quality === 'high' ? 30 : 12} />}
         {!low && <Needles />}
         {evening && <Fireflies />}

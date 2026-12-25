@@ -2,6 +2,9 @@ import { MAX_TEXT, cleanText } from '@iter/shared';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { send } from '../net.ts';
 import { set, useStore } from '../store.ts';
+import { CampMenu, PhotoView } from './Camp.tsx';
+import { People, Person } from './People.tsx';
+import { VoiceBox } from './Voice.tsx';
 import { Ranks } from './Ranks.tsx';
 
 export function Dialog({ title, children }: { title: string; children: ReactNode }) {
@@ -19,7 +22,7 @@ export function Dialog({ title, children }: { title: string; children: ReactNode
 }
 
 function Notices() {
-  const notices = useStore((s) => s.notices), message = useStore((s) => s.toast);
+  const notices = useStore((s) => s.notices), admin = useStore((s) => s.reports !== null), message = useStore((s) => s.toast);
   const [text, setText] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -38,7 +41,7 @@ function Notices() {
         {notices.map((n) => (
           <li key={n.id} className="rounded-lg bg-stone p-3 text-ink">
             <p>{n.text}</p>
-            <p className="mt-1 text-xs opacity-75">{n.author}, {n.badge}, {new Date(n.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
+            <p className="mt-1 text-xs opacity-75">{n.author}, {n.badge}, {new Date(n.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{admin && <button className="ml-3 cursor-pointer font-semibold text-brick underline" onClick={() => send({ t: 'admin', act: 'delete', id: n.id })}>Delete</button>}</p>
           </li>
         ))}
       </ul>
@@ -47,8 +50,8 @@ function Notices() {
 }
 
 const CONTROLS = [
-  ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'], ['Lantern', 'F, in The Woods'],
-  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Leave a box', 'Esc'],
+  ['Move', 'W A S D or arrow keys'], ['Sprint', 'Hold Shift'], ['Jump', 'Space'], ['Futsal kick', 'Space, hold for power'], ['Look around', 'Drag'], ['Zoom', 'Scroll or pinch'], ['Lantern', 'F, in The Woods'], ['Guitar', '1 to 6 for chords, E to strum'],
+  ['Emotes', '1 wave, 2 cheer, 3 dance'], ['Join, ride, read', 'E'], ['Scooter', 'W to go, S to brake, A D to steer'], ['Group race, ghost', 'R and G at the start line'], ['Leaderboard', 'L'], ['Chat', 'Enter'], ['Voice at the camp', 'Hold V'], ['Leave a box', 'Esc'],
 ];
 function Help() {
   const touch = useStore((s) => s.touch), muted = useStore((s) => s.muted);
@@ -68,5 +71,5 @@ function Help() {
 
 export function Modals() {
   const modal = useStore((s) => s.modal);
-  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : null;
+  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : modal === 'people' ? <People /> : modal === 'person' ? <Person /> : modal === 'camp' ? <CampMenu /> : modal === 'photo' ? <PhotoView /> : modal === 'voice' ? <VoiceBox /> : null;
 }

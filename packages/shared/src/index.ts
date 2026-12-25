@@ -10,3 +10,4 @@ export * from './ride.ts';
 export * from './travel.ts';
 export * from './wild.ts';
 export * from './woods.ts';
+export * from './camp.ts';

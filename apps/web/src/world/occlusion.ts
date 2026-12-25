@@ -1,6 +1,6 @@
 import { BUILDINGS, GATE } from '@iter/shared';
 import type { Vector3 } from 'three';
-import { piers, stairhead } from './Buildings.tsx';
+import { piers, stairhead } from './kitPlan.ts';
 
 type Block = readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number];
 const ROOF_BAND = 0.55, LEDGE = 0.4; // trim that sticks out past the plain boxes

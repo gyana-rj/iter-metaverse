@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 import type { LightState, Scare, WildRow } from './wild.ts';
 
@@ -21,7 +22,10 @@ export const YEARS = ['26', '27', '28', '29', '30'] as const;
 export const RELIC_KINDS = ['Chai Cup', 'Lab Record', 'ID Card', 'Attendance Sheet', 'Canteen Token'] as const;
 export const ANIM = { idle: 0, walk: 1, run: 2, jump: 3 } as const;
 export const EMOTES = { 1: 'Wave', 2: 'Cheer', 3: 'Dance' } as const;
-export type EmoteId = keyof typeof EMOTES;
+export const ADMIN_ACTS = ['delete', 'mute', 'unmute', 'kick', 'ban'] as const;
+/** The three moves Dance becomes at a camp party. 4 is the spin after a goal. */
+export const PARTY_MOVES = [5, 6, 7] as const;
+export type EmoteId = keyof typeof EMOTES | (typeof PARTY_MOVES)[number];
 
 /** Drops control and invisible direction-changing characters, and collapses whitespace. */
 export const cleanText = (s: string) => s.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
@@ -43,8 +47,8 @@ export const ClientMessage = z.discriminatedUnion('t', [
   ProfileSchema.extend({ t: z.literal('join'), room: z.string().regex(/^[a-z0-9-]{1,24}$/).default('campus'), token: z.string().regex(/^[0-9a-f]{32}$/).optional() }),
   // `seq` echoes the last `correct` we applied, so the server can ignore moves sent before it.
   z.object({ t: z.literal('move'), seq: z.int(), x: num, y: num, z: num, yaw: num, anim: z.int().min(0).max(3) }),
-  z.object({ t: z.literal('emote'), id: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
-  z.object({ t: z.literal('chat'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('emote'), id: z.literal([1, 2, 3, 5, 6, 7]) }),
+  z.object({ t: z.literal('chat'), text: text(MAX_TEXT), /** Only for the people round the fire. */ camp: z.boolean().default(false) }),
   z.object({ t: z.literal('teleport'), zoneId: z.string().max(40) }),
   z.object({ t: z.literal('notice'), text: text(MAX_TEXT) }),
   z.object({ t: z.literal('rush:start') }),
@@ -56,12 +60,31 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gaze'), yaw: num }), // where the camera points, only sent in the woods
   z.object({ t: z.literal('race') }), // opens a lobby at the start line, or joins it
   z.object({ t: z.literal('look'), look: z.partialRecord(z.enum(SLOTS), z.string().max(20)) }),
+  // By player id. Both are private to the sender: the other person is never told.
+  z.object({ t: z.literal('mute'), id: z.int(), on: z.boolean() }),
+  z.object({ t: z.literal('report'), id: z.int() }),
+  z.object({ t: z.literal('admin:login'), key: z.string().min(1).max(200) }),
+  // `id` is a notice for 'delete' and a player for everything else.
+  z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
+  z.object({ t: z.literal('camp'), act: z.enum(CAMP_ACTS), n: z.int().min(0).max(11).default(0) }),
+  // Asking again while in voice brings fresh addresses.
+  z.object({ t: z.literal('voice'), on: z.boolean() }),
+  // One step of setting up a call, passed on to one person in voice. Never any sound.
+  z.object({
+    t: z.literal('signal'), to: z.int(),
+    sdp: z.object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(7000) }).optional(),
+    ice: z.array(z.object({ candidate: z.string().max(400), sdpMid: z.string().max(20).nullable(), sdpMLineIndex: z.int().min(0).max(9).nullable() })).max(12).optional(),
+  }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
 export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean }
+export interface IceServer { urls: string[]; username: string; credential: string }
+export type Signal = Pick<Extract<z.output<typeof ClientMessage>, { t: 'signal' }>, 'sdp' | 'ice'>;
 export interface Notice { id: number; author: string; badge: string; text: string; at: number }
+/** What admins see when a player is reported. `chat` is oldest first. */
+export interface Report { id: number; at: number; playerId: number; name: string; by: string; room: string; chat: { name: string; text: string }[]; /** What the server already did about it. */ note?: string }
 export interface Relic { id: number; kind: number; x: number; z: number }
 export interface Score { id: number; name: string; score: number }
 export interface RushState {
@@ -89,6 +112,9 @@ export interface LapRecord { name: string; ms: number; ghost: GhostPoint[] }
 export interface Racer { id: number; name: string; next: number; ms: number | null }
 export interface RaceState { phase: 'idle' | 'lobby' | 'countdown' | 'running' | 'podium'; remainMs: number; /** Best placed first. */ racers: Racer[] }
 
+/** Errors after which the client goes back to the join screen and does not reconnect by itself. */
+export const GOODBYE = ['full', 'replaced', 'name', 'kicked', 'banned'] as const;
+
 export type ServerMessage =
   | { t: 'welcome'; id: number; room: string; players: PlayerInfo[]; notices: Notice[]; rush: RushState; race: RaceState; record: LapRecord | null; board: Board; progress: Progress | null; counts: Counts }
   | { t: 'joined'; player: PlayerInfo }
@@ -107,7 +133,7 @@ export type ServerMessage =
   | { t: 'lighting'; ms: number }
   | { t: 'survivor'; id: number; day: number }
   | { t: 'emote'; id: number; emote: EmoteId }
-  | { t: 'chat'; id: number; name: string; text: string }
+  | { t: 'chat'; id: number; name: string; text: string; camp: boolean }
   | { t: 'notices'; notices: Notice[] }
   | { t: 'rush'; rush: RushState }
   | { t: 'rush:pickup'; relicId: number; playerId: number; relic: Relic; scores: Score[] }
@@ -124,5 +150,16 @@ export type ServerMessage =
   | { t: 'board'; board: Board }
   | { t: 'level'; id: number; level: number }
   | { t: 'look'; id: number; look: Look }
-  | { t: 'error'; code: 'rate' | 'full' | 'invalid' | 'locked' | 'replaced'; message: string }
+  /** Everyone here you have muted for yourself. */
+  | { t: 'muted'; ids: number[] }
+  | { t: 'camp'; camp: CampState }
+  | { t: 'deed'; id: number; what: CampDeed; n: number }
+  /** You are in voice. With `relay`, connect only through these servers, so that nobody learns anybody's address. */
+  | { t: 'voice'; servers: IceServer[]; relay: boolean }
+  | ({ t: 'signal'; from: number } & Signal)
+  | { t: 'info'; message: string }
+  /** Admins only: the whole list after logging in, then new reports one at a time. */
+  | { t: 'reports'; reports: Report[]; all: boolean }
+  /** The codes in GOODBYE end the visit. */
+  | { t: 'error'; code: 'rate' | 'invalid' | 'locked' | 'words' | 'silenced' | 'denied' | 'voice' | (typeof GOODBYE)[number]; message: string }
   | { t: 'pong'; ts: number };

@@ -3,13 +3,15 @@ import { useEffect, useState } from 'react';
 import { ACTIONS, inMatch } from '../input.ts';
 import { emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
-import { Chat } from './Chat.tsx';
+import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
+import { Chat, QuickReactions } from './Chat.tsx';
 import { Guide, Stretch } from './Guide.tsx';
 import { Minimap } from './Minimap.tsx';
 import { Banner, PowerBar, Scoreboard } from './Match.tsx';
 import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
 import { usePanel } from './usePanel.ts';
+import { VoiceBar } from './Voice.tsx';
 import { BigNumber, LapTimer, RaceBoard, RaceOverlay, Results } from './Race.tsx';
 
 /** Two-way switch: [value, label] pairs. */
@@ -29,11 +31,11 @@ function TopLeft() {
   const [open, setOpen] = usePanel('settings');
   const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), woods = useStore((s) => s.woods);
   return (
-    <header className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
+    <header data-corner className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
       <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
       <p className="flex items-center gap-1.5 text-xs" role="status">
         <span className={`size-2 rounded-full ${status === 'online' ? 'bg-green-400' : 'bg-amber-400'}`} />
-        {status === 'online' ? `${count} online` : 'Reconnecting'}
+        {status === 'online' ? <button className="-my-1 cursor-pointer py-1 underline decoration-dotted underline-offset-2" aria-label={`${count} online, show players`} onClick={() => set({ modal: 'people' })}>{count} online</button> : 'Reconnecting'}
       </p>
       <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
       {open && <>
@@ -89,6 +91,7 @@ function TopCentre() {
       <Scoreboard />
       <LapTimer />
       <RaceBoard />
+      <CampStatus />
       <Guide />
       <Stretch />
       {/* On phones a message joins this column, because the middle of the screen is where the player is. */}
@@ -102,7 +105,7 @@ function Prompts() {
   return (
     <div className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 whitespace-nowrap ${touch ? 'bottom-20 short:bottom-16' : 'bottom-20'}`}>
       {/* The lantern works everywhere in the woods, so it is only announced on the way in. */}
-      {!touch && actions.filter((a) => a !== 'lantern').map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}
+      {!touch && <div className="flex gap-2">{actions.filter((a) => a !== 'lantern').map((a) => <p key={a} className="glass rounded-xl px-4 py-2">Press <kbd className="font-semibold text-marigold">{ACTIONS[a].key}</kbd>: {ACTIONS[a].label}</p>)}</div>}
       <PowerBar />
     </div>
   );
@@ -117,11 +120,12 @@ function BottomBar() {
   const idle = useStore((s) => s.rush.phase === 'idle'), playing = useStore(inMatch), touch = useStore((s) => s.touch), woods = useStore((s) => s.woods);
   const [open, setOpen] = useState(false);
   // Phones swap the whole row for the emotes, so nothing ever pops up over the stick.
-  const emotes = touch && open;
+  const emotes = touch && open, atCamp = useStore((s) => s.atCamp);
   return (
     <div className={`glass absolute bottom-3 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl p-1.5 text-sm whitespace-nowrap left-1/2 ${touch ? 'short:max-w-[calc(100%-18rem)]' : ''}`}>
       {touch && <button className="btn !px-2" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Back' : 'Emotes'}</button>}
       {(!touch || open) && <Emotes onPick={() => setOpen(false)} />}
+      {emotes && atCamp && <QuickReactions />}
       {!emotes && <>
         {/* Landing on the pitch brings up the "Join match" prompt. */}
         <button className="btn-main !px-2 !py-1.5 sm:!px-3" disabled={playing} onClick={() => send({ t: 'teleport', zoneId: 'futsal' })}>Play Futsal</button>
@@ -134,6 +138,7 @@ function BottomBar() {
 }
 
 export function Hud() {
+  const guitar = useStore((s) => s.woods && s.camp.held.some((h) => h.id === s.myId && h.thing === 'guitar'));
   const joined = useStore((s) => s.profile !== null), woods = useStore((s) => s.woods), touch = useStore((s) => s.touch), message = useStore((s) => s.toast);
   return (
     <>
@@ -146,7 +151,10 @@ export function Hud() {
           {!woods && <RushOverlay />}
           {!woods && <RaceOverlay />}
           <Banner />
-          <BottomBar />
+          {woods && <StoryLine />}
+          {woods && <PhotoCount />}
+          {guitar ? <Chords /> : <BottomBar />}
+          {woods && <VoiceBar />}
           {touch && <MobileControls />}
           <Prompts />
         </div>

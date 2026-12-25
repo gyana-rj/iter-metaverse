@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addBakedLight } from './bakedLight.ts';
 import { ORIGIN, SIZE } from './groundMap.ts';
 import { levelled, metresPerTile, scan, scanNormals } from './textures.ts';
 
@@ -63,11 +64,12 @@ export function groundMaterial(kind: GroundKind, map: THREE.Texture, high: boole
         vec3 m = texture2D( groundMap, onMap ).rgb;
         m.rb *= inside.x * inside.y; // only the soft patches repeat beyond the campus wall
         ${look.body}
-        diffuseColor.rgb = a * ( 0.84 + 0.32 * m.g ) * ( 1.0 - 0.5 * m.b );`)
+        diffuseColor.rgb = a * ( 0.84 + 0.32 * m.g ) * ( 1.0 - 0.5 * m.b * ( 1.0 - isBaked ) ); // painted shade, where no light is baked`)
         // The ground lies flat, so the scan's normals only need turning into the camera's space.
         .replace('#include <normal_fragment_maps>', normals ? `
         vec3 bump = texture2D( ownNormals, vGround * vec2( 1.0, -1.0 ) / ${metresPerTile(look.scan).toFixed(2)} ).xyz * 2.0 - 1.0;
         normal = normalize( ( viewMatrix * vec4( bump.x * 0.7, bump.z, -bump.y * 0.7, 0.0 ) ).xyz );` : '')}`;
+    addBakedLight(shader, 'ground');
   };
   return m;
 }

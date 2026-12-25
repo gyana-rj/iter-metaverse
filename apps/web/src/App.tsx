@@ -26,6 +26,7 @@ import { Markers } from './world/Markers.tsx';
 import { Outside } from './world/Outside.tsx';
 import { Props } from './world/Props.tsx';
 import { Scatter } from './world/Scatter.tsx';
+import { graphicsReady } from './world/textures.ts';
 
 const Effects = lazy(() => import('./world/Effects.tsx'));
 
@@ -52,7 +53,7 @@ export function App() {
   useEffect(listenKeyboard, []);
   return (
     <main className="relative h-full">
-      <Canvas shadows="percentage" dpr={Math.min(dpr, max)} camera={{ fov: 55, near: 0.3, far: 900 }} gl={{ powerPreference: 'high-performance', toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace }}>
+      <Canvas onCreated={({ gl }) => graphicsReady(gl)} shadows="percentage" dpr={Math.min(dpr, max)} camera={{ fov: 55, near: 0.3, far: 900 }} gl={{ powerPreference: 'high-performance', toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace }}>
         {/* Too slow: first trade multisampling for cheaper edge smoothing, then lower the resolution. */}
         <PerformanceMonitor key={`${quality}${high && msaa}`} factor={1} step={0.2} iterations={6} bounds={(hz) => (hz > 100 ? [55, 90] : [47, 58])}
           onDecline={() => high && setMsaa(false)}

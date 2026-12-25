@@ -1,6 +1,8 @@
-/** XP for each thing the server sees you do. `race` only counts towards daily challenges, and `light` pays once a day. */
-export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, light: 40 } as const;
+/** XP for each thing the server sees you do. `race` only counts towards daily challenges. */
+export const XP = { goal: 20, win: 50, match: 20, lap: 15, best: 30, relic: 5, race: 0, marshmallow: 5, story: 5, light: 40 } as const;
 export type Feat = keyof typeof XP;
+/** Earned once a day, however often it is done. */
+export const ONCE_A_DAY: readonly Feat[] = ['marshmallow', 'story', 'light'];
 /** A match counts once you have been on the pitch this long. */
 export const MATCH_MIN_MS = 60_000;
 

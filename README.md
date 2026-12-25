@@ -22,6 +22,7 @@ pnpm build        # typecheck everything, then build apps/web/dist
 - **Group race**: up to 8 riders. Anyone on the start line can open a 15 second lobby.
 - **Relic Rush**: a 60 second hunt across campus.
 - **The Woods**: a misty forest behind the open leaf of the Back Gate, with a 5 to 6 minute loop path. By day it is overcast, in the evening it is real night and everyone carries a lantern.
+- **The camp** (in The Woods): sit round the fire, toast marshmallows, pour chai, play the guitar, start a party, tell a story, take a group photo, and talk by text or voice. Nothing frightening may happen within `CAMP_SAFE` (25 m) of it.
 - **Progress**: goals, matches, laps and relics earn XP, levels and cosmetics. Three daily challenges, and a weekly hostel league that ranks each hostel's best five players. Only the main room counts; `?room=` rooms save nothing.
 
 There are no logins. Each browser keeps a random secret that identifies the player, so clearing site data starts again from zero.
@@ -40,6 +41,9 @@ There are no logins. Each browser keeps a random secret that identifies the play
 | Leaderboard and unlocks | L | Ranks |
 | Emotes | 1, 2, 3 | Emotes |
 | Lantern (in The Woods) | F | Lantern |
+| Sit, things to do (at the camp) | E | The button that appears |
+| Guitar | 1 to 6 for chords, E to strum | Chord row |
+| Talk in voice chat (at the camp) | Hold V | Hold Talk |
 | Chat | Enter | Chat |
 | Look, zoom | Drag, scroll | Drag, pinch |
 
@@ -91,11 +95,75 @@ Overrides replace a building by name, may lie outside the current map (it grows 
 
 **Building kit**: edit `assets/blender/building_kit.py` and run it the same way. It rebuilds `building_kit.blend` and `apps/web/public/models/building-kit.glb`. In `apps/web/src/world/`, `designs.ts` picks each building's colours and parts, `marks.ts` holds what only one landmark has, and `kitPlan.ts` works out which part goes where on a wall. On High, parts get simpler beyond 38 m, and beyond 60 m each stretch of wall is one flat sketch (`sketch.ts`); Balanced and Low switch sooner (`RANGE` in `KitBlocks.tsx`). If the model cannot load, every building keeps the plain look.
 
+**Baked light** (OYO Garden and the Main Gate): after moving a building there, run `node scripts/bake-light.mjs`. It needs Blender and takes a few minutes. `assets/blender/skies.py` prepares the two sky photographs, `scripts/encode-textures.sh` the KTX2 textures, and `apps/web/src/world/grading.ts` holds the colour grading.
+
 **Screenshots and frame costs**: with the dev server running, `PLAYWRIGHT=<path to playwright> node scripts/shots.mjs <folder>` photographs seven fixed views and prints draw calls, triangles and frame time. Texture sources are in [CREDITS.md](CREDITS.md).
 
 **Everything else** (gates, OYO Garden, cricket ground, Cafeteria stalls and tables): change `PROCEDURAL` at the top of `scripts/convert-map.ts` and run `pnpm map:convert`. It stops with an error if something overlaps a building or road, or cannot be reached on foot.
 
 E-Block, BH-3 to BH-6, BH-8 to BH-10, LH-1, LH-2, the cricket ground and the Back Gate are **not** in OpenStreetMap, so their positions are estimates until you override them.
+
+## Moderation
+
+Tap a name in chat, or "N online" at the top left and then a name. Everyone can **mute** a person for themselves and **report** them; neither is shown to that person.
+
+**Admins** log in under "N online", Admin, with the key in the server's `ADMIN_KEY`. Without that setting there are no admins. Use a long random one (`openssl rand -hex 24`), and set it in the host's settings, not in a file here. An admin can also mute someone for everyone, remove them, ban them for 24 hours, delete notices, and read the reports. They keep the last 200, each with the last 20 chat lines.
+
+- Bans are stored under the same hash as player progress. There are no accounts, so someone who clears their browser data gets past a ban. To lift one early, stop the server, take its entry out of `bans.json` and start it again. Mutes for everyone end when the server restarts.
+- **Blocked words** are in `apps/server/words.txt`, with the format explained at its top. They apply to names, chat and notices, in English, Hindi and Odia. After adding one, run `pnpm test`: it checks that common names and every hostel still pass.
+- **Limits per internet address** are `PER_ADDRESS` in `apps/server/src/limiter.ts`: 100 open connections, 120 new ones and 120 joins a minute, and 5 tries at the admin key. The college Wi-Fi counts as one address. On Render the address comes from `CF-Connecting-IP`, which Cloudflare writes itself; anywhere else headers are ignored. Behind a different proxy everybody therefore shares one address until `addressHeader` is set in `apps/server/src/index.ts`.
+
+## Voice chat
+
+Within 12 m of the camp fire, up to 8 people can talk. Browsers connect to each other with WebRTC; the game server only passes on the messages that set up a call, and only between two people who are both at the camp and in voice. No sound reaches the game server, and nothing is recorded or stored.
+
+In a direct call browsers can see each other's internet address. So on a real server voice works **only through a TURN server**, which passes the sound on and hides the addresses. Without one, voice stays off and the button is not shown. `pnpm dev` allows direct calls, for development only.
+
+### Setting up TURN
+
+You need a small machine with its own public address and open UDP ports. Render and similar web hosts cannot run it. [coturn](https://github.com/coturn/coturn) is free; the machine may not be.
+
+1. Point a name such as `turn.example.org` at the machine, and get a certificate for it (for example with certbot).
+2. Install it: `sudo apt install coturn`.
+3. Make a secret: `openssl rand -hex 32`. Keep it out of this repository and out of any chat.
+4. Write `/etc/turnserver.conf`:
+
+   ```
+   listening-port=3478
+   tls-listening-port=5349
+   realm=turn.example.org
+   use-auth-secret
+   static-auth-secret=THE_SECRET
+   cert=/etc/letsencrypt/live/turn.example.org/fullchain.pem
+   pkey=/etc/letsencrypt/live/turn.example.org/privkey.pem
+   min-port=49160
+   max-port=50159
+   user-quota=40
+   total-quota=1000
+   no-multicast-peers
+   # Nobody may use it to reach private machines.
+   denied-peer-ip=10.0.0.0-10.255.255.255
+   denied-peer-ip=172.16.0.0-172.31.255.255
+   denied-peer-ip=192.168.0.0-192.168.255.255
+   denied-peer-ip=169.254.0.0-169.254.255.255
+   ```
+
+   If the machine only sees a private address of its own (most cloud machines), add `external-ip=PUBLIC/PRIVATE`. The user that coturn runs as must be able to read the certificate.
+5. Open 3478 (UDP and TCP), 5349 (TCP) and 49160 to 50159 (UDP) in the firewall, then `sudo systemctl restart coturn`.
+6. In the **game server's** settings at the host, not in a file here, set:
+
+   | Setting | Value |
+   | --- | --- |
+   | `TURN_URLS` | `turn:turn.example.org:3478,turns:turn.example.org:5349?transport=tcp` |
+   | `TURN_SECRET` | the same secret |
+
+7. Restart the game server. "Join voice" now appears at the camp. Try it with two phones on different networks, one of them on mobile data.
+
+The game server gives each player a user name and password that end after an hour (`apps/server/src/voice.ts`). The secret itself is never sent to anyone. To change it, change both places and restart both.
+
+Browsers allow the microphone only on `https` or `localhost`, so voice does not work on a phone that opens the `pnpm dev` network address.
+
+Three different people in voice who report the same person remove them from voice for 10 minutes, and admins see it marked in the reports. An admin's mute, kick or ban ends voice at once.
 
 ## Hosting
 
@@ -111,13 +179,15 @@ Any host that runs Node 24 and allows WebSockets works (Render, Railway, Fly, a 
 
 `GET /healthz` answers 200 and `ok`, for the host's health check. Shared links show `apps/web/public/preview.jpg`; the picture needs the site's full address, which the server takes from `SITE_URL` (for example `https://campus.example`) or, on Render, from `RENDER_EXTERNAL_URL`.
 
-The main room is saved in two files, both written beside the real file and then swapped in:
+The server saves these files, all written beside the real file and then swapped in:
 
 | File | Setting | Holds |
 | --- | --- | --- |
 | `apps/server/data/notices.json` | `NOTICES_FILE` | Noticeboard posts |
 | `apps/server/data/profiles.json` | `PROFILES_FILE` | Player progress under a SHA-256 hash of their secret, and the course record with its ghost |
+| `apps/server/data/bans.json` | `BANS_FILE` | Hashed secrets of banned players, and when each ban ends |
+| `apps/server/data/reports.json` | `REPORTS_FILE` | The last 200 reports, with names and chat lines. Keep it private |
 
-Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point both settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser. So does which desktop panels (chat, fast travel, settings) you left open.
+Progress is written at most every 5 seconds and on SIGTERM. A damaged profiles file is renamed to `profiles.json.bad` and the server starts empty. On hosts with a temporary disk, point all four settings at a persistent one or everything resets on each deploy. Rush scores and `?room=` rooms are not saved. Your own best lap and ghost stay in your browser. So does which desktop panels (chat, fast travel, settings) you left open.
 
 Map data © OpenStreetMap contributors, ODbL.
