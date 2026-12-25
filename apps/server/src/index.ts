@@ -7,6 +7,7 @@ import {
   type ClientMessage as Client, type Counts, type Feat, type Notice, type PlayerInfo, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { Camp } from './camp.ts';
 import { FutsalMatch } from './futsal.ts';
 import { Addresses, Limiter, clientAddress } from './limiter.ts';
 import { Moderation, REPORT_LINES, keyMatches } from './moderation.ts';
@@ -53,6 +54,7 @@ class Room {
   futsal = new FutsalMatch();
   trials = new Trials();
   race = new GroupRace();
+  camp = new Camp();
   /** The last chat lines, in case someone is reported. */
   recent: { id: number; who: string; name: string; text: string }[] = [];
   counts: Counts = { futsal: 0, 'race-start': 0 };
@@ -88,6 +90,9 @@ class Room {
       if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
     }
   }
+  campNow(): ServerMessage { return { t: 'camp', camp: this.camp.state(performance.now()) }; }
+  /** Only people in the woods hear about the camp. */
+  tellCamp() { this.broadcast(this.campNow(), (p) => p.woods); }
   /** The only way to earn XP: the server saw it happen. */
   award(p: Player, feat: Feat, lapMs?: number) {
     if (!this.profiles || !p.key) return;
@@ -207,7 +212,11 @@ function place(p: Player, x: number, y: number, z: number, yaw: number) {
   const woods = inWoods(x), crossed = woods !== p.woods;
   Object.assign(p, { x, y, z, yaw, woods, seq: p.seq + 1 });
   // Said before the move itself, so nobody is drawn in the wrong place.
-  if (crossed) p.room.broadcast({ t: 'place', id: p.id, woods });
+  if (crossed) {
+    p.room.broadcast({ t: 'place', id: p.id, woods });
+    if (!woods && p.room.camp.leave(p.id)) p.room.tellCamp();
+    if (woods) send(p.ws, p.room.campNow());
+  }
   send(p.ws, { t: 'correct', seq: p.seq, x, y, z, yaw });
 }
 
@@ -261,6 +270,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     room.futsal.leave(id);
     room.trials.cancel(id);
     room.race.quit(id);
+    if (room.camp.leave(id)) room.tellCamp();
     if (!key) mod.forget(who);
     room.broadcast({ t: 'left', id });
     // The default room keeps its notices while the server runs.
@@ -366,6 +376,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           race: room.race.state(performance.now()), record: room.trials.record,
           board: profiles.board(now), progress: key ? profiles.progress(key, now) : null, counts: room.counts,
         });
+        if (player.woods) send(ws, room.campNow());
         // Mutes outlive a visit, on both sides.
         const joined = player;
         for (const o of room.players.values()) if (o === joined || mod.ignores(o.who, joined.who)) tellMuted(o);
@@ -394,6 +405,10 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (!p.limits.action.take()) return;
           p.lantern = m.on;
           return room.broadcast({ t: 'lantern', id: p.id, on: m.on });
+        case 'camp':
+          if (!p.woods || !p.limits.action.take()) return;
+          if (m.act === 'log' ? room.camp.takeLog(p) : room.camp.feed(p, performance.now())) room.tellCamp();
+          return;
         case 'emote':
           if (p.limits.emote.take()) room.broadcast({ t: 'emote', id: p.id, emote: m.id });
           return;

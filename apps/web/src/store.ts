@@ -1,4 +1,4 @@
-import type { Board, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, Report, RushState } from '@iter/shared';
+import type { Board, CampState, Counts, FutsalState, LapRecord, Notice, PlayerInfo, Profile, Progress, RaceState, Report, RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -6,7 +6,7 @@ import { type BestLap, loadBest } from './laps.ts';
 export interface ChatLine { key: number; id: number; name: string; text: string }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
-export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern';
+export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed';
 export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person';
 
 interface State {
@@ -28,6 +28,8 @@ interface State {
   /** The forest is on screen, so the fog may clear. */
   woodsReady: boolean;
   atStart: boolean;
+  /** The campsite, and when it was heard: the fire burns on from there. */
+  camp: CampState & { heard: number };
   /** The lap in progress. `gap` is the last split against your best, in ms. */
   lap: { startedAt: number; next: number; gap: number | null } | null;
   best: BestLap | null;
@@ -73,6 +75,7 @@ export const useStore = create<State>(() => ({
   woods: false,
   woodsReady: false,
   atStart: false,
+  camp: { fuel: 1, held: [], heard: 0 },
   lap: null,
   best: loadBest(),
   record: null,

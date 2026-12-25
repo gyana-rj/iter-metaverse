@@ -1,4 +1,4 @@
-import { ANIM, COURSE, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
+import { ANIM, type CampState, type CampThing, COURSE, GOODBYE, cosmetic, inWoods, KICK_REACH, TEAMS, type ClientMessage, type EmoteId, type PlayerInfo, type Profile, type ServerMessage, type SnapRow } from '@iter/shared';
 import type { Vector3 } from 'three';
 import { sfx } from './audio.ts';
 import { myToken } from './identity.ts';
@@ -8,7 +8,7 @@ import { banner, get, set, toast } from './store.ts';
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
   emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
-  /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3 }
+  /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined }
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean }
 export interface Remote extends Body { snaps: Snap[] }
 
@@ -120,6 +120,8 @@ function handle(m: ServerMessage) {
       if (b) b.lantern = m.on;
       return;
     }
+    case 'camp':
+      return heardCamp(m.camp);
     case 'emote':
       if (m.id !== s.myId) playEmote(remotes.get(m.id), m.emote);
       return;
@@ -244,6 +246,13 @@ function lapEvent(m: Extract<ServerMessage, { t: 'lap' }>) {
   const mine = { ms: m.ms, splits: current.splits.slice(0, COURSE.length), ghost: current.ghost };
   saveBest(mine);
   set({ lap: null, best: mine });
+}
+
+function heardCamp(camp: CampState) {
+  const held = new Map(camp.held);
+  me.held = held.get(get().myId);
+  for (const [id, r] of remotes) r.held = held.get(id);
+  set({ camp: { ...camp, heard: performance.now() } });
 }
 
 const bodyOf = (id: number): Body | undefined => (id === get().myId ? me : remotes.get(id));

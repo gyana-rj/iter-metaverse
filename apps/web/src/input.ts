@@ -1,4 +1,4 @@
-import { KICK_CHARGE, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { KICK_CHARGE, WOODPILE, nearFire, nearSpot, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { emote, kick, me, send, toggleLantern } from './net.ts';
 import { type Action, get, set } from './store.ts';
 
@@ -49,13 +49,17 @@ export const ACTIONS: Record<Action, { key: string; label: string; run: () => vo
   'ghost-record': { key: 'G', label: 'Ghost: record', run: () => set({ ghost: 'mine' }) },
   ranks: { key: 'E', label: 'Leaderboard', run: () => set({ modal: 'ranks' }) },
   board: { key: 'E', label: 'Read notices', run: () => set({ modal: 'notices' }) },
+  log: { key: 'E', label: 'Take a log', run: () => send({ t: 'camp', act: 'log' }) },
+  feed: { key: 'E', label: 'Add the log', run: () => send({ t: 'camp', act: 'feed' }) },
   lantern: { key: 'F', label: 'Lantern', run: toggleLantern },
 };
 /** Called every frame; only touches the store when something changed. */
 export function updateActions() {
   const s = get(), pitch = onPitch(me.x, me.z), start = atStart(me.x, me.z);
   if (pitch !== s.onPitch || start !== s.atStart) set({ onPitch: pitch, atStart: start });
-  const list: Action[] = s.woods ? ['lantern'] : [];
+  const list: Action[] = s.woods && !me.held ? ['lantern'] : [];
+  if (s.woods && !me.held && nearSpot(me, WOODPILE)) list.push('log');
+  if (me.held === 'log' && nearFire(me)) list.push('feed');
   const racing = s.race.racers.some((r) => r.id === s.myId);
   const toBoard = Math.hypot(me.x - NOTICEBOARD.x, me.z - NOTICEBOARD.z), toRanks = Math.hypot(me.x - LEADERBOARD.x, me.z - LEADERBOARD.z);
   if (me.riding) list.push('dismount');

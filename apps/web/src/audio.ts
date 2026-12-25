@@ -1,6 +1,7 @@
 import { get } from './store.ts';
 
 let ctx: AudioContext | undefined;
+export const audioContext = () => ctx;
 /** Must first be called from a click or tap, or browsers keep it silent. */
 export function unlockAudio() {
   ctx ??= new AudioContext();

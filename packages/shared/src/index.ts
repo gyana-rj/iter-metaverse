@@ -9,3 +9,4 @@ export * from './protocol.ts';
 export * from './ride.ts';
 export * from './travel.ts';
 export * from './woods.ts';
+export * from './camp.ts';

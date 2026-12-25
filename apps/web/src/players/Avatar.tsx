@@ -136,7 +136,8 @@ function ModelStudent({ outfit, body }: StudentProps) {
     let pose = step(motion, body, id, dt, now);
     // The arm with the lantern bends and swings less.
     const held = inWoods(body.x);
-    if (held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
+    if (body.held === 'log') pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
+    else if (held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     const moved = (body.x - x) * Math.sin(body.yaw) + (body.z - z) * Math.cos(body.yaw);
     if (Math.abs(moved) < 3) w.roll = (w.roll + moved / WHEEL) % (Math.PI * 2);
     const turn = dt > 0 ? Math.max(-0.45, Math.min(0.45, (angleDelta(w.yaw, body.yaw) / dt) * 0.25)) : 0;

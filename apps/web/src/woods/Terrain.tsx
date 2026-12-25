@@ -1,4 +1,4 @@
-import { CLEARING, LOOP, MEADOW, PINE_HALL, STREAM, TRAILS, TREES, WATER_WIDTH, lineDistance, smooth, woodsHeight } from '@iter/shared';
+import { CAMP, CAMP_ITEMS, CLEARING, LOOP, MEADOW, PINE_HALL, STREAM, TRAILS, TREES, WATER_WIDTH, lineDistance, smooth, woodsHeight } from '@iter/shared';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { levelled, metresPerTile, scan } from '../world/textures.ts';
@@ -23,6 +23,13 @@ function groundMap() {
     c.strokeStyle = `rgb(${red},0,0)`;
     c.stroke();
   }
+  // The ground of the camp is worn bare in the middle and ragged at the edge.
+  const worn = c.createRadialGradient(CAMP.x, CAMP.z, 1.5, CAMP.x, CAMP.z, 6.2);
+  worn.addColorStop(0, 'rgb(190,0,0)');
+  worn.addColorStop(0.45, 'rgb(150,0,0)');
+  worn.addColorStop(1, 'rgb(0,0,0)');
+  c.fillStyle = worn;
+  c.fillRect(CAMP.x - 6.5, CAMP.z - 6.5, 13, 13);
   const blob = document.createElement('canvas');
   blob.width = blob.height = 32;
   const b = blob.getContext('2d')!, g = b.createRadialGradient(16, 16, 0, 16, 16, 16);
@@ -32,6 +39,7 @@ function groundMap() {
   b.fillStyle = g;
   b.fillRect(0, 0, 32, 32);
   for (const t of TREES) { const r = (t.kind === 'spruce' ? 3.1 : t.kind === 'giant' ? 7 : 1.7) * t.scale + t.r; c.drawImage(blob, t.x - r, t.z - r, r * 2, r * 2); }
+  for (const { model, dx, dz } of CAMP_ITEMS) { const r = model.startsWith('tent') ? 2 : model === 'bench' ? 0.9 : 0.6; if (model !== 'rug') c.drawImage(blob, CAMP.x + dx - r, CAMP.z + dz - r, r * 2, r * 2); }
   const map = new THREE.CanvasTexture(el);
   map.flipY = false;
   map.anisotropy = 4;

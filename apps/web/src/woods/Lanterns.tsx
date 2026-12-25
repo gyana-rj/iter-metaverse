@@ -1,4 +1,4 @@
-import { LAMPS, smooth, woodsHeight } from '@iter/shared';
+import { LAMPS, campDistance, smooth, woodsHeight } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
@@ -35,7 +35,7 @@ export function Lanterns() {
     const t = clock.elapsedTime, dots = glow.g.getAttribute('position') as THREE.BufferAttribute, held: { x: number; y: number; z: number; body: Body; near: number }[] = [];
     let n = 0, lit = 0;
     for (const body of [me, ...remotes.values()]) {
-      if (body.y < -50 || n >= MOST) continue; // not in this place
+      if (body.y < -50 || n >= MOST || body.held) continue; // not in this place, or hands full
       const c = Math.cos(body.yaw), s = Math.sin(body.yaw), h = body.hand;
       // Until the student model has drawn a hand, beside the right hip.
       if (h && Math.hypot(h.x - body.x, h.z - body.z) < 1.2) at.copy(h);
@@ -66,8 +66,9 @@ export function Lanterns() {
     const near = [...lamps].sort((a, b) => a.near - b.near);
     lights.current!.children.forEach((c, i) => {
       const light = c as THREE.PointLight, from = i === 0 ? mine : i <= others ? held[i - 1] : near[i - 1 - others], post = i > others;
+      // By the camp fire a lantern adds little, or whoever holds it would turn white.
       // Lights fade out before another lamp takes their place, so none is seen to jump.
-      light.intensity = from ? (post ? 95 : 46) * (1 - smooth(post ? 20 : 26, post ? 30 : 36, from.near)) * (0.12 + 0.88 * air.night.value) * (0.94 + 0.06 * Math.sin(t * 9 + i * 2) * Math.sin(t * 5.3 + i)) : 0;
+      light.intensity = from ? (post ? 95 : 46 * (0.2 + 0.8 * smooth(2.5, 8, campDistance(from.x, from.z)))) * (1 - smooth(post ? 20 : 26, post ? 30 : 36, from.near)) * (0.12 + 0.88 * air.night.value) * (0.94 + 0.06 * Math.sin(t * 9 + i * 2) * Math.sin(t * 5.3 + i)) : 0;
       if (from) light.position.set(from.x, from.y - (post ? 0.15 : 0), from.z);
     });
   });

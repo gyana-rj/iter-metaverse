@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CampState } from './camp.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
 
 export const WALK_SPEED = 5.5;
@@ -60,6 +61,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('admin:login'), key: z.string().min(1).max(200) }),
   // `id` is a notice for 'delete' and a player for everything else.
   z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
+  z.object({ t: z.literal('camp'), act: z.enum(['log', 'feed']) }),
   z.object({ t: z.literal('ping'), ts: num }),
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
@@ -126,6 +128,7 @@ export type ServerMessage =
   | { t: 'look'; id: number; look: Look }
   /** Everyone here you have muted for yourself. */
   | { t: 'muted'; ids: number[] }
+  | { t: 'camp'; camp: CampState }
   | { t: 'info'; message: string }
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }
