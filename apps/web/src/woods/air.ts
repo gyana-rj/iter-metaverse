@@ -1,5 +1,6 @@
 import { BRIDGE, CLEARING, HUT, MEADOW, smooth } from '@iter/shared';
 import * as THREE from 'three';
+import { packed } from '../world/textures.ts';
 import '../world/grading.ts'; // adds the chunks the shaders of the woods end with
 
 /** What every shader of the woods shares. Air.tsx moves these once a frame. */
@@ -49,7 +50,7 @@ const cache = new Map<string, Promise<THREE.Texture>>();
 export function picture(file: string, colour = true) {
   const known = cache.get(file);
   if (known) return known;
-  const wait = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/${file}.webp`).then((t) => {
+  const wait = packed(file).then((k): THREE.Texture | Promise<THREE.Texture> => k ?? new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/${file}.webp`)).then((t) => {
     t.flipY = false;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 4;
