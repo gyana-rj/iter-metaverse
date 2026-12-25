@@ -1,7 +1,17 @@
+import { HEADROOM, limitCurve } from './limit.ts';
 import { get } from './store.ts';
 
 let ctx: AudioContext | undefined;
 export const audioContext = () => ctx;
+let out: GainNode | undefined;
+/** Everything that makes a sound connects here and never straight to the speakers: a limiter stands in between. */
+export function speakers(ctx: AudioContext) {
+  if (!out) {
+    out = new GainNode(ctx, { gain: 1 / HEADROOM });
+    out.connect(new WaveShaperNode(ctx, { curve: limitCurve() })).connect(ctx.destination);
+  }
+  return out;
+}
 /** Must first be called from a click or tap, or browsers keep it silent. */
 export function unlockAudio() {
   ctx ??= new AudioContext();
@@ -18,7 +28,7 @@ function notes(freqs: number[], gap: number, length: number, type: OscillatorTyp
     gain.gain.setValueAtTime(0.0001, at);
     gain.gain.exponentialRampToValueAtTime(volume, at + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(gain).connect(ctx!.destination);
+    osc.connect(gain).connect(speakers(ctx!));
     osc.start(at);
     osc.stop(at + length);
   });

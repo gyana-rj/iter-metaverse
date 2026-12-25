@@ -5,7 +5,8 @@ import { clap, clink, strum } from './camp/sound.ts';
 import { myToken } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
-import { banner, get, set, toast } from './store.ts';
+import { banner, get, saveCourage, set, toast } from './store.ts';
+import { beasts, heardHush, heardScare, heardWild, still } from './woods/wild.ts';
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
@@ -64,7 +65,8 @@ function teleport(p: { x: number; y: number; z: number; yaw: number }) {
   if (far) me.camYaw = p.yaw + Math.PI;
   const woods = inWoods(p.x);
   if (woods === get().woods) return;
-  set({ woods });
+  set({ woods, lighting: null });
+  beasts.clear();
   for (const [id, r] of remotes) if (id > 0) unseen(r);
 }
 /** Out of sight until the server says where they are: they, or we, have just changed place. */
@@ -96,6 +98,7 @@ function handle(m: ServerMessage) {
       me.riding = false;
       me.lantern = true;
       if (adminKey) send({ t: 'admin:login', key: adminKey });
+      if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
       return set({
         muteList: [], reports: null,
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
@@ -127,6 +130,27 @@ function handle(m: ServerMessage) {
       if (b) b.lantern = m.on;
       return;
     }
+    case 'wild':
+      return heardWild(m.rows, m.watcher);
+    case 'scare':
+      return heardScare(m.kind, m.x, m.z);
+    case 'hush':
+      return heardHush(m.ms);
+    case 'woken':
+      still.wokenAt = performance.now();
+      setTimeout(() => toast('You wake at the Back Gate. Nothing is lost.', 6000), 2600);
+      return;
+    case 'light': {
+      const was = s.light, lit = m.light.lanterns.filter((l) => l.lit).length;
+      set({ light: { ...m.light, heard: performance.now() } });
+      if (m.light.done && !was.done && was.lanterns.length) banner('The way is lit', '#ffd98a');
+      else if (lit > was.lanterns.filter((l) => l.lit).length && was.lanterns.length) toast(`${lit} of 5 lanterns burn`);
+      return;
+    }
+    case 'lighting':
+      return set({ lighting: m.ms ? { from: performance.now(), to: performance.now() + m.ms } : null });
+    case 'survivor':
+      return set({ players: s.players.map((p) => (p.id === m.id ? { ...p, survivor: m.day } : p)) });
     case 'camp':
       return heardCamp(m.camp);
     case 'voice':
@@ -318,6 +342,11 @@ export function emote(id: EmoteId) {
   send({ t: 'emote', id });
 }
 
+/** Scares on or off, from the gate or from Settings. */
+export function choose(courage: 'scary' | 'calm') {
+  saveCourage(courage);
+  send({ t: 'calm', on: courage === 'calm' });
+}
 /** Shown at once; the server tells the others. */
 export function toggleLantern() {
   me.lantern = !me.lantern;

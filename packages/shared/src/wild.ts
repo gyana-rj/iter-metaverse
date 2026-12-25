@@ -1,5 +1,6 @@
+import { mayScare } from './camp.ts';
 import { isBlocked } from './collision.ts';
-import { HUT, LAMPS, LOOP, PATH_WIDTH, STREAM, inWoods, pathDistance } from './woods.ts';
+import { HUT, LAMPS, LOOP, PATH_WIDTH, STREAM, pathDistance } from './woods.ts';
 import { lineDistance } from './line.ts';
 
 /** Who lives in the woods. An animal's id is its place in this list. */
@@ -33,6 +34,6 @@ export const LANTERN_SPOTS: readonly (readonly { x: number; z: number }[])[] = A
   return spots;
 });
 
-/** Where the Watcher may stand: off the path, so it can never be in the way, and not in the stream or the hut. */
+/** Where the Watcher may stand: off the path, so it can never be in the way, and not near the camp, in the stream or in the hut. */
 export const OFF_PATH = 2.4;
-export const canLurk = (x: number, z: number) => inWoods(x) && pathDistance(x, z) >= OFF_PATH && lineDistance(x, z, STREAM) > 3.4 && Math.hypot(x - HUT.x, z - HUT.z) > 5 && !isBlocked(x, z, 0, 0.35);
+export const canLurk = (x: number, z: number) => mayScare(x, z) && pathDistance(x, z) >= OFF_PATH && lineDistance(x, z, STREAM) > 3.4 && Math.hypot(x - HUT.x, z - HUT.z) > 5 && !isBlocked(x, z, 0, 0.35);

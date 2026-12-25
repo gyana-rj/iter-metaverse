@@ -1,4 +1,4 @@
-import { HUT, PINE_HALL, SCARES, WOODS_GATE, canLurk, inHall, type Scare } from '@iter/shared';
+import { HUT, PINE_HALL, SCARES, TREES, WOODS_GATE, canLurk, inHall, lineDistance, mayScare, type Scare } from '@iter/shared';
 
 export type Phase = 'calm' | 'uneasy' | 'dread' | 'peak' | 'relief';
 export interface Guest { id: number; x: number; z: number; /** Way they look. */ gaze: number; lantern: boolean; /** Calm mode: nothing ever happens to them. */ calm: boolean }
@@ -25,6 +25,9 @@ export type FearOut =
 const { atan2, cos, hypot, sin, max, min } = Math;
 const pick = <T>(list: readonly T[], rnd: () => number) => list[Math.floor(rnd() * list.length)];
 
+/** No tree stands in the way: a glimpse that nobody can have is no scare. */
+const inSight = (a: { x: number; z: number }, b: { x: number; z: number }) => TREES.every((t) => lineDistance(t.x, t.z, [[a.x, a.z], [b.x, b.z]]) > (t.kind.startsWith('spruce') ? 2.2 : 0.9)); // spruces have branches down to the ground
+
 /** Decides what happens to whom, and when. Pure: time and chance are passed in. */
 export class FearDirector {
   watcher: Watcher | null = null;
@@ -50,7 +53,7 @@ export class FearDirector {
   }
 
   private feel(v: Visit, g: Guest, all: readonly Guest[], now: number, dt: number) {
-    const company = all.some((o) => o.id !== g.id && hypot(o.x - g.x, o.z - g.z) < 12), home = hypot(g.x - HUT.x, g.z - HUT.z) < 11, far = min(1, hypot(g.x - WOODS_GATE.x, g.z - WOODS_GATE.z) / 130);
+    const company = all.some((o) => o.id !== g.id && hypot(o.x - g.x, o.z - g.z) < 12), home = hypot(g.x - HUT.x, g.z - HUT.z) < 11 || !mayScare(g.x, g.z), far = min(1, hypot(g.x - WOODS_GATE.x, g.z - WOODS_GATE.z) / 130);
     let rate = 0.0021 + far * 0.0009 + (g.lantern ? 0 : 0.0028) + (company ? -0.0011 : 0.0009);
     if (home) rate = -0.012;
     if (v.phase === 'relief') rate = -0.0035;
@@ -68,7 +71,9 @@ export class FearDirector {
   }
 
   private act(v: Visit, g: Guest, brave: readonly Guest[], now: number, out: FearOut[]) {
-    const near = brave.filter((o) => hypot(o.x - g.x, o.z - g.z) < NEAR);
+    // The camp is safe: nothing starts there, and a peak that someone carries in ends there.
+    if (!mayScare(g.x, g.z)) { if (v.phase === 'peak') this.relief(v, now); return; }
+    const near = brave.filter((o) => mayScare(o.x, o.z) && hypot(o.x - g.x, o.z - g.z) < NEAR);
     if (v.phase === 'peak') {
       if (!v.peakAt) {
         // Everything falls silent first, for everyone close enough to share it.
@@ -126,6 +131,7 @@ export class FearDirector {
       this.watcher = { ...spot, yaw: atan2(g.x - spot.x, g.z - spot.z), target: g.id, close: false, until: now + 26_000, seen: false };
       at = spot;
     }
+    if (!mayScare(at.x, at.z)) { this.visits.get(g.id)!.next = now + 3000; return; }
     for (const o of to) {
       const u = this.visits.get(o.id)!, w = WAIT[u.phase] ?? [30, 50];
       u.used.add(kind);
@@ -139,7 +145,7 @@ export class FearDirector {
   private ahead(g: Guest, all: readonly Guest[]) {
     for (let i = 0; i < 40; i++) {
       const w = g.gaze + (this.rnd() - 0.5) * 1.1, d = FEAR.far + 1 + this.rnd() * 7, at = { x: g.x + sin(w) * d, z: g.z + cos(w) * d };
-      if (canLurk(at.x, at.z) && all.every((o) => hypot(o.x - at.x, o.z - at.z) >= FEAR.far)) return at;
+      if (canLurk(at.x, at.z) && all.every((o) => hypot(o.x - at.x, o.z - at.z) >= FEAR.far) && inSight(g, at)) return at;
     }
     return undefined;
   }
@@ -165,7 +171,7 @@ export class FearDirector {
     if (!w) return;
     const prey = brave.find((g) => g.id === w.target), looked = this.watched(w, brave);
     if (looked) w.seen = true;
-    if (!prey || (now > w.until && (!looked || now > w.until + 15_000)) || (!w.close && w.seen && !looked)) { this.watcher = null; return; }
+    if (!prey || !mayScare(prey.x, prey.z) || (now > w.until && (!looked || now > w.until + 15_000)) || (!w.close && w.seen && !looked)) { this.watcher = null; return; }
     const d = hypot(prey.x - w.x, prey.z - w.z);
     if (w.close && d < FEAR.reach) {
       this.watcher = null;

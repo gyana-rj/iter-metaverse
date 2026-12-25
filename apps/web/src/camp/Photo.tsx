@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CAMP, atCamp } from '@iter/shared';
 import { sfx } from '../audio.ts';
 import { me } from '../net.ts';
-import { get, set } from '../store.ts';
+import { get, set, isDark } from '../store.ts';
 import { LENS, photoIn } from './state.ts';
 
 const W = 1600, H = 900;
@@ -44,7 +44,7 @@ export function PhotoBooth() {
       return c.toDataURL('image/jpeg', 0.92);
     };
     const bright = gl.toneMappingExposure;
-    gl.toneMappingExposure = bright * (get().evening ? 1.3 : 1.1); // the ones in front sit with the fire behind them
+    gl.toneMappingExposure = bright * (isDark(get()) ? 1.3 : 1.1); // the ones in front sit with the fire behind them
     gl.setPixelRatio(1);
     gl.setSize(W, H, false);
     const photo = { plain: shot(false), named: shot(true) };

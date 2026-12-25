@@ -1,7 +1,7 @@
 import { EMOTES, type EmoteId } from '@iter/shared';
 import { useEffect, useState } from 'react';
 import { ACTIONS, inMatch } from '../input.ts';
-import { emote, send } from '../net.ts';
+import { choose, emote, send } from '../net.ts';
 import { set, useStore, type Quality } from '../store.ts';
 import { CampStatus, Chords, PhotoCount, StoryLine } from './Camp.tsx';
 import { Chat, QuickReactions } from './Chat.tsx';
@@ -12,6 +12,7 @@ import { MobileControls } from './MobileControls.tsx';
 import { Modals } from './Modals.tsx';
 import { usePanel } from './usePanel.ts';
 import { VoiceBar } from './Voice.tsx';
+import { LightStatus } from './WoodsHud.tsx';
 import { BigNumber, LapTimer, RaceBoard, RaceOverlay, Results } from './Race.tsx';
 
 /** Two-way switch: [value, label] pairs. */
@@ -29,7 +30,7 @@ function Switch<T>({ label, value, options, onPick }: { label: string; value: T;
 function TopLeft() {
   const quality = useStore((s) => s.quality), touch = useStore((s) => s.touch);
   const [open, setOpen] = usePanel('settings');
-  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), woods = useStore((s) => s.woods);
+  const status = useStore((s) => s.status), count = useStore((s) => s.players.length), evening = useStore((s) => s.evening), courage = useStore((s) => s.courage), woods = useStore((s) => s.woods);
   return (
     <header data-corner className={`glass absolute top-3 left-3 max-w-[calc(100vw-10.5rem)] rounded-xl px-3 py-2 ${touch && open ? 'z-20 !bg-ink' : 'z-10'}`}>
       <h1 className="font-semibold">{woods ? 'The Woods' : 'ITER Campus'}</h1>
@@ -39,9 +40,12 @@ function TopLeft() {
       </p>
       <button className="btn mt-1.5 w-full text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide settings' : 'Settings'}</button>
       {open && <>
-        <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />
+        {/* It is always night in the woods. */}
+        {!woods && <Switch label="Lighting" value={evening} options={[[false, 'Day'], [true, 'Evening']]} onPick={(v) => set({ evening: v })} />}
         <p className="mt-2 text-xs">Graphics</p>
         <Switch<Quality> label="Graphics" value={quality} options={[['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']]} onPick={(v) => set({ quality: v })} />
+        <p className="mt-2 text-xs">The Woods</p>
+        <Switch<'scary' | 'calm' | null> label="The Woods" value={courage} options={[['scary', 'Scares'], ['calm', 'Calm']]} onPick={(v) => v && choose(v)} />
       </>}
     </header>
   );
@@ -92,6 +96,7 @@ function TopCentre() {
       <LapTimer />
       <RaceBoard />
       <CampStatus />
+      <LightStatus />
       <Guide />
       <Stretch />
       {/* On phones a message joins this column, because the middle of the screen is where the player is. */}

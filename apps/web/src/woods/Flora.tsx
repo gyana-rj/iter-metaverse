@@ -1,9 +1,11 @@
+import { LAMPS } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { use, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { type Quality, set, useStore } from '../store.ts';
+import { type Quality, set, isDark, useStore } from '../store.ts';
 import { air, picture } from './air.ts';
+import { lampLit } from './wild.ts';
 import { type Band, type Sheets, woodsMaterial } from './leaves.ts';
 import { type Plan, type Spot, planting } from './planting.ts';
 
@@ -70,7 +72,7 @@ const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), ball = new THRE
 /** Copies the matrices of everything in sight into the right meshes. `haze` is how far the fog lets you see. */
 function refill(kinds: Kind[], camera: THREE.Camera, haze: number) {
   const { x, z } = camera.position;
-  for (const { matrices, flat, spots, cells, levels } of kinds) {
+  for (const { name, matrices, flat, spots, cells, levels } of kinds) {
     const counts = levels.map(() => 0), last = Math.min(haze, levels.at(-1)!.band.value.w) + 1;
     // Nearest first, so that what stands behind is not shaded for nothing.
     for (const c of cells) c.away = Math.hypot(c.x - x, c.z - z);
@@ -82,7 +84,7 @@ function refill(kinds: Kind[], camera: THREE.Camera, haze: number) {
       if (!frustum.intersectsSphere(ball)) continue;
       for (let i = c.start; i < c.end; i++) {
         const s = spots[i]!, d = Math.hypot(s.x - x, s.z - z);
-        if (d > last) continue;
+        if (d > last || (name === 'path_lamp_glass' && lampLit(s.x, s.z) < 0.5)) continue; // a lamp that has gone out
         for (let l = 0; l < levels.length; l++) {
           const { mesh, band, card } = levels[l]!, b = band.value;
           if (d < b.x - 0.6 || d > b.w + 0.6) continue;
@@ -113,9 +115,9 @@ export function loadSheets() {
 /** Trees, plants, rocks and buildings. */
 export function Flora() {
   const { nodes } = useGLTF(URL, false, false), sheets = use(loadSheets()); // no Draco or Meshopt: drei would fetch the decoder from a CDN
-  const quality = useStore((s) => s.quality), woods = useStore((s) => s.woods), evening = useStore((s) => s.evening);
+  const quality = useStore((s) => s.quality), woods = useStore((s) => s.woods), evening = useStore(isDark);
   const { group, kinds, glass } = useMemo(() => build(planting(), nodes, sheets), [nodes, sheets]);
-  const seen = useMemo(() => ({ x: NaN, z: NaN, gaze: new THREE.Vector3(), haze: 0 }), []);
+  const seen = useMemo(() => ({ x: NaN, z: NaN, gaze: new THREE.Vector3(), haze: 0, out: 0 }), []);
   useEffect(() => {
     for (const k of kinds) bands(k.name, quality, evening).forEach((b, i) => k.levels[i]!.band.value.set(...b));
     seen.x = NaN;
@@ -126,9 +128,10 @@ export function Flora() {
     glass.color.set('#ffb15c').multiplyScalar(0.25 + 2.6 * air.night.value);
     // Where the fog hides 98 of 100 parts, nothing more needs drawing. In the dark that comes sooner.
     const haze = Math.min(230, (2.55 - 0.75 * air.night.value) / ((scene.fog as THREE.FogExp2 | null)?.density ?? 0.03));
+    const out = LAMPS.reduce((n, l) => n + Number(lampLit(l.x, l.z) < 0.5), 0);
     camera.getWorldDirection(gaze);
-    if (Math.hypot(camera.position.x - seen.x, camera.position.z - seen.z) < 0.4 && gaze.dot(seen.gaze) > 0.9996 && Math.abs(haze - seen.haze) < 3) return;
-    Object.assign(seen, { x: camera.position.x, z: camera.position.z, haze });
+    if (Math.hypot(camera.position.x - seen.x, camera.position.z - seen.z) < 0.4 && gaze.dot(seen.gaze) > 0.9996 && Math.abs(haze - seen.haze) < 3 && out === seen.out) return;
+    Object.assign(seen, { x: camera.position.x, z: camera.position.z, haze, out });
     seen.gaze.copy(gaze);
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(view.multiplyMatrices((camera as THREE.PerspectiveCamera).projectionMatrix, camera.matrixWorldInverse));

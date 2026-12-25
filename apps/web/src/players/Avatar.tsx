@@ -1,4 +1,4 @@
-import { ANIM, REACTIONS, atCamp, cosmetic, inWoods, type Look, type PlayerInfo } from '@iter/shared';
+import { ANIM, REACTIONS, atCamp, cosmetic, inWoods, istDay, type Look, type PlayerInfo } from '@iter/shared';
 import { useFrame } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -186,7 +186,7 @@ export function Student({ outfit, body, children }: StudentProps) {
 
 export interface AvatarProps { info: PlayerInfo; body: Body }
 
-export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look }, body }: AvatarProps) {
+export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look, survivor }, body }: AvatarProps) {
   const speaks = useStore((s) => s.voice.speaking.includes(id));
   const burst = useRef<THREE.Mesh>(null), outfit = useMemo(() => ({ id, color, hair, skin, look }), [id, color, hair, skin, look]);
   useFrame(() => {
@@ -201,7 +201,7 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
+      <Nameplate name={survivor === istDay(Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
       <Bubble id={id} body={body} />
       <Reaction id={id} />
     </Student>

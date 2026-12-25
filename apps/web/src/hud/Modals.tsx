@@ -6,6 +6,7 @@ import { CampMenu, PhotoView } from './Camp.tsx';
 import { People, Person } from './People.tsx';
 import { VoiceBox } from './Voice.tsx';
 import { Ranks } from './Ranks.tsx';
+import { GateBox } from './WoodsHud.tsx';
 
 export function Dialog({ title, children }: { title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -71,5 +72,5 @@ function Help() {
 
 export function Modals() {
   const modal = useStore((s) => s.modal);
-  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : modal === 'people' ? <People /> : modal === 'person' ? <Person /> : modal === 'camp' ? <CampMenu /> : modal === 'photo' ? <PhotoView /> : modal === 'voice' ? <VoiceBox /> : null;
+  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : modal === 'people' ? <People /> : modal === 'person' ? <Person /> : modal === 'camp' ? <CampMenu /> : modal === 'photo' ? <PhotoView /> : modal === 'voice' ? <VoiceBox /> : modal === 'gate' ? <GateBox /> : null;
 }

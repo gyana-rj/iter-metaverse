@@ -1,4 +1,4 @@
-import { QUIET, type Board, type CampState, type Counts, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
+import { QUIET, type LightState, type Board, type CampState, type Counts, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 
@@ -7,7 +7,7 @@ export interface ChatLine { key: number; id: number; name: string; text: string;
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap';
-export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice';
+export type Modal = 'none' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -25,6 +25,12 @@ interface State {
   riding: boolean;
   /** In The Woods instead of on campus. */
   woods: boolean;
+  /** What this player chose at the Back Gate: scares, or calm mode. Null until they have. */
+  courage: 'scary' | 'calm' | null;
+  /** Light the Way, and when it was heard. */
+  light: LightState & { heard: number };
+  /** When the lantern you stand at will burn, by performance.now(); 0 while you light none. */
+  lighting: { from: number; to: number } | null;
   /** The forest is on screen, so the fog may clear. */
   woodsReady: boolean;
   atStart: boolean;
@@ -69,6 +75,15 @@ interface State {
   toast: string;
 }
 
+const COURAGE = 'iter-woods';
+function loadCourage() {
+  try { const c = localStorage.getItem(COURAGE); return c === 'scary' || c === 'calm' ? c : null; } catch { return null; } // storage can be blocked
+}
+/** Remembered on this device. net.ts tells the server. */
+export function saveCourage(c: 'scary' | 'calm') {
+  try { localStorage.setItem(COURAGE, c); } catch { /* it still holds until the page closes */ }
+  useStore.setState({ courage: c });
+}
 const touch = matchMedia('(pointer: coarse)').matches;
 
 export const useStore = create<State>(() => ({
@@ -85,6 +100,9 @@ export const useStore = create<State>(() => ({
   onPitch: false,
   riding: false,
   woods: false,
+  courage: loadCourage(),
+  light: { lanterns: [], ms: 0, done: false, heard: 0 },
+  lighting: null,
   woodsReady: false,
   atStart: false,
   camp: { ...QUIET, heard: 0 },
@@ -133,3 +151,6 @@ export function banner(text: string, color = '#f2b134') {
   clearTimeout(bannerTimer);
   bannerTimer = window.setTimeout(() => set({ banner: null }), 2500);
 }
+
+/** It is always night in the woods, for everyone, whatever the Lighting setting says. */
+export const isDark = (s: State) => s.evening || s.woods;

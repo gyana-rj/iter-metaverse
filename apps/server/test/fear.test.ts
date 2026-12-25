@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { BEASTS, LANTERN_SPOTS, LIGHT_MS, LOOP, MOOD, OFF_PATH, SCARES, WOODS_GATE, WOODS_WALK, inWoods, isBlocked, lineDistance, pathDistance, woodsHeight, type Scare } from '@iter/shared';
+import { BEASTS, CAMP, LANTERN_SPOTS, LIGHT_MS, LOOP, MOOD, OFF_PATH, SCARES, WOODS_GATE, WOODS_WALK, inWoods, isBlocked, lineDistance, mayScare, pathDistance, woodsHeight, type Scare } from '@iter/shared';
 import { FEAR, FearDirector, type FearOut, type Guest, type Phase } from '../src/fear.ts';
 import { LightTheWay } from '../src/lightTheWay.ts';
 import { Profiles } from '../src/profiles.ts';
@@ -184,5 +184,26 @@ describe('animals of the woods', { concurrency: true }, () => {
     assert.ok(near > 2, `an animal came within ${near} m`);
     w.hush(2_000_000);
     for (let now = 1_803_000; now < 1_990_000; now += 50) { w.tick(now, 0.05, []); assert.ok(w.animals.every((a) => a.kind !== 'owl' || a.mood !== MOOD.call || now < 1_806_000)); }
+  });
+});
+
+describe('the camp is safe', () => {
+  test('nothing frightening happens within 25 m of the fire, to anyone there or from there', () => {
+    for (let seed = 1; seed <= 15; seed++) {
+      const d = new FearDirector(dice(seed)), a = guest(1), b = guest(2);
+      d.herdNear = () => true;
+      let i = 0;
+      // One stays by the fire, and the other walks round the edge of the safe ring, in and out.
+      for (let now = 0; now < 900_000; now += 100, i++) {
+        const r = 25 + 14 * Math.sin(i / 400), w = i / 900;
+        Object.assign(a, { x: CAMP.x + 3, z: CAMP.z, gaze: i / 300 });
+        Object.assign(b, { x: CAMP.x + Math.sin(w) * r, z: CAMP.z + Math.cos(w) * r, gaze: i / 200 });
+        for (const o of d.tick(now, DT, [a, b])) {
+          if (o.e === 'woken') assert.ok(o.id === 2 && mayScare(b.x, b.z));
+          else { assert.ok(!o.to.includes(1), 'someone at the fire was scared'); assert.ok(mayScare(b.x, b.z)); if (o.e === 'scare') assert.ok(mayScare(o.x, o.z), `${o.kind} inside the ring`); }
+        }
+        if (d.watcher) assert.ok(mayScare(d.watcher.x, d.watcher.z) && d.watcher.target === 2);
+      }
+    }
   });
 });

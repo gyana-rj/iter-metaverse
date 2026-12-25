@@ -123,8 +123,9 @@ export function Minimap() {
       {!woods && <button className="block cursor-pointer" onClick={() => setFull(!full)} aria-label={full ? 'Zoom map in' : 'Show whole campus'}>
         <canvas ref={canvas} className="rounded-lg" style={{ width: W, height: H }} />
       </button>}
+      {woods && <button className="btn-main w-full !px-2 !py-1.5" onClick={() => go('back-gate')}>Leave the woods</button>}
       <button className={touch ? 'mt-1.5 flex w-full cursor-pointer justify-between px-1 py-1' : 'btn mt-1.5 flex w-full justify-between !px-2 !py-1'} onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span>{woods ? 'Leave the woods' : 'Fast travel'}</span><span>{open ? 'Hide' : 'Show'}</span>
+        <span>Fast travel</span><span>{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
         <div className="mt-1 space-y-1.5">

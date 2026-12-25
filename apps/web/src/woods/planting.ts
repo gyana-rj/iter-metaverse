@@ -1,5 +1,5 @@
 import {
-  BRIDGE, CAMP, CLEARING, HUT, LAMPS, LOGS, LOOP, MEADOW, PATH_WIDTH, RAILS, ROCKS, STREAM, TREES, WOODS_GATE,
+  BRIDGE, CAMP, CLEARING, HUT, LAMPS, LANTERN_SPOTS, LOGS, LOOP, MEADOW, PATH_WIDTH, RAILS, ROCKS, STREAM, TREES, WOODS_GATE,
   cellRandom, inHall, lineDistance, pathDistance, scatter, woodsHeight,
 } from '@iter/shared';
 
@@ -11,7 +11,8 @@ const { hypot, PI } = Math;
 export function planting(): Plan {
   const plan: Plan = {};
   const SMALL = new Set(['fern', 'autumn_bush', 'meadow_bush', 'grass_tuft', 'pine_cone']);
-  const add = (kind: string, x: number, z: number, yaw: number, scale: number, sink = 0) => SMALL.has(kind) && hypot(x - CAMP.x, z - CAMP.z) < CAMP.r - 0.4 ? 0 : (plan[kind] ??= []).push({ x, y: woodsHeight(x, z) - sink * scale, z, yaw, scale });
+  const lanterns = LANTERN_SPOTS.flat(); // nothing may grow over a place for an old lantern
+  const add = (kind: string, x: number, z: number, yaw: number, scale: number, sink = 0) => SMALL.has(kind) && (hypot(x - CAMP.x, z - CAMP.z) < CAMP.r - 0.4 || lanterns.some((l) => hypot(l.x - x, l.z - z) < (kind === 'grass_tuft' ? 0.6 : 1.5))) ? 0 : (plan[kind] ??= []).push({ x, y: woodsHeight(x, z) - sink * scale, z, yaw, scale });
   for (const t of TREES) {
     add(t.kind, t.x, t.z, t.yaw, t.scale);
     if (t.r > 0.42 && Math.abs(t.x - 2000) < 92 && Math.abs(t.z) < 92) add('roots', t.x, t.z, t.yaw * 2, t.r / 0.55, 0.02);

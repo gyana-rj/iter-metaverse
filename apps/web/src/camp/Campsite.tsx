@@ -1,10 +1,11 @@
 import { CAMP, CAMP_ITEMS, LIGHT_TREES } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
+import { forest } from '../woods/sound.ts';
 import { useFrame } from '@react-three/fiber';
 import { use, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { useStore } from '../store.ts';
+import { isDark, useStore } from '../store.ts';
 import { loadSheets } from '../woods/Flora.tsx';
 import { air } from '../woods/air.ts';
 import { woodsMaterial } from '../woods/leaves.ts';
@@ -30,11 +31,12 @@ const placed = (g: THREE.BufferGeometry, x: number, y: number, z: number, yaw: n
 
 /** The fire's one real light. It exists only at night, when it is wanted: every light costs time in every pixel. */
 export function Firelight() {
-  const evening = useStore((s) => s.evening), light = useRef<THREE.PointLight>(null);
+  const evening = useStore(isDark), light = useRef<THREE.PointLight>(null);
   useEffect(() => hush, []);
   useFrame(({ clock, camera }, dt) => {
     burn(Math.min(dt, 0.1), clock.elapsedTime, air.night.value);
     listen(camera);
+    forest(camera);
     if (light.current) light.current.intensity = 11 * fire.light * air.night.value;
   });
   return evening && <pointLight ref={light} position={[CAMP.x, CAMP.y + 1.05, CAMP.z]} color={WARM} intensity={0} distance={26} decay={0.85} />;

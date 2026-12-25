@@ -1,10 +1,10 @@
-import { ANIM, HUT, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
+import { ANIM, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, drive, groundAt, hitsCeiling, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { readInput, updateActions } from '../input.ts';
 import { shift } from '../hud/keyboard.ts';
-import { angleDelta, doCamp, interpolateRemotes, me, remotes, sendMove } from '../net.ts';
+import { angleDelta, doCamp, interpolateRemotes, me, remotes, send, sendMove } from '../net.ts';
 import { get, set, useStore } from '../store.ts';
 import { Avatar } from './Avatar.tsx';
 
@@ -53,6 +53,15 @@ function useOrbit() {
   }, [el]);
 }
 
+/** Nobody walks into The Woods before they have said whether they want to be scared. */
+function askAtGate(fromX: number, fromZ: number) {
+  if (get().courage || inWoods(me.x)) return;
+  const { out, along } = fromBackGate(me.x, me.z);
+  if (Math.abs(out) > 2.2 || Math.abs(along - OPEN_LEAF.s) > 1.9) return;
+  Object.assign(me, { x: fromX, z: fromZ });
+  if (get().modal === 'none') set({ modal: 'gate' });
+}
+
 function stepLocal(dt: number) {
   const inp = readInput();
   const { race, myId } = get();
@@ -80,7 +89,9 @@ function stepLocal(dt: number) {
     const speed = (inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
     const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
     const dx = (-s * inp.y + c * inp.x) / len, dz = (-c * inp.y - s * inp.x) / len;
+    const { x, z } = me;
     moveWithCollision(me, dx * speed * dt, dz * speed * dt);
+    askAtGate(x, z);
     me.yaw = Math.atan2(dx, dz);
     me.emote = 0;
   }
@@ -101,7 +112,7 @@ function stepLocal(dt: number) {
 export function LocalPlayer() {
   useOrbit();
   const mine = useStore((s) => s.players.find((p) => p.id === s.myId)), online = useStore((s) => s.status === 'online');
-  const since = useRef(0), look = useRef(new THREE.Vector3());
+  const since = useRef(0), looks = useRef(0), look = useRef(new THREE.Vector3());
 
   useFrame(({ camera, clock, size }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
@@ -117,6 +128,8 @@ export function LocalPlayer() {
     if (since.current >= SEND_EVERY) {
       since.current %= SEND_EVERY;
       sendMove();
+      // Nothing may appear or move where you are looking, so the server has to know where that is.
+      if (inWoods(me.x) && ++looks.current % 4 === 0) send({ t: 'gaze', yaw: Math.atan2(-Math.sin(me.camYaw), -Math.cos(me.camYaw)) });
     }
     updateActions();
     const near = Math.hypot(me.x - PITCH.x, me.z - PITCH.z) < 24;

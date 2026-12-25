@@ -1,9 +1,9 @@
-import { BRIDGE, STREAM, woodsHeight } from '@iter/shared';
+import { BRIDGE, CLEARING, STREAM, smooth, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { me } from '../net.ts';
-import { useStore } from '../store.ts';
+import { get, isDark, useStore } from '../store.ts';
 import { showGrade } from '../world/grading.ts';
 import { air, openness } from './air.ts';
 
@@ -17,8 +17,8 @@ const lerp = THREE.MathUtils.lerp;
 
 /** Light, fog and the numbers every shader of the woods shares. Only mounted while you are there. */
 export function Air() {
-  const evening = useStore((s) => s.evening), scene = useThree((s) => s.scene), fog = useMemo(() => new THREE.FogExp2('#8b928a', 0.03), []);
-  const hemi = useRef<THREE.HemisphereLight>(null), key = useRef<THREE.DirectionalLight>(null);
+  const evening = useStore(isDark), scene = useThree((s) => s.scene), fog = useMemo(() => new THREE.FogExp2('#8b928a', 0.03), []);
+  const clear = useRef(0), hemi = useRef<THREE.HemisphereLight>(null), key = useRef<THREE.DirectionalLight>(null);
   useMemo(() => { air.night.value = evening ? 1 : 0; air.open.value = openness(me.x, me.z); air.base.value = woodsHeight(me.x, me.z); }, []);
   useFrame(({ camera, clock }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), slow = 1 - Math.exp(-1.6 * dt), { x, z } = camera.position;
@@ -33,12 +33,15 @@ export function Air() {
     fogs[1].copy(NIGHT.shut.fog).lerp(NIGHT.open.fog, o);
     fog.color.copy(fogs[0]).lerp(fogs[1], n);
     fog.density = lerp(lerp(DAY.shut.haze, DAY.open.haze, o), lerp(NIGHT.shut.haze, NIGHT.open.haze, o), n);
-    const h = hemi.current!, k = key.current!;
+    // With all five lanterns burning, the fog leaves the clearing.
+    clear.current += (Number(get().light.done) * (1 - smooth(20, 45, Math.hypot(x - CLEARING.x, z - CLEARING.z))) - clear.current) * (1 - Math.exp(-0.5 * dt));
+    fog.density *= 1 - 0.65 * clear.current;
+    const h = hemi.current!, k = key.current!, moon = 1 + 2.2 * clear.current;
     h.color.copy(SKY[0]).lerp(SKY[1], n);
     h.groundColor.copy(SOIL[0]).lerp(SOIL[1], n);
-    h.intensity = lerp(lerp(DAY.shut.hemi, DAY.open.hemi, o), lerp(NIGHT.shut.hemi, NIGHT.open.hemi, o), n);
+    h.intensity = lerp(lerp(DAY.shut.hemi, DAY.open.hemi, o), lerp(NIGHT.shut.hemi, NIGHT.open.hemi, o), n) * moon;
     k.color.copy(KEY[0]).lerp(KEY[1], n);
-    k.intensity = lerp(lerp(DAY.shut.key, DAY.open.key, o), lerp(NIGHT.shut.key, NIGHT.open.key, o), n);
+    k.intensity = lerp(lerp(DAY.shut.key, DAY.open.key, o), lerp(NIGHT.shut.key, NIGHT.open.key, o), n) * moon;
     // Only the game's own camera looks at the player; a pinned one must not cut a hole in the trees.
     head.set(me.x, me.y + 1.6, me.z);
     const away = head.distanceTo(camera.position);
@@ -67,6 +70,21 @@ const soft = () => {
 };
 let spot: THREE.Texture | undefined;
 export const softSpot = () => (spot ??= soft());
+/** Pale fog to stand behind something dark, which at night would otherwise be black on black. */
+export function fogBehind(w: number, h: number) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: softSpot(), color: '#5d716c', transparent: true, depthWrite: false, opacity: 0 }));
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return mesh;
+}
+/** Puts it `off` metres behind a spot as the camera sees it. */
+export function setFog(fog: ReturnType<typeof fogBehind>, camera: THREE.Camera, x: number, y: number, z: number, off: number, opacity: number) {
+  const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz) || 1;
+  fog.position.set(x + (dx / d) * off, y, z + (dz / d) * off);
+  fog.rotation.y = Math.atan2(-dx, -dz);
+  fog.material.opacity = opacity;
+  fog.visible = opacity > 0;
+}
 const seeds = (n: number) => { const a = new Float32Array(n * 4); for (let i = 0; i < a.length; i++) a[i] = Math.random(); return new THREE.InstancedBufferAttribute(a, 4); };
 
 /** Drifting sheets of fog that stay around the camera and thin out before it reaches them. */

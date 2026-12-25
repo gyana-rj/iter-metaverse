@@ -1,8 +1,9 @@
 import { CAMP, SPEAKER } from '@iter/shared';
 import * as THREE from 'three';
-import { audioContext } from '../audio.ts';
+import { audioContext, speakers } from '../audio.ts';
 import { get } from '../store.ts';
 import { chord, track } from './music.ts';
+import { still } from '../woods/wild.ts';
 import { fire, partyMs } from './state.ts';
 
 /** Six seconds of a wood fire that loop without a seam: a soft breath with pops and snaps over it. */
@@ -29,7 +30,7 @@ export const duck = { on: false };
 let playing: { key: string; source?: AudioBufferSourceNode } = { key: '' };
 /** Every sound of the camp goes through here. */
 export function bus(ctx: AudioContext) {
-  if (!out) { out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination); }
+  if (!out) { out = ctx.createGain(); out.gain.value = 0; out.connect(speakers(ctx)); }
   return out;
 }
 export const place = (ctx: AudioContext, x: number, y: number, z: number, to: AudioNode, refDistance = 2.2) => {
@@ -63,7 +64,7 @@ export function listen(camera: THREE.Camera) {
   const quiet = duck.on ? 0.3 : 1;
   fireGain.gain.setTargetAtTime((0.35 + 0.75 * fire.power.value) * quiet, now, 0.3);
   musicGain!.gain.setTargetAtTime((s.camp.story ? 0.06 : 0.75) * quiet, now, duck.on ? 0.15 : 0.8);
-  bus(ctx).gain.setTargetAtTime(s.muted || !s.woods ? 0 : 1, now, 0.08);
+  bus(ctx).gain.setTargetAtTime(s.muted || !s.woods || performance.now() - still.wokenAt < 4000 ? 0 : 1, now, 0.08);
   const { party } = s.camp, key = party ? `${party.track} ${Math.round((performance.now() - partyMs()) / 500)}` : '';
   if (key !== playing.key && !sameSong(key, playing.key)) void play(ctx, key, party?.track);
 }

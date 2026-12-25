@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, SCOOTER, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
-  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istDay, istWeek, onPitch, onRoad, woodsHeight,
+  atCamp, atCrossing, atStart, canMount, canWear, gridSpot, inWoods, isBlocked, istDay, istWeek, mayScare, onPitch, onRoad, woodsHeight,
   type ClientMessage as Client, type Counts, type Feat, type Notice, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -34,6 +34,7 @@ const BOARD_EVERY = 5_000;
 const WOODS_MEMORY_MS = 120_000;
 /** Animals and the Watcher are sent this often. */
 const WILD_EVERY = 200;
+const WAKE_MS = 1_400;
 
 interface Player extends PlayerInfo {
   ws: WebSocket;
@@ -72,6 +73,8 @@ class Room {
   fear = new FearDirector();
   light = new LightTheWay();
   private wildAt = 0;
+  /** Whom the Watcher reached, and when they wake at the gate: the fog needs a moment to close. */
+  private waking = new Map<number, number>();
   camp = new Camp();
   /** Null when this server has no voice chat. */
   voice: Voice | null;
@@ -145,6 +148,12 @@ class Room {
       p.speed = Math.hypot(p.x - p.wasAt[0], p.z - p.wasAt[1]) / dt;
       p.wasAt = [p.x, p.z];
     }
+    for (const [id, at] of this.waking) {
+      const p = this.players.get(id);
+      if (p?.woods && now < at) continue;
+      this.waking.delete(id);
+      if (p?.woods) place(p, TO_CAMPUS.x, 0, TO_CAMPUS.z, TO_CAMPUS.yaw);
+    }
     const { changed, lit, timers, won } = this.light.tick(now, dt, people);
     if (!people.length) return void this.fear.tick(now, dt, []);
     for (const { id, ms } of timers) send(this.players.get(id)!.ws, { t: 'lighting', ms });
@@ -157,7 +166,7 @@ class Room {
       if (o.e === 'woken') {
         const p = this.players.get(o.id)!;
         send(p.ws, { t: 'woken' });
-        place(p, TO_CAMPUS.x, 0, TO_CAMPUS.z, TO_CAMPUS.yaw);
+        this.waking.set(p.id, now + WAKE_MS);
         continue;
       }
       const to = new Set(o.to);
@@ -173,7 +182,7 @@ class Room {
     if (now < this.wildAt) return;
     this.wildAt = now + WILD_EVERY;
     const rows = this.wildlife.rows(), w = this.fear.watcher, watcher: [number, number, number] | null = w && [round(w.x), round(w.z), round(w.yaw)];
-    for (const calm of [false, true]) this.broadcast({ t: 'wild', rows, watcher: calm ? null : watcher }, (p) => p.woods && p.calm === calm);
+    for (const calm of [false, true]) this.broadcast({ t: 'wild', rows, watcher: calm ? null : watcher }, (p) => p.woods && (p.calm || !mayScare(p.x, p.z)) === calm);
   }
   /** Everyone who has been there for a minute shares in it. */
   private won(people: Player[], { ms, group }: { ms: number; group: boolean }, now: number) {
@@ -519,7 +528,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           p.gaze = m.yaw;
           return;
         case 'calm':
-          if (p.limits.action.take()) p.calm = m.on;
+          if (m.on || p.limits.action.take()) p.calm = m.on; // asking for calm is never refused
           return;
         case 'camp':
           if (!p.woods || !p.limits.camp.take()) return;
