@@ -1,8 +1,8 @@
-import { CAMP, HUNTERS, HUNTER_MOVES, LEAP, bluffAt, leapAt, mayScare, type HunterMove, type HunterRow } from '@iter/shared';
+import { CAMP, GUARD, HUNTERS, HUNTER_MOVES, LEAP, bluffAt, leapAt, mayScare, type HunterMove, type HunterRow } from '@iter/shared';
 import { watched, type Guest } from './fear.ts';
 import { clear, findPath, mayStand, type Spot } from './nav.ts';
 
-export interface Prey extends Guest { /** Metres a second. */ speed: number; /** Carries a burning torch. */ torch: boolean; /** In a menu, typing, or away. */ busy: boolean }
+export interface Prey extends Guest { /** Metres a second. */ speed: number; /** Carries a burning torch. */ torch: boolean; /** In a menu, typing, or away. */ busy: boolean; /** The Guardian is near enough to save them. */ guarded?: boolean }
 export const HUNT = {
   /** Nothing this soon after coming in or leaving the camp, nor this soon after being caught. */ quiet: 45_000, mercy: 120_000,
   /** Seconds of full danger until a hunt. Deep in the woods danger is nearly full. */ patience: 190,
@@ -15,7 +15,7 @@ export const HUNT = {
 export const DEN = { x: 2012, z: 18, r: 11, leash: 14 };
 const BEAR = { hears: 12, roar: 6_000, watch: 10_000, run: 3.4, charge: 6.2, bold: 1.5, reach: 1.4 };
 
-type Stage = 'warn' | 'stalk' | 'chase' | 'hold' | 'flinch' | 'back' | 'edge' | 'leave' | 'rest' | 'roar' | 'watch' | 'bluff' | 'charge' | 'turn' | 'home';
+type Stage = 'warn' | 'stalk' | 'chase' | 'hold' | 'flinch' | 'back' | 'edge' | 'leave' | 'rest' | 'roar' | 'watch' | 'bluff' | 'charge' | 'turn' | 'home' | 'pin';
 export interface Hunter {
   kind: (typeof HUNTERS)[number]; stage: Stage; since: number; until: number; x: number; z: number; yaw: number; move: HunterMove; moveAt: number;
   target: number; /** When the chase ends at the latest. */ end: number; restUntil: number; shown: boolean;
@@ -25,6 +25,7 @@ export type HuntOut =
   | { e: 'chase'; id: number; by: Hunter['kind'] }
   | { e: 'flinch'; id: number }
   | { e: 'survived'; id: number }
+  | { e: 'pinned'; id: number }
   | { e: 'woken'; id: number };
 interface Visit { /** When they were last safe. */ since: number; danger: number; need: number }
 
@@ -41,7 +42,7 @@ export class HunterDirector {
   private caught = new Map<number, number>();
   private lamps = new Map<string, number>(); // when each old lantern began to protect someone
   private way: { list: Spot[]; to: Spot; at: number } | null = null;
-  private nears = 0; private ran = false; private bluffed = false; private goal: Spot | null = null; private lost = 0; private bearFrom = 0; private met = 0;
+  private nears = 0; private ran = false; private bluffed = false; private goal: Spot | null = null; private lost = 0; private bearFrom = 0; private met = 0; private quietUntil = 0;
   private rnd: () => number;
   constructor(rnd: () => number = Math.random) { this.rnd = rnd; }
 
@@ -56,8 +57,10 @@ export class HunterDirector {
       if (!mayScare(g.x, g.z)) Object.assign(v, { since: now, danger: 0 });
       else if (this.fair(g, now)) v.danger += (dt / HUNT.patience) * (0.35 + 0.65 * min(1, far(g, CAMP) / 70));
     }
-    if (!this.hunter && !taken) this.begin(brave, all, now, out);
-    if (this.hunter?.kind === 'werewolf') this.wolf(this.hunter, all, brave, lanterns, now, dt, out);
+    if (!this.hunter && !taken && now >= this.quietUntil) this.begin(brave, all, now, out);
+    if (this.hunter?.stage === 'pin') { if (!all.some((p) => p.id === this.hunter!.target)) this.runAway(this.hunter, now); }
+    else if (this.hunter?.stage === 'leave') this.away(this.hunter, brave, now, dt);
+    else if (this.hunter?.kind === 'werewolf') this.wolf(this.hunter, all, brave, lanterns, now, dt, out);
     else if (this.hunter) this.bear(this.hunter, all, brave, now, dt, out);
     return out;
   }
@@ -65,8 +68,42 @@ export class HunterDirector {
     const h = this.hunter;
     return h?.shown ? [HUNTERS.indexOf(h.kind), HUNTER_MOVES.indexOf(h.move), round(h.x), round(h.z), round(h.yaw), Math.round(now - h.moveAt)] : null;
   }
+  /** Whoever it is after now. A bear that only sniffs about is after nobody. */
+  get danger(): { id: number; by: Hunter['kind'] } | undefined {
+    const h = this.hunter;
+    return h && !['edge', 'leave', 'rest', 'turn', 'home'].includes(h.stage) ? { id: h.target, by: h.kind } : undefined;
+  }
+  /** The Guardian's strike: it flinches, runs, and hunts nobody for a while. Before it has come near, a strike beside the one it wants is enough. */
+  struck(from: Spot, all: readonly Prey[], now: number): { hit: boolean; saved?: number } {
+    const h = this.hunter, prey = h && all.find((p) => p.id === h.target);
+    if (!h || h.stage === 'leave' || !(h.shown ? far(h, from) <= GUARD.strike : prey && far(prey, from) <= GUARD.strike)) return { hit: false };
+    const saved = this.danger?.id;
+    if (h.shown) this.runAway(h, now, from); else this.hunter = null;
+    this.quietUntil = now + GUARD.safeMs;
+    return { hit: true, ...(saved !== undefined && { saved }) };
+  }
+  /** What becomes of someone who was pinned. */
+  release(id: number, saved: boolean, now: number) {
+    if (this.hunter?.stage !== 'pin' || this.hunter.target !== id) return;
+    this.visits.delete(id);
+    this.caught.set(id, now + (saved ? GUARD.safeMs : HUNT.mercy));
+    if (saved) this.runAway(this.hunter, now); else this.hunter = null;
+  }
+  private runAway(h: Hunter, now: number, from?: Spot) {
+    if (from) h.yaw = toward(h, from);
+    this.turn(h, 'leave', now, 10_500);
+    this.set(h, 'flinch', now);
+  }
+  /** Off between the trees, and gone once nobody looks. */
+  private away(h: Hunter, brave: readonly Prey[], now: number, dt: number) {
+    if (h.move === 'flinch') { if (now - h.moveAt < 1500) return; if (clear(h, { x: h.x - sin(h.yaw) * 0.4, z: h.z - cos(h.yaw) * 0.4 })) this.land(h, -0.34); }
+    if (now > h.until || (now - h.since > 1500 && !watched(h, brave) && brave.every((p) => far(p, h) > HUNT.least))) { this.hunter = null; if (h.kind === 'bear') this.bearFrom = now + GUARD.safeMs; return; }
+    this.goal ??= this.flee(h, brave.find((p) => p.id === h.target), 40);
+    if (this.go(h, this.goal, HUNT.speed, now, dt)) this.set(h, h.kind === 'bear' ? 'charge' : 'run', now);
+    else { this.set(h, 'idle', now); this.goal = null; }
+  }
   /** Whether this player may be hunted now. */
-  private fair(g: Prey, now: number) { const v = this.visits.get(g.id); return !g.calm && !g.busy && mayScare(g.x, g.z) && !!v && now - v.since >= HUNT.quiet && !this.caught.has(g.id); }
+  private fair(g: Prey, now: number) { const v = this.visits.get(g.id); return !g.calm && !g.busy && !g.safe && mayScare(g.x, g.z) && !!v && now - v.since >= HUNT.quiet && !this.caught.has(g.id); }
   private need() { return 0.75 + this.rnd() * 0.5; }
 
   private begin(brave: readonly Prey[], all: readonly Prey[], now: number, out: HuntOut[]) {
@@ -125,15 +162,17 @@ export class HunterDirector {
   }
   /** The animation carried it here. */
   private land(h: Hunter, metres: number) { Object.assign(h, { x: h.x + sin(h.yaw) * metres, z: h.z + cos(h.yaw) * metres }); }
-  private woken(id: number, now: number, out: HuntOut[]) {
+  private woken(g: Prey, now: number, out: HuntOut[]) {
+    const { id } = g;
+    if (g.guarded) { this.turn(this.hunter!, 'pin', now); this.set(this.hunter!, 'idle', now); out.push({ e: 'pinned', id }); return; }
     this.hunter = null;
     this.visits.delete(id);
     this.caught.set(id, now + HUNT.mercy);
     out.push({ e: 'woken', id });
   }
   /** The old lantern that protects someone here, if one does. */
-  private shelter(g: Prey, lanterns: readonly Spot[], now: number): Spot | undefined {
-    return lanterns.find((l) => {
+  private shelter(g: Prey, lanterns: readonly Spot[], now: number): (Spot & { r?: number }) | undefined {
+    return g.safe ?? lanterns.find((l) => {
       if (far(l, g) > HUNT.circle) return false;
       const key = `${l.x} ${l.z}`, since = now - (this.lamps.get(key) ?? -Infinity);
       if (since >= HUNT.glow + HUNT.recover) this.lamps.set(key, now);
@@ -143,13 +182,6 @@ export class HunterDirector {
 
   private wolf(h: Hunter, all: readonly Prey[], brave: readonly Prey[], lanterns: readonly Spot[], now: number, dt: number, out: HuntOut[]) {
     const g = brave.find((p) => p.id === h.target), chasing = ['chase', 'hold', 'flinch', 'back'].includes(h.stage), d = g ? far(g, h) : Infinity;
-    if (h.stage === 'leave') {
-      if (now > h.until || (now - h.since > 1500 && !watched(h, brave) && brave.every((p) => far(p, h) > HUNT.least))) { this.hunter = null; return; }
-      this.goal ??= this.flee(h, g, 40);
-      this.set(h, this.go(h, this.goal, HUNT.speed, now, dt) ? 'run' : 'idle', now);
-      if (h.move === 'idle') this.goal = null;
-      return;
-    }
     const survive = () => { if (chasing) out.push({ e: 'survived', id: h.target }); };
     if (!g || g.busy) {
       if (!g && !all.some((p) => p.id === h.target)) survive(); // out through the gate
@@ -187,7 +219,7 @@ export class HunterDirector {
       case 'chase': {
         if (h.move === 'lunge') {
           const t = LEAP.from + ((now - h.moveAt) / 1000) * LEAP.rate, gone = leapAt(t), at = { x: h.x + sin(h.yaw) * gone, z: h.z + cos(h.yaw) * gone };
-          if (t > 0.5 && t < 1.1 && far(at, g) < HUNT.reach) return this.woken(g.id, now, out);
+          if (t > 0.5 && t < 1.1 && !g.safe && far(at, g) < HUNT.reach) { if (g.guarded) this.land(h, gone); return this.woken(g, now, out); }
           if (t < 1.35) return;
           this.land(h, gone);
           h.restUntil = now + HUNT.rest;
@@ -203,7 +235,7 @@ export class HunterDirector {
           out.push({ e: 'flinch', id: g.id });
           return;
         }
-        if (d < HUNT.reach && clear(h, g)) return this.woken(g.id, now, out);
+        if (d < HUNT.reach && clear(h, g)) return this.woken(g, now, out);
         if (d < HUNT.pounce && now > h.restUntil) {
           const w = toward(h, g), end = { x: h.x + sin(w) * LEAP.metres, z: h.z + cos(w) * LEAP.metres };
           if (clear(h, end)) { h.yaw = w; this.set(h, 'lunge', now); return; }
@@ -230,9 +262,9 @@ export class HunterDirector {
       case 'hold': {
         const l = this.shelter(g, lanterns, now);
         if (!l) return this.turn(h, 'chase', now);
-        const from = far(h, l);
-        if (from > HUNT.circle + 2.5) this.set(h, this.go(h, g, 2.4, now, dt, (p) => far(p, l) > HUNT.circle + 1) ? 'stalk' : 'idle', now);
-        else if (from < HUNT.circle + 1) { const p = { x: h.x - sin(toward(h, l)) * 2 * dt, z: h.z - cos(toward(h, l)) * 2 * dt }; if (mayStand(p.x, p.z)) Object.assign(h, p); this.set(h, 'retreat', now); this.face(h, g, dt); }
+        const from = far(h, l), r = l.r ?? HUNT.circle;
+        if (from > r + 2.5) this.set(h, this.go(h, g, 2.4, now, dt, (p) => far(p, l) > r + 1) ? 'stalk' : 'idle', now);
+        else if (from < r + 1) { const p = { x: h.x - sin(toward(h, l)) * 2 * dt, z: h.z - cos(toward(h, l)) * 2 * dt }; if (mayStand(p.x, p.z)) Object.assign(h, p); this.set(h, 'retreat', now); this.face(h, g, dt); }
         else { this.set(h, 'idle', now); this.face(h, g, dt); }
         return;
       }
@@ -308,7 +340,7 @@ export class HunterDirector {
         this.set(h, 'idle', now);
         return;
       case 'charge':
-        if (d < BEAR.reach && clear(h, g!)) return this.woken(g!.id, now, out);
+        if (d < BEAR.reach && clear(h, g!)) return this.woken(g!, now, out);
         if (now > h.until || far(g!, DEN) > DEN.leash + 1 || !this.go(h, g!, BEAR.charge, now, dt, home)) { h.restUntil = now + 8000; return escape(); }
     }
   }

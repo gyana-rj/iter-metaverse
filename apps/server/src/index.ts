@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ANIM, CAMP, CARRY_SPEED, ClientMessage, FUTSAL_RANGE, MATCH_MIN_MS, MAX_Y, PITCH, REACH, SCOOTER, SHOPS, SPRINT_SPEED, START, TICK_HZ, TO_CAMPUS, TO_WOODS, TRAVEL, WOODS_SPRINT, ZONES,
   MOST_BLOCKS, HOURS, atCamp, atCounter, atCrossing, atStart, canMount, canWear, gridSpot, hourText, inFeeHall, isOpen, itemOf, inWoods, isBlocked, istDay, istWeek, inYard, mayScare, onPitch, onRoad, woodsHeight,
-  istStart, BUS_STOP, boarding, fromBus, parkedPose, type ClientMessage as Client, type ClockState, type Counts, type Feat, type Goods, type Notice, type ItemId, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
+  GUARD, istStart, BUS_STOP, boarding, fromBus, parkedPose, type ClientMessage as Client, type ClockState, type Counts, type Danger, type Feat, type Power, type Goods, type Notice, type ItemId, type Pass, type PlayerInfo, type Report, type ServerMessage, type SnapRow,
 } from '@iter/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Buses } from './bus.ts';
@@ -16,6 +16,7 @@ import { Ice } from './ice.ts';
 import { HunterDirector, type Prey } from './hunter.ts';
 import { FutsalMatch } from './futsal.ts';
 import { GateCheck } from './gate.ts';
+import { Powers, spotBeside } from './guardian.ts';
 import { LightTheWay } from './lightTheWay.ts';
 import { Addresses, Limiter, clientAddress } from './limiter.ts';
 import { Moderation, REPORT_LINES, keyMatches } from './moderation.ts';
@@ -73,12 +74,14 @@ interface Player extends PlayerInfo {
   admin: boolean;
   /** Logged in with OWNER_KEY, whichever look they wear. Private; `guardian` is what others see. */
   owner: boolean;
+  /** The Guardian's longer stride on campus holds until then: a moment more than the powers do, so nobody is pulled back when a game begins. */
+  strideUntil: number;
   /** Who already took a momo from the plate they hold. */
   shared: Set<number>;
 }
 
 /** What the shops and the buses need from the server around a room. */
-interface Office { bank: Profiles; /** Campus time. */ hour: () => number; clock: () => ClockState; /** Real time. */ now: () => number; /** Puts a notice up, or says why not. */ post: (p: Player, text: string, poster?: true) => boolean }
+interface Office { bank: Profiles; powers: Powers; /** Campus time. */ hour: () => number; clock: () => ClockState; /** Real time. */ now: () => number; /** Puts a notice up, or says why not. */ post: (p: Player, text: string, poster?: true) => boolean }
 
 class Room {
   players = new Map<number, Player>();
@@ -96,6 +99,17 @@ class Room {
   private wildAt = 0;
   /** Whom the Watcher reached, and when they wake at the gate: the fog needs a moment to close. */
   private waking = new Map<number, number>();
+  /** Caught while the Guardian is near: when they are lost after all, and the Watcher if it was that. */
+  pins = new Map<number, { until: number; watcher?: [number, number, number] }>();
+  /** Saved a moment ago, so nothing hunts them until then. */
+  private safeUntil = new Map<number, number>();
+  /** When the Guardian's circle of light goes out. */
+  private glowUntil = 0;
+  private inDanger = '';
+  /** Called by the Guardian, and until when they may say yes. */
+  invited = new Map<number, number>();
+  /** Still to be given the Guardian's free momos: their hands may be full now. */
+  treats = new Set<number>();
   camp = new Camp();
   gate = new GateCheck();
   fees = new FeeHall();
@@ -130,7 +144,16 @@ class Room {
     const data = JSON.stringify(msg);
     for (const p of this.players.values()) if (to(p) && p.ws.readyState === p.ws.OPEN) p.ws.send(data);
   }
+  /** The Guardian, if here and allowed to use any power: not in a game, a race, a timed lap, or while Relic Rush runs. */
+  chief(): Player | undefined {
+    const p = [...this.players.values()].find((o) => o.guardian);
+    return p && !this.futsal.members.has(p.id) && !this.race.has(p.id) && !this.trials.riding.includes(p.id) && (p.woods || (this.rush.phase !== 'countdown' && this.rush.phase !== 'running')) ? p : undefined;
+  }
+  tellPowers(p: Player) { send(p.ws, { t: 'powers', ...this.office.powers.state(performance.now(), this.office.now()) }); }
   tick(now: number) {
+    const chief = this.chief();
+    if (chief) chief.strideUntil = now + 1500;
+    this.tickTreats();
     this.tickBuses(now);
     for (const { id, pass } of this.gate.tick(now, this.players)) {
       const p = this.players.get(id)!;
@@ -149,6 +172,7 @@ class Room {
     this.tickFutsal(now);
     this.tickRace(now);
     this.tickWoods(now);
+    this.tellDanger(now);
     // Voice is for people at the camp: walking away ends it.
     const gone = (this.voice?.ids ?? []).filter((id) => { const p = this.players.get(id); return !p || !atFire(p); }).map((id) => this.voice!.leave(id));
     if (this.camp.tick(now, this.players) || gone.length) this.tellCamp();
@@ -160,6 +184,131 @@ class Room {
       const rows = [...this.players.values()].filter((p) => p.woods === woods).map((p): SnapRow => [p.id, round(p.x), round(p.y), round(p.z), round(p.yaw), p.anim, p.riding ? 1 : 0]);
       if (rows.length) this.broadcast({ t: 'snap', time: Math.round(now), rows }, (p) => p.woods === woods);
     }
+  }
+  /** One free plate for everyone, as soon as their hands are free. */
+  private tickTreats() {
+    for (const id of this.treats) {
+      const p = this.players.get(id), held = p?.goods && itemOf(p.goods.item).kind;
+      if (p && (p.woods || p.playing || this.race.has(id) || this.counters.has(id) || held === 'food' || held === 'block')) continue;
+      this.treats.delete(id);
+      if (!p) continue;
+      this.give(p, { item: 'steamed', left: itemOf('steamed').left! });
+      send(p.ws, { t: 'info', message: 'Momos on the Guardian! Enjoy.' });
+    }
+  }
+  /** Does one of the Guardian's powers. The caller has checked who is asking. Returns why not, if it cannot be done. */
+  power(p: Player, act: Exclude<Power, 'say'>, id?: number): string | undefined {
+    const now = performance.now(), { powers } = this.office;
+    if (powers.left(act, now)) return 'Not ready yet';
+    if ((act === 'strike' || act === 'light') && !p.woods) return 'That works in The Woods';
+    if (act === 'go') {
+      const to = this.dangers(now).find((d) => d.id === id), h = this.hunt.hunter, at = to && spotBeside(to, h?.shown ? h : undefined);
+      if (!to) return 'They are safe now';
+      if (!at) return 'There is no safe place to stand near them';
+      this.moveTo(p, at.x, at.z, Math.atan2(to.x - at.x, to.z - at.z));
+    }
+    if (act === 'strike') {
+      this.broadcast({ t: 'strike', id: p.id, x: round(p.x), z: round(p.z) }, (o) => o.woods);
+      const { saved } = this.hunt.struck(p, this.guests(now), now), pinned = [...this.pins.keys()].filter((o) => { const q = this.players.get(o)!; return Math.hypot(q.x - p.x, q.z - p.z) <= GUARD.strike; });
+      for (const o of new Set([...pinned, ...(saved === undefined ? [] : [saved])])) this.save(o, p, now);
+    }
+    if (act === 'light') {
+      this.glowUntil = now + GUARD.lightMs;
+      this.broadcast({ t: 'glow', id: p.id, ms: GUARD.lightMs }, (o) => o.woods);
+    }
+    if (act === 'call') {
+      if (this.buses.seats.has(p.id) || onPitch(p.x, p.z) || inFeeHall(p.x, p.z)) return 'Stand somewhere with room for people first';
+      this.invited.clear();
+      for (const o of this.players.values()) if (o !== p && !this.futsal.members.has(o.id) && !this.race.has(o.id) && !this.trials.riding.includes(o.id)) {
+        this.invited.set(o.id, now + GUARD.inviteMs);
+        send(o.ws, { t: 'invite', name: p.name, woods: p.woods, ms: GUARD.inviteMs });
+      }
+    }
+    if (act === 'fireworks') {
+      if (p.woods) return 'Fireworks are for the campus';
+      this.broadcast({ t: 'fireworks', seed: Math.floor(Math.random() * 1e6) }, (o) => !o.woods);
+    }
+    powers.use(act, now);
+    this.tellPowers(p);
+    return undefined;
+  }
+  /** Off whatever they are on, and there. */
+  moveTo(p: Player, x: number, z: number, yaw: number) {
+    this.futsal.leave(p.id);
+    this.ride(p, false);
+    this.leaveBus(p);
+    if (leaveCamp(p)) this.tellCamp();
+    p.anim = ANIM.idle;
+    place(p, x, inWoods(x) ? woodsHeight(x, z) : 0, z, yaw);
+  }
+  /** Says yes to the Guardian's call. Returns why not, if they cannot come. */
+  come(p: Player): string | undefined {
+    const now = performance.now(), chief = this.chief(), until = this.invited.get(p.id) ?? 0;
+    this.invited.delete(p.id);
+    if (now > until) return 'That invitation is over';
+    const spots = Array.from({ length: 24 }, (_, i) => ({ x: chief ? chief.x + Math.sin(i * 2.4) * (2 + i * 0.12) : 0, z: chief ? chief.z + Math.cos(i * 2.4) * (2 + i * 0.12) : 0 }));
+    const at = chief && !this.buses.seats.has(chief.id) && spots.find(({ x, z }) => inWoods(x) === chief.woods && !isBlocked(x, z, chief.woods ? woodsHeight(x, z) : 0) && !onPitch(x, z) && !inFeeHall(x, z) && (p.pass || inYard(x, z)) && [...this.players.values()].every((o) => o === p || o.woods !== chief.woods || Math.hypot(o.x - x, o.z - z) > 0.8));
+    if (!at) return p.pass ? 'The Guardian is somewhere you cannot go now' : 'Show your ID card or gate pass at the Main Gate first';
+    this.moveTo(p, at.x, at.z, Math.atan2(chief.x - at.x, chief.z - at.z));
+    return undefined;
+  }
+  /** Everyone something is after, for the Guardian alone. */
+  private dangers(now: number): Danger[] {
+    const w = this.fear.watcher, h = this.hunt.danger, list = new Map<number, Danger['by']>();
+    if (h) list.set(h.id, h.by);
+    if (w?.close) list.set(w.target, 'watcher');
+    for (const [id, { watcher }] of this.pins) if (watcher) list.set(id, 'watcher');
+    return [...list].flatMap(([id, by]) => { const p = this.players.get(id), pin = this.pins.get(id); return p?.woods && !p.guardian ? [{ id, by, x: round(p.x), z: round(p.z), pinned: pin ? Math.max(1, Math.round(pin.until - now)) : 0 }] : []; });
+  }
+  private tellDanger(now: number) {
+    if (now < this.dangerAt) return;
+    this.dangerAt = now + WILD_EVERY;
+    const p = this.chief(), list = p ? this.dangers(now) : [], key = p ? `${p.id} ${JSON.stringify(list)}` : '';
+    if (p && key !== this.inDanger && (list.length || !this.inDanger.endsWith(' []'))) send(p.ws, { t: 'danger', list });
+    this.inDanger = key;
+  }
+  private dangerAt = 0;
+  /** Helped up, or freed from what was after them. */
+  private save(id: number, by: Player, now: number) {
+    const up = this.pins.delete(id);
+    if (!this.players.has(id)) return;
+    this.hunt.release(id, true, now);
+    this.safeUntil.set(id, now + GUARD.safeMs);
+    this.office.powers.count();
+    this.broadcast({ t: 'saved', id, by: by.id, up }, (o) => o.woods);
+    this.tellPowers(by);
+  }
+  /** Caught: carried out at once, or held for a moment if the Guardian is near enough to come. */
+  private caught(id: number, now: number, chief: Player | undefined, wake: (id: number) => void, watcher?: [number, number, number]) {
+    const p = this.players.get(id)!;
+    if (!chief?.woods || Math.hypot(chief.x - p.x, chief.z - p.z) > GUARD.near) return wake(id);
+    this.pins.set(id, { until: now + GUARD.pinMs, ...(watcher && { watcher }) });
+    if (leaveCamp(p)) this.tellCamp();
+    p.anim = ANIM.idle;
+    place(p, p.x, p.y, p.z, p.yaw); // whatever step was on its way no longer counts
+    this.broadcast({ t: 'pinned', id, ms: GUARD.pinMs }, (o) => o.woods);
+  }
+  private tickPins(now: number, chief: Player | undefined, wake: (id: number) => void) {
+    for (const [id, { until }] of this.pins) {
+      const p = this.players.get(id);
+      if (!p?.woods) { this.pins.delete(id); this.broadcast({ t: 'pinned', id, ms: 0 }, (o) => o.woods); continue; } // the hunter sees that they are gone
+      if (chief?.woods && Math.hypot(chief.x - p.x, chief.z - p.z) <= GUARD.reach) { this.save(id, chief, now); continue; }
+      if (now < until) continue;
+      this.pins.delete(id);
+      this.hunt.release(id, false, now);
+      this.broadcast({ t: 'pinned', id, ms: 0 }, (o) => o.woods && o.id !== id);
+      wake(id);
+    }
+    for (const [id, until] of this.safeUntil) if (now > until || !this.players.has(id)) this.safeUntil.delete(id);
+    if (this.glowUntil && (now > this.glowUntil || !chief?.woods)) { this.glowUntil = 0; const p = [...this.players.values()].find((o) => o.guardian); if (p) this.broadcast({ t: 'glow', id: p.id, ms: 0 }); }
+  }
+  /** The people in the woods as the animals see them. Nothing hunts the Guardian, whoever is being carried out, or anyone the Watcher has pinned. */
+  private guests(now: number): (Guest & Prey)[] {
+    const chief = this.chief(), here = (p: Player, r: number) => !!chief?.woods && Math.hypot(chief.x - p.x, chief.z - p.z) <= r;
+    return [...this.players.values()].filter((p) => p.woods && !this.waking.has(p.id) && !this.pins.get(p.id)?.watcher).map((p) => ({
+      id: p.id, x: p.x, z: p.z, gaze: p.gaze, lantern: p.lantern, calm: p.calm || !!p.guardian, busy: p.busy, speed: p.speed, torch: this.camp.brand(p.id), guarded: here(p, GUARD.near),
+      safe: now < this.glowUntil && here(p, GUARD.light) ? { x: chief!.x, z: chief!.z, r: GUARD.light } : this.safeUntil.has(p.id) ? { x: p.x, z: p.z, r: GUARD.light } : undefined,
+    }));
   }
   private tickBuses(now: number) {
     const { buses } = this, all = [...this.players.values()], onFoot = all.filter((p) => !p.woods && !buses.seats.has(p.id)), wasMoving = buses.moving;
@@ -328,7 +477,7 @@ class Room {
   }
   /** The only way to earn XP: the server saw it happen. */
   award(p: Player, feat: Feat, lapMs?: number) {
-    if (!this.profiles || !p.key) return;
+    if (!this.profiles || !p.key || p.guardian) return; // nothing earned with powers
     const now = Date.now(), { level, levelUp } = this.profiles.award(p.key, p, feat, now, lapMs);
     send(p.ws, { t: 'progress', progress: this.profiles.progress(p.key, now) });
     const coins = this.office.bank.challengeCoins(p.key, now);
@@ -351,6 +500,8 @@ class Room {
       if (p?.woods) place(p, TO_CAMPUS.x, 0, TO_CAMPUS.z, TO_CAMPUS.yaw);
     }
     const { changed, lit, timers, won } = this.light.tick(now, dt, people);
+    const chief = this.chief(), wake = (id: number) => { send(this.players.get(id)!.ws, { t: 'woken' }); this.waking.set(id, now + WAKE_MS); };
+    this.tickPins(now, chief, wake);
     if (!people.length) { this.hunt.tick(now, dt, [], [], false); this.fear.tick(now, dt, []); return; }
     for (const { id, ms } of timers) send(this.players.get(id)!.ws, { t: 'lighting', ms });
     if (lit.length) this.fear.lit();
@@ -358,13 +509,11 @@ class Room {
     if (changed) this.broadcast({ t: 'light', light: this.light.state(now) }, (p) => p.woods);
     this.wildlife.tick(now, dt, people);
     this.fear.herdNear = ({ x, z, gaze }) => this.wildlife.animals.some((a) => (a.kind === 'stag' || a.kind === 'doe') && Math.hypot(a.x - x, a.z - z) < 24 && Math.cos(Math.atan2(a.x - x, a.z - z) - gaze) > 0.6);
-    // Whoever is being carried out is left alone.
-    const guests = people.filter((p) => !this.waking.has(p.id)).map((p): Guest & Prey => ({ id: p.id, x: p.x, z: p.z, gaze: p.gaze, lantern: p.lantern, calm: p.calm, busy: p.busy, speed: p.speed, torch: this.camp.brand(p.id) }));
-    const wake = (id: number) => { send(this.players.get(id)!.ws, { t: 'woken' }); this.waking.set(id, now + WAKE_MS); };
-    const scares = this.fear.tick(now, dt, guests, !!this.hunt.hunter);
-    this.hunted(this.hunt.tick(now, dt, guests, this.light.lanterns.filter((l) => l.lit), !!this.fear.watcher), now, wake);
+    const guests = this.guests(now), was = this.fear.watcher && { ...this.fear.watcher };
+    const scares = this.fear.tick(now, dt, guests.filter((g) => !this.pins.has(g.id)), !!this.hunt.hunter);
+    this.hunted(this.hunt.tick(now, dt, guests, this.light.lanterns.filter((l) => l.lit), !!this.fear.watcher || [...this.pins.values()].some((p) => p.watcher)), now, chief, wake);
     for (const o of scares) {
-      if (o.e === 'woken') { wake(o.id); continue; }
+      if (o.e === 'woken') { this.caught(o.id, now, chief, wake, was ? [round(was.x), round(was.z), round(was.yaw)] : undefined); continue; }
       const to = new Set(o.to);
       if (o.e === 'hush') {
         this.wildlife.hush(now + o.ms + 12_000);
@@ -377,23 +526,24 @@ class Room {
     }
     if (now < this.wildAt) return;
     this.wildAt = now + WILD_EVERY;
-    const rows = this.wildlife.rows(), w = this.fear.watcher, watcher: [number, number, number] | null = w && [round(w.x), round(w.z), round(w.yaw)];
+    const rows = this.wildlife.rows(), w = this.fear.watcher, watcher = w ? [round(w.x), round(w.z), round(w.yaw)] as [number, number, number] : [...this.pins.values()].find((p) => p.watcher)?.watcher ?? null;
     // The Watcher is hidden from anyone at the camp; a hunter stops at its edge, and is seen from there.
     const hunter = this.hunt.row(now);
-    for (const p of people) send(p.ws, { t: 'wild', rows, watcher: p.calm || !mayScare(p.x, p.z) ? null : watcher, hunter: p.calm ? null : hunter });
+    for (const p of people) send(p.ws, { t: 'wild', rows, watcher: p.calm || !mayScare(p.x, p.z) ? null : watcher, hunter: p.calm && !p.guardian ? null : hunter });
   }
-  private hunted(events: ReturnType<HunterDirector['tick']>, now: number, wake: (id: number) => void) {
+  private hunted(events: ReturnType<HunterDirector['tick']>, now: number, chief: Player | undefined, wake: (id: number) => void) {
     for (const o of events) {
       if (o.e === 'howl') {
         const to = new Set(o.to);
         this.wildlife.hush(now + o.ms + 12_000);
         this.broadcast({ t: 'hush', ms: o.ms }, (p) => to.has(p.id));
-        this.broadcast({ t: 'hunt', e: 'howl', x: round(o.x), z: round(o.z) }, (p) => to.has(p.id));
+        this.broadcast({ t: 'hunt', e: 'howl', x: round(o.x), z: round(o.z) }, (p) => to.has(p.id) || (!!p.guardian && p.woods));
         continue;
       }
       const p = this.players.get(o.id);
       if (!p) continue; // left in the middle of it
       if (o.e === 'woken') wake(p.id);
+      if (o.e === 'pinned') this.caught(p.id, now, chief, wake);
       if (o.e === 'chase') send(p.ws, { t: 'hunt', e: 'chase', by: o.by });
       if (o.e === 'flinch') { this.camp.flared(p.id); this.tellCamp(); }
       if (o.e !== 'survived') continue;
@@ -410,7 +560,7 @@ class Room {
       if (now - p.cameAt < Math.min(60_000, ms)) continue;
       p.survivor = istDay(Date.now());
       this.broadcast({ t: 'survivor', id: p.id, day: p.survivor });
-      if (!this.profiles || !p.key) continue;
+      if (!this.profiles || !p.key || p.guardian) continue;
       this.award(p, 'light');
       const first = this.profiles.lit(p.key, ms, group);
       p.lights++;
@@ -448,7 +598,7 @@ class Room {
   }
   /** Feeds an accepted position to the lap clock. */
   lap(p: Player, now: number) {
-    const ev = this.trials.move(p, now);
+    const ev = this.trials.move(p, now, !p.guardian);
     if (!ev) return;
     if (ev.e === 'start') return send(p.ws, { t: 'lap', event: 'start', next: 0, ms: 0 });
     if (ev.e === 'void') return this.voidLap(p, ev.reason);
@@ -518,12 +668,12 @@ const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, 
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
-  const woods = inWoods(p.x), floor = woods ? woodsHeight(x, z) : 0;
-  if (y < floor - (woods ? 0.6 : 0) || y > floor + MAX_Y) return false;
+  const woods = inWoods(p.x), floor = woods ? woodsHeight(x, z) : 0, stride = !woods && performance.now() < p.strideUntil;
+  if (y < floor - (woods ? 0.6 : 0) || y > floor + MAX_Y + (stride ? GUARD.rise : 0)) return false;
   if (!p.pass && !inYard(x, z)) return false; // the yard is a rectangle, so no straight move cuts a corner
   const dist = Math.hypot(x - p.x, z - p.z);
   const road = onRoad(x, z, 1.2) || onRoad(p.x, p.z, 1.2);
-  if (!p.limits.travel.take(dist / (p.goods?.item === 'block' ? CARRY_SPEED : woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED : road ? SCOOTER.road : SCOOTER.grass))) return false;
+  if (!p.limits.travel.take(dist / (p.goods?.item === 'block' ? CARRY_SPEED : woods ? WOODS_SPRINT : !p.riding ? SPRINT_SPEED * (stride ? GUARD.run : 1) : road ? SCOOTER.road : SCOOTER.grass))) return false;
   if (p.riding && (onPitch(x, z) || inFeeHall(x, z))) return false;
   const steps = Math.max(1, Math.ceil(dist / 0.3));
   for (let i = 1; i <= steps; i++)
@@ -582,6 +732,8 @@ interface Options {
   ownerKey?: string;
   /** Bans and reports are kept here between restarts. */
   bansFile?: string;
+  /** How many people the Guardian saved, and the day of the last free momos. */
+  guardianFile?: string;
   reportsFile?: string;
   /** A header the host in front always writes itself, with the visitor's address. Leave it out when nothing is in front. */
   addressHeader?: string;
@@ -597,19 +749,19 @@ interface Options {
   onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, ownerKey, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, now: realNow = Date.now, devClock, onTick }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, ownerKey, guardianFile, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, now: realNow = Date.now, devClock, onTick }: Options = {}) {
   /** Set by hand while developing: the campus clock read `from` at real time `at`. What is saved by the day keeps to real time. */
   let warp: { from: number; at: number; speed: number } | undefined;
   const clock = (): ClockState => { const now = realNow(); return warp ? { now: warp.from + (now - warp.at) * warp.speed, speed: warp.speed } : { now, speed: 1 }; };
   const rooms = new Map<string, Room>();
   const saved = noticesFile ? loadNotices(noticesFile).slice(0, MAX_NOTICES) : [];
-  const mod = new Moderation(bansFile, reportsFile), addresses = new Addresses();
+  const mod = new Moderation(bansFile, reportsFile), addresses = new Addresses(), powers = new Powers(guardianFile);
   let nextId = Math.max(mod.lastId, ...saved.map((n) => n.id)) + 1;
   const profiles = new Profiles(profilesFile);
   const voice = !!turn || !!directVoice, letIn = (key: string, pass: Pass) => profiles.letIn(key, pass, Date.now()), main = new Room(MAIN_ROOM, timings, voice, letIn, office(), profiles);
   if (saved.length) main.notices = saved;
   rooms.set(MAIN_ROOM, main);
-  function office(): Office { return { bank: profiles, hour: () => clock().now, clock, now: realNow, post }; }
+  function office(): Office { return { bank: profiles, powers, hour: () => clock().now, clock, now: realNow, post }; }
   function maySay(p: Player, text: string): boolean {
     if (mod.silenced.has(p.who)) send(p.ws, { t: 'error', code: 'silenced', message: 'An admin has muted you' });
     else if (isAbusive(text)) send(p.ws, { t: 'error', code: 'words', message: `That ${NOT_ALLOWED}` });
@@ -658,6 +810,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     if (!!p.guardian === on) return;
     if (on) p.guardian = true; else delete p.guardian;
     p.room.broadcast({ t: 'guardian', id: p.id, on });
+    if (on) p.room.tellPowers(p);
   };
   const resign = (p: Player, message?: string) => {
     if (owner !== p) return;
@@ -760,7 +913,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const id = nextId++, came = back && spot === back; // whoever dropped out of the woods was inside already, even if midnight has passed
         const pass = openGate ? { card: 'college' as const } : came ? back.pass : key ? profiles.passOf(key, now) : undefined;
         player = {
-          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, owner: false, shared: new Set(), ws, room, seq: 0,
+          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, owner: false, strideUntil: 0, shared: new Set(), ws, room, seq: 0,
           x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, ...(pass && { pass }), ...(known.fees && { fees: true as const }), lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, nearFees: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
@@ -811,7 +964,39 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
       };
       // From a seat you can talk, wave, eat and look things up; the rest waits until you get off.
       if (room.buses.seats.has(p.id) && ['ride', 'race', 'futsal:join', 'buy', 'gate', 'fees', 'kick', 'camp'].includes(m.t) && !(m.t === 'ride' && !m.on)) return;
+      // Held on the ground: nothing but words until it is over.
+      if (room.pins.has(p.id) && !['chat', 'gaze', 'busy', 'mute', 'report', 'voice', 'signal'].includes(m.t)) return;
+      const powerless = () => {
+        if (!p.guardian) send(ws, { t: 'error', code: 'denied', message: 'Only the Guardian can do that' });
+        else if (room.chief() !== p) send(ws, { t: 'info', message: 'Powers are off during a game' });
+        else return false;
+        return true;
+      };
       switch (m.t) {
+        case 'power': {
+          if (powerless() || !p.limits.action.take()) return;
+          const no = (message: string) => send(ws, { t: 'info', message });
+          if (m.act !== 'momos') { const why = room.power(p, m.act, m.id); if (why) no(why); return; }
+          if (!powers.mayTreat(realNow())) return no('You gave everyone momos today. Again tomorrow.');
+          powers.treat(realNow());
+          for (const r of rooms.values()) for (const id of r.players.keys()) r.treats.add(id);
+          return room.tellPowers(p);
+        }
+        case 'announce': {
+          if (powerless()) return;
+          const now = performance.now();
+          if (powers.left('say', now)) return tooFast('One announcement a minute');
+          if (!maySay(p, m.text)) return;
+          powers.use('say', now);
+          for (const r of rooms.values()) r.broadcast({ t: 'announce', name: p.name, text: m.text });
+          return room.tellPowers(p);
+        }
+        case 'invited': {
+          if (!m.yes) return void room.invited.delete(p.id);
+          if (!room.invited.has(p.id) || !p.limits.teleport.take()) return;
+          const why = room.come(p);
+          return why ? send(ws, { t: 'info', message: why }) : undefined;
+        }
         case 'gate': {
           const pass: Pass = m.card === 'visitor' ? { card: 'visitor', reason: m.reason ?? 'other' } : { card: 'college' };
           if (room.gate.show(p, pass, performance.now())) room.broadcast({ t: 'gate', id: p.id, e: 'check', pass }, (o) => !o.woods);
@@ -1084,6 +1269,7 @@ if (import.meta.main) {
     reportsFile: process.env.REPORTS_FILE || fileURLToPath(new URL('../data/reports.json', import.meta.url)),
     adminKey: process.env.ADMIN_KEY,
     ownerKey: process.env.OWNER_KEY,
+    guardianFile: process.env.GUARDIAN_FILE || fileURLToPath(new URL('../data/guardian.json', import.meta.url)),
     turn: process.env.TURN_URLS && process.env.TURN_SECRET ? { urls: process.env.TURN_URLS.split(',').map((u) => u.trim()), secret: process.env.TURN_SECRET } : undefined,
     directVoice: process.argv.includes('--dev'), // only `pnpm dev` passes it
     devClock: process.argv.includes('--dev') && process.env.NODE_ENV !== 'production' && !process.env.RENDER,

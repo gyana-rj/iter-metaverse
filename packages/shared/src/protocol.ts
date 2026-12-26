@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { BusNo, BusRow, Seated } from './bus.ts';
 import { CAMP_ACTS, type CampDeed, type CampState } from './camp.ts';
 import { PASS_REASONS, type Pass, type PassReason } from './gate.ts';
+import { POWER_ACTS, type Danger, type Power } from './guardian.ts';
 import type { FeeLines } from './hall.ts';
 import type { ClockState } from './schedule.ts';
 import { SLOTS, type Board, type Look, type Progress } from './progress.ts';
@@ -84,6 +85,9 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('owner:pass'), pass: z.string().max(100) }),
   z.object({ t: z.literal('owner:out') }),
   z.object({ t: z.literal('owner:look'), on: z.boolean() }), // off: a normal student, without any powers
+  z.object({ t: z.literal('power'), act: z.enum(POWER_ACTS), /** Whom to go to. */ id: z.int().optional() }),
+  z.object({ t: z.literal('announce'), text: text(MAX_TEXT) }),
+  z.object({ t: z.literal('invited'), yes: z.boolean() }), // the answer to the Guardian's call
   // `id` is a notice for 'delete' and a player for everything else.
   z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
   z.object({ t: z.literal('camp'), act: z.enum(CAMP_ACTS), n: z.int().min(0).max(11).default(0) }),
@@ -212,6 +216,19 @@ export type ServerMessage =
   | { t: 'guardian'; id: number; on: boolean }
   /** Only to the owner: logged in or out, in which look, and a pass to keep for the next visit. */
   | { t: 'owner'; on: boolean; look: boolean; pass?: string; message?: string }
+  /** Only to the Guardian: time until each power is back, people saved so far, and whether today's momos are still to give. */
+  | { t: 'powers'; ready: Record<Power, number>; saved: number; momos: boolean }
+  /** Only to the Guardian: everyone who is being hunted now. */
+  | { t: 'danger'; list: Danger[] }
+  /** The staff hit the ground, or a circle of light burns around them for `ms`; 0 ends it. */
+  | { t: 'strike'; id: number; x: number; z: number }
+  | { t: 'glow'; id: number; ms: number }
+  /** Caught, with the Guardian near enough to help; 0 when that is over. */
+  | { t: 'pinned'; id: number; ms: number }
+  | { t: 'saved'; id: number; by: number; /** They were on the ground. */ up: boolean }
+  | { t: 'announce'; name: string; text: string }
+  | { t: 'invite'; name: string; woods: boolean; ms: number }
+  | { t: 'fireworks'; seed: number }
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }
   /** The codes in GOODBYE end the visit. */

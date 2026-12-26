@@ -1,7 +1,7 @@
 import { HUT, PINE_HALL, SCARES, TREES, WOODS_GATE, canLurk, inHall, lineDistance, mayScare, type Scare } from '@iter/shared';
 
 export type Phase = 'calm' | 'uneasy' | 'dread' | 'peak' | 'relief';
-export interface Guest { id: number; x: number; z: number; /** Way they look. */ gaze: number; lantern: boolean; /** Calm mode: nothing ever happens to them. */ calm: boolean }
+export interface Guest { id: number; x: number; z: number; /** Way they look. */ gaze: number; lantern: boolean; /** Calm mode: nothing ever happens to them. */ calm: boolean; /** In a circle where nobody can be caught. */ safe?: { x: number; z: number; r: number } | undefined }
 export const FEAR = {
   /** Nothing in the first part of a visit. */ quiet: 90_000,
   /** Least time between two events. */ gap: 25_000,
@@ -175,7 +175,7 @@ export class FearDirector {
     if (!w) return;
     const prey = brave.find((g) => g.id === w.target), looked = this.watched(w, brave);
     if (looked) w.seen = true;
-    if (!prey || !mayScare(prey.x, prey.z) || (now > w.until && (!looked || now > w.until + 15_000)) || (!w.close && w.seen && !looked)) { this.watcher = null; return; }
+    if (!prey || prey.safe || !mayScare(prey.x, prey.z) || (now > w.until && (!looked || now > w.until + 15_000)) || (!w.close && w.seen && !looked)) { this.watcher = null; return; }
     const d = hypot(prey.x - w.x, prey.z - w.z);
     if (w.close && d < FEAR.reach) {
       this.watcher = null;

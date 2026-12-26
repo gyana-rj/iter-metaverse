@@ -18,7 +18,7 @@ export class Trials {
   record: LapRecord | null = null;
   private runs = new Map<number, Run>();
 
-  move(p: { id: number; name: string; x: number; z: number; yaw: number }, now: number): TrialEvent | null {
+  move(p: { id: number; name: string; x: number; z: number; yaw: number }, now: number, counts = true): TrialEvent | null {
     const run = this.runs.get(p.id), here = atStart(p.x, p.z);
     if (!run) {
       if (here) this.arm(p.id, p);
@@ -50,7 +50,7 @@ export class Trials {
     run.splits.push(Math.round(ms));
     if (next < COURSE.length - 1) return { e: 'gate', next: next + 1, ms: Math.round(ms) };
     this.arm(p.id, p);
-    return { e: 'finish', ms: Math.round(ms), record: this.offer({ name: p.name, ms: Math.round(ms), ghost: run.ghost }) };
+    return { e: 'finish', ms: Math.round(ms), record: counts && this.offer({ name: p.name, ms: Math.round(ms), ghost: run.ghost }) };
   }
 
   /** A group race starts everyone's clock together. */
