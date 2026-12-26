@@ -35,4 +35,20 @@ export function wordFilter(list: string) {
   const always = make(lines.filter((l) => !l.startsWith('~'))), notNames = make(lines.filter((l) => l.startsWith('~')).map((l) => l.slice(1)));
   return (text: string, isName = false) => readings(text).some((r) => always.test(r) || (!isName && notNames.test(r)));
 }
+/** More letters that look Latin, only for the names below: in chat they are ordinary Greek and Cyrillic. */
+const DISGUISES: Record<string, string> = {
+  ԁ: 'd', д: 'd', ɗ: 'd', đ: 'd', ð: 'd', ɡ: 'g', ɢ: 'g', ѡ: 'w', ԝ: 'w', ω: 'w', ш: 'w', п: 'n', η: 'n', ո: 'n', г: 'r', я: 'r', и: 'n', ı: 'i', ɩ: 'i', ɪ: 'i', є: 'e', ε: 'e', ə: 'e', з: 'e', σ: 'o', ø: 'o', ө: 'o', ս: 'u', μ: 'u', ц: 'u',
+  ɑ: 'a', ᴀ: 'a', ᴅ: 'd', ᴍ: 'm', ɴ: 'n', ᴏ: 'o', ᴡ: 'w', ᴇ: 'e', ʀ: 'r', ᴜ: 'u', '€': 'e', '∂': 'd', '()': 'o',
+};
+/** Letters in black circles and squares, and the ones flags are made of. */
+const boxed = (s: string) => s.replace(/[\u{1F150}-\u{1F169}\u{1F170}-\u{1F189}\u{1F1E6}-\u{1F1FF}]/gu, (c) => { const n = c.codePointAt(0)!; return String.fromCharCode(97 + n - (n < 0x1f16a ? 0x1f150 : n < 0x1f18a ? 0x1f170 : 0x1f1e6)); });
+/** Everything that can be read as i becomes i, pairs that read as one letter become it, and repeats go. */
+const squint = (s: string) => s.replace(/vv/g, 'w').replace(/rn/g, 'm').replace(/cl/g, 'd').replace(/[lj]/g, 'i').replace(/([a-z])\1+/g, '$1');
+// Inside a word, or as the whole of several: "ad min" is a trick, "Prasad Mina" is a name. So are Padmini and badminton.
+const RESERVED = ['guardian', 'owner', 'admin'].map((w) => new RegExp(`${w === 'admin' ? '(?<![pb])' : ''}${w}|(?<= )${[...w].join(' *')}(?= )`));
+/** Names that would let someone pass for the Guardian or an admin. */
+export function isReserved(name: string): boolean {
+  const text = boxed(name).toLowerCase().normalize('NFKC').replace(/\(\)|./gu, (c) => DISGUISES[c] ?? c);
+  return readings(text).some((r) => RESERVED.some((w) => w.test(squint(r))));
+}
 export const isAbusive = wordFilter(readFileSync(new URL('../words.txt', import.meta.url), 'utf8'));

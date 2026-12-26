@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BARRIER, CHECK_MS } from '@iter/shared';
-import { type Caller, POSTS, beat, duty, isOpen, welcome } from '../src/gate/guards.ts';
+import { type Caller, POSTS, beat, duty, greeting, isOpen, welcome } from '../src/gate/guards.ts';
 
 const caller = (id: number, over: Partial<Caller> = {}): Caller => ({ id, x: BARRIER.x, z: BARRIER.z - 1, cleared: false, ...over });
 
@@ -25,6 +25,18 @@ test('the booms open for people with a card and look closed to whoever has to sh
   assert.ok(isOpen([passing], true));
   assert.ok(!isOpen([passing], false));
   assert.ok(!isOpen([caller(1)], false));
+});
+
+test('the Guardian is seen from 12 m by every guard, who salute, stand straight, and open the booms', () => {
+  const chief = caller(4, { cleared: true, guardian: true, x: BARRIER.x - 1, z: BARRIER.z - 11 });
+  POSTS.slice(0, 3).forEach((post, i) => {
+    const said = new Map<number, number>(), of = (now: number, ...more: Caller[]) => duty(post, i < 2 ? (i as 0 | 1) : null, [chief, ...more], now, said).what;
+    assert.deepEqual([of(0), of(3_000), of(4_000)], ['salute', 'salute', 'attention']);
+    if (!i) assert.equal(of(5_000, caller(6, { checkedAt: 4_500 })), 'check', 'a card in the hand is looked at first');
+  });
+  assert.ok(isOpen([chief], true) && !isOpen([{ ...chief, z: BARRIER.z - 13 }], true) && !isOpen([{ ...chief, guardian: false }], true));
+  assert.ok(!isOpen([chief], false), 'closed to whoever still has to show a card');
+  assert.deepEqual([300, 719, 720, 1019, 1020, 60].map(greeting), ['morning', 'morning', 'afternoon', 'afternoon', 'evening', 'evening'].map((w) => `Good ${w}, sir!`));
 });
 
 test('the walk along the closed road never jumps, and the welcome says the name', () => {

@@ -9,7 +9,7 @@ import { clap, clink, strum } from './camp/sound.ts';
 import { heardFee, heardLines } from './fees/state.ts';
 import { heardBite, heardCounter, heardGoods, heardIce } from './shops/state.ts';
 import { heardGate } from './gate/state.ts';
-import { myToken } from './identity.ts';
+import { keepOwnerPass, myToken, ownerPass } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
 import { banner, get, saveCourage, set, toast } from './store.ts';
@@ -53,6 +53,8 @@ let clockOffset = Infinity;
 let lineKey = 0;
 /** Kept in memory only, to stay an admin when the connection drops. */
 let adminKey = '';
+/** Logs the owner in again after a dropped connection, and next time too if this device is remembered. */
+let pass = ownerPass(), remember = false;
 let wanted = import.meta.env.DEV ? wantedClock(location.search) : undefined;
 
 export function send(m: ClientMessage) {
@@ -62,6 +64,26 @@ export function send(m: ClientMessage) {
 export function adminLogin(key: string) {
   adminKey = key;
   send({ t: 'admin:login', key });
+}
+
+export function ownerLogin(key: string, keep: boolean) {
+  remember = keep;
+  send({ t: 'owner:login', key });
+}
+export function forgetDevice() {
+  keepOwnerPass((pass = ''));
+  send({ t: 'owner:out' });
+}
+function heardOwner(m: Extract<ServerMessage, { t: 'owner' }>) {
+  const was = get().owner;
+  if (m.pass) { pass = m.pass; if (remember) keepOwnerPass(pass); }
+  if (!m.on) {
+    pass = ''; // so that two devices do not keep taking it from each other
+    if (!was) keepOwnerPass(''); // refused: too old, or the key has changed
+    if (!adminKey) set({ reports: null });
+  }
+  set({ owner: m.on ? { look: m.look } : null });
+  if (m.message) toast(m.message, 6000);
 }
 
 export function connect(profile: Profile) {
@@ -125,9 +147,10 @@ function handle(m: ServerMessage) {
       me.cleared = !!m.players.find((p) => p.id === m.id)?.pass;
       heardBusy();
       if (adminKey) send({ t: 'admin:login', key: adminKey });
+      if (pass) send({ t: 'owner:pass', pass });
       if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
       return set({
-        muteList: [], reports: null, slip: 'none', fees: { lines: [], busy: [], token: [] },
+        muteList: [], reports: null, owner: null, slip: 'none', fees: { lines: [], busy: [], token: [] },
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
@@ -224,7 +247,7 @@ function handle(m: ServerMessage) {
       return;
     case 'chat': {
       if (m.id !== s.myId) sfx.message();
-      set({ chat: [...s.chat, { key: bubble(m.id, m.text), id: m.id, name: m.name, text: m.text, camp: m.camp }].slice(-60) });
+      set({ chat: [...s.chat, { key: bubble(m.id, m.text), id: m.id, name: m.name, text: m.text, camp: m.camp, guardian: m.guardian }].slice(-60) });
       const b = bodyOf(m.id);
       if (b) b.talk = { from: performance.now(), to: performance.now() + Math.min(5000, 1000 + m.text.length * 45) };
       return;
@@ -304,6 +327,14 @@ function handle(m: ServerMessage) {
     }
     case 'info':
       return toast(m.message);
+    case 'guardian':
+      return set({ players: s.players.map((p) => {
+        if (p.id !== m.id) return p;
+        const { guardian: _, ...rest } = p;
+        return m.on ? { ...rest, guardian: true } : rest;
+      }) });
+    case 'owner':
+      return heardOwner(m);
     case 'reports':
       return set(m.all ? { reports: m.reports, toast: '' } : { reports: [...m.reports, ...(s.reports ?? [])] });
     case 'error':

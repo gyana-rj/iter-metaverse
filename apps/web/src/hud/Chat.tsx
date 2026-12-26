@@ -69,7 +69,7 @@ export function Chat() {
       <ul ref={list} aria-live="polite" className={`space-y-0.5 overflow-y-auto px-1 break-words select-text ${keyboard ? 'text-xs' : 'h-28 short:h-20'}`}>
         {!chat.length && <li className="opacity-70">{camp ? 'Only people at the camp see this.' : 'No messages yet.'} {touch ? 'Say hello.' : 'Press Enter to say hello.'}</li>}
         {/* Over a keyboard there is room for the last three, two lines each. */}
-        {(keyboard ? chat.slice(-3) : chat).map((l) => <li key={l.key} className={keyboard ? 'line-clamp-2' : ''}><Name id={l.id} name={l.name} className="text-marigold" /> {l.text}</li>)}
+        {(keyboard ? chat.slice(-3) : chat).map((l) => <li key={l.key} className={keyboard ? 'line-clamp-2' : ''}><Name id={l.id} name={l.name} guardian={l.guardian} className="text-marigold" /> {l.text}</li>)}
       </ul>
       {atCamp && !keyboard && <div role="group" aria-label="Reactions" className="mt-1.5 flex gap-1 px-1"><QuickReactions /></div>}
       <form onSubmit={submit} className={keyboard ? 'mt-1' : 'mt-1.5'}><input ref={field} onFocus={() => { setOpen(true); setTyping(true); }} onBlur={() => setTyping(false)} className="field !py-1.5" maxLength={MAX_TEXT} placeholder={camp ? 'Message to the camp' : 'Message'} aria-label="Chat message" enterKeyHint="send" autoComplete="off" /></form>

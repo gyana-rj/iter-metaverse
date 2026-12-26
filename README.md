@@ -131,6 +131,8 @@ E-Block, BH-3 to BH-6, BH-8 to BH-10, LH-1, LH-2, the cricket ground and the Bac
 
 Tap a name in chat, or "N online" at the top left and then a name. Everyone can **mute** a person for themselves and **report** them; neither is shown to that person.
 
+**The Guardian** is the one owner of the game, who logs in under "N online", Owner, with the key in `OWNER_KEY` (`openssl rand -hex 32`; see `.env.example`). Without it nobody can. The Guardian has the admin tools too, needs no card at the gate, and has a gold name with a badge. Admins get none of that. A newer login ends the older one. "Remember this device" keeps a signed pass in that browser for 30 days, never the key; it is useless in another browser, and a new `OWNER_KEY` cancels all of them. Nobody else can use Guardian, Owner or Admin in a name.
+
 **Admins** log in under "N online", Admin, with the key in the server's `ADMIN_KEY`. Without that setting there are no admins. Use a long random one (`openssl rand -hex 24`), and set it in the host's settings, not in a file here. An admin can also mute someone for everyone, remove them, ban them for 24 hours, delete notices, and read the reports. They keep the last 200, each with the last 20 chat lines.
 
 - Bans are stored under the same hash as player progress. There are no accounts, so someone who clears their browser data gets past a ban. To lift one early, stop the server, take its entry out of `bans.json` and start it again. Mutes for everyone end when the server restarts.

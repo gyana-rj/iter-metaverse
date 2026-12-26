@@ -1,6 +1,7 @@
 import { busNear } from '../bus/state.ts';
+import { campusNow } from '../clock.ts';
 import { crowd } from '../crowd/state.ts';
-import { BARRIER, GATE_FENCES } from '@iter/shared';
+import { BARRIER, GATE_FENCES, istMinute } from '@iter/shared';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -14,7 +15,7 @@ import { get } from '../store.ts';
 import { Sign } from '../world/Buildings.tsx';
 import { Loaded } from '../world/HeroGate.tsx';
 import { box, merge, tint } from '../world/geo.ts';
-import { type Duty, POSTS, beat, duty, gesture, isOpen } from './guards.ts';
+import { type Duty, POSTS, beat, duty, gesture, greeting, isOpen } from './guards.ts';
 import { GUARD_ID, callers, guardFor, guardHands, speak } from './state.ts';
 
 const URL = `${import.meta.env.BASE_URL}models/gate.glb`;
@@ -45,17 +46,18 @@ function Guard({ n }: { n: number }) {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), root = rig.root, side = n < 2 ? (n as 0 | 1) : null;
     let { what, to } = duty(body, side, callers(), now, mind.saluted);
     const bus = n < 2 ? busNear(body.x, body.z, 20) : undefined;
-    if (bus && what !== 'check') { what = n ? 'idle' : 'wave'; to = { id: 0, x: bus.pose.x, z: bus.pose.z, cleared: true }; } // one waves it through, the other watches
+    if (bus && what !== 'check' && !to?.guardian) { what = n ? 'idle' : 'wave'; to = { id: 0, x: bus.pose.x, z: bus.pose.z, cleared: true }; } // one waves it through, the other watches
     if (n === 3) {
       const b = beat(Date.now() / 1000);
       Object.assign(body, { x: b.x, yaw: b.yaw, anim: b.walking ? 1 : 0 });
     }
     // Turn on the spot to someone they are dealing with; otherwise only the head follows.
-    const facing = to && what !== 'idle' && what !== 'salute' && !body.anim ? Math.atan2(to.x - body.x, to.z - body.z) : n === 3 ? body.yaw : Math.PI;
+    const facing = to && what !== 'idle' && (what !== 'salute' || to.guardian) && !body.anim ? Math.atan2(to.x - body.x, to.z - body.z) : n === 3 ? body.yaw : Math.PI;
     root.rotation.y += angleDelta(root.rotation.y, facing) * (1 - Math.exp(-6 * dt));
     root.position.set(body.x, 0, body.z);
     root.scale.set(person.size[0], person.size[1], person.size[0]);
-    if (what === 'salute' && mind.what !== 'salute' && to?.id === get().myId && get().players.find((p) => p.id === to.id)?.fees) speak(n, 'Fees paid? Very good. Carry on!');
+    if (what === 'salute' && mind.what !== 'salute' && to?.guardian && n === guardFor(to.id)) speak(n, greeting(istMinute(campusNow() ?? Date.now())));
+    if (what === 'salute' && mind.what !== 'salute' && !to?.guardian && to?.id === get().myId && get().players.find((p) => p.id === to.id)?.fees) speak(n, 'Fees paid? Very good. Carry on!');
     if (what !== mind.what) Object.assign(mind, { what, since: now, from: mind.shown });
     let pose = { ...step(mind.motion, body, 40 + n * 3, dt, now), ...gesture(what, now / 1000) };
     const want = to ? Math.max(-1.2, Math.min(1.2, angleDelta(root.rotation.y, Math.atan2(to.x - body.x, to.z - body.z)))) : 0;

@@ -25,7 +25,7 @@ export function heardGate({ id, e, pass }: Extract<ServerMessage, { t: 'gate' }>
   me.cleared = true;
   if (s.modal === 'pass') set({ modal: 'none' });
   const who = s.players.find((p) => p.id === id)!;
-  speak(guardFor(id), welcome(who.name, pass.card === 'visitor', id, who.fees));
+  if (!who.guardian) speak(guardFor(id), welcome(who.name, pass.card === 'visitor', id, who.fees));
 }
 
 /** Everyone the guards can see. */
@@ -33,7 +33,7 @@ export function callers(): Caller[] {
   const { players, myId } = get();
   return players.flatMap((p) => {
     const b = p.id === myId ? me : remotes.get(p.id);
-    return b && !p.woods && b.y > -50 ? [{ id: p.id, x: b.x, z: b.z, cleared: !!p.pass, checkedAt: checkedAt.get(p.id), inAt: inAt.get(p.id) }] : [];
+    return b && !p.woods && b.y > -50 ? [{ id: p.id, x: b.x, z: b.z, cleared: !!p.pass, checkedAt: checkedAt.get(p.id), inAt: inAt.get(p.id), guardian: !!p.guardian }] : [];
   });
 }
 

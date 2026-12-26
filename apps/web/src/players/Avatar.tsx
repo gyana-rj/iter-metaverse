@@ -193,7 +193,7 @@ export function Student({ outfit, body, children }: StudentProps) {
 
 export interface AvatarProps { info: PlayerInfo; body: Body }
 
-export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look, survivor }, body }: AvatarProps) {
+export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, level, look, survivor, guardian }, body }: AvatarProps) {
   const speaks = useStore((s) => s.voice.speaking.includes(id));
   const burst = useRef<THREE.Mesh>(null), outfit = useMemo(() => ({ id, color, hair, skin, look }), [id, color, hair, skin, look]);
   useFrame(() => {
@@ -208,13 +208,14 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
   return (
     <Student outfit={outfit} body={body}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
-      <Nameplate name={survivor === istDay(campusNow() ?? Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} mine={body === me} body={body} speaks={speaks} />
+      <Nameplate name={survivor === istDay(campusNow() ?? Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} guardian={!!guardian} mine={body === me} body={body} speaks={speaks} />
       <Bubble id={id} body={body} />
       <Reaction id={id} />
     </Student>
   );
 }
 
+const GOLD = '#ffd76a';
 const TAG_HEIGHT = 0.42, TAG_MIN_PX = 28, TAG_FAR = 45, TAG_FOOT = 2, SAT = 0.5, FULL = 3, ARRANGE_EVERY = 0.15;
 const at = new THREE.Vector3(), BOTTOM = new THREE.Vector2(0.5, 0);
 
@@ -241,10 +242,10 @@ function arrange(camera: THREE.Camera, size: { width: number; height: number }) 
 }
 
 /** Grows with distance so it never drops below TAG_MIN_PX tall, up to TAG_FAR metres away. */
-function Nameplate({ name, tag, color, mine, body, speaks }: { name: string; tag: string; color?: string | undefined; mine: boolean; body: Body; /** In voice, right now. */ speaks: boolean }) {
+function Nameplate({ name, tag, color, guardian, mine, body, speaks }: { name: string; guardian: boolean; tag: string; color?: string | undefined; mine: boolean; body: Body; /** In voice, right now. */ speaks: boolean }) {
   const ref = useRef<THREE.Sprite>(null), plate = useRef<Plate>(null);
   const [full, setFull] = useState(mine);
-  const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: speaks ? 'rgba(22,120,62,0.96)' : 'rgba(8,14,28,0.92)', ...(speaks && { border: '#7dffa8' }), ...(color && { fg: color }) }), [name, tag, color, full, speaks]);
+  const label = useMemo(() => makeLabel(name, { ...(full && { sub: tag }), bg: speaks ? 'rgba(22,120,62,0.96)' : 'rgba(8,14,28,0.92)', ...(color && { fg: color }), ...(guardian && { sub: full ? `GUARDIAN · ${tag}` : 'GUARDIAN', fg: GOLD, border: GOLD }), ...(speaks && { border: '#7dffa8' }) }), [name, tag, color, full, speaks, guardian]);
   useEffect(() => () => label.texture.dispose(), [label]);
   useEffect(() => {
     const p: Plate = { sprite: ref.current!, mine, foot: TAG_FOOT, away: 0, h: TAG_HEIGHT, aspect: 1, lift: 0, hidden: false, full: setFull };
@@ -259,7 +260,7 @@ function Nameplate({ name, tag, color, mine, body, speaks }: { name: string; tag
     const metresPerPx = (2 * Math.min(TAG_FAR, p.away) * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / size.height;
     // Without its second line a tag is only as tall as the name.
     // From a seat everyone is close, so tags are all small, and your own is not needed.
-    const h = (me.seat === undefined && !me.bus ? Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) : TAG_MIN_PX * metresPerPx) * (full ? 1 : 0.7), foot = TAG_FOOT - (body.seat === undefined && !body.bus ? 0 : SAT);
+    const h = (me.seat === undefined && !me.bus ? Math.max(TAG_HEIGHT, TAG_MIN_PX * metresPerPx) : TAG_MIN_PX * metresPerPx) * (full || guardian ? 1 : 0.7), foot = TAG_FOOT - (body.seat === undefined && !body.bus ? 0 : SAT);
     Object.assign(p, { h, foot, aspect: label.aspect });
     sprite.scale.set(h * label.aspect, h, 1);
     if (Math.abs(clock.elapsedTime - arranged) > ARRANGE_EVERY) { arranged = clock.elapsedTime; arrange(camera, size); }

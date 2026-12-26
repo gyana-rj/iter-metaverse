@@ -20,13 +20,14 @@ import { LightTheWay } from './lightTheWay.ts';
 import { Addresses, Limiter, clientAddress } from './limiter.ts';
 import { Moderation, REPORT_LINES, keyMatches } from './moderation.ts';
 import { loadNotices, saveNotices } from './notices.ts';
+import { makePass, passHolds } from './owner.ts';
 import { Profiles, hashToken } from './profiles.ts';
 import { GroupRace } from './race.ts';
 import { RUSH_TIMINGS, RelicRush } from './relicRush.ts';
 import { serveFolder } from './static.ts';
 import { Trials } from './trial.ts';
 import { type Turn, VOICE_BAR_MS, Voice, relayOnly, turnServer } from './voice.ts';
-import { isAbusive } from './words.ts';
+import { isAbusive, isReserved } from './words.ts';
 import { Wildlife } from './wildlife.ts';
 
 const MAX_PLAYERS = 60;
@@ -70,6 +71,8 @@ interface Player extends PlayerInfo {
   /** Names this person for moderation: the key, or `#id` without one. Private too. */
   who: string;
   admin: boolean;
+  /** Logged in with OWNER_KEY, whichever look they wear. Private; `guardian` is what others see. */
+  owner: boolean;
   /** Who already took a momo from the plate they hold. */
   shared: Set<number>;
 }
@@ -511,7 +514,7 @@ class Room {
 const atFire = (p: Player) => p.woods && atCamp(p);
 const round = (n: number) => Math.round(n * 100) / 100;
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass, fees, goods }: Player, to: Player): PlayerInfo => ({ ...(goods && { goods }), id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }), ...(fees && { fees }) });
+const publicInfo = ({ id, name, badge, hostel, color, hair, skin, x, y, z, yaw, anim, riding, level, look, woods, lantern, survivor, pass, fees, goods, guardian }: Player, to: Player): PlayerInfo => ({ ...(goods && { goods }), ...(guardian && { guardian }), id, name, badge, hostel, color, hair, skin, ...(woods === to.woods ? { x, y, z } : { x: 0, y: 0, z: 0 }), yaw, anim, riding, level, look, ...(survivor && { survivor }), woods, lantern, ...(pass && { pass }), ...(fees && { fees }) });
 
 /** Speed and wall check. The radius is smaller than the client's so rounded corners are not rejected. */
 function legalMove(p: Player, x: number, y: number, z: number): boolean {
@@ -575,6 +578,8 @@ interface Options {
   profilesFile?: string;
   /** Lets its holder moderate. Without it nobody is an admin. */
   adminKey?: string;
+  /** Makes its holder the Guardian. Without it nobody can be. */
+  ownerKey?: string;
   /** Bans and reports are kept here between restarts. */
   bansFile?: string;
   reportsFile?: string;
@@ -592,7 +597,7 @@ interface Options {
   onTick?: (ms: number) => void;
 }
 
-export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, now: realNow = Date.now, devClock, onTick }: Options = {}) {
+export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteUrl, noticesFile, profilesFile, adminKey, ownerKey, bansFile, reportsFile, addressHeader, turn, directVoice, openGate, now: realNow = Date.now, devClock, onTick }: Options = {}) {
   /** Set by hand while developing: the campus clock read `from` at real time `at`. What is saved by the day keeps to real time. */
   let warp: { from: number; at: number; speed: number } | undefined;
   const clock = (): ClockState => { const now = realNow(); return warp ? { now: warp.from + (now - warp.at) * warp.speed, speed: warp.speed } : { now, speed: 1 }; };
@@ -623,6 +628,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
   const drop = (p: Player) => {
     const { room, id, key, who, woods, x, y, z, yaw, pass } = p;
     if (!room.players.delete(id)) return;
+    if (owner === p) owner = undefined;
     const now = Date.now();
     for (const [k, { until }] of room.lostInWoods) if (until < now) room.lostInWoods.delete(k);
     const seat = room.camp.seatOf(id);
@@ -645,15 +651,40 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
     drop(p);
     p.ws.close();
   };
+  /** The one Guardian there can be, and whether they last chose the Guardian look, which outlives a dropped connection. */
+  let owner: Player | undefined, grand = true;
+  const isAdmin = (p: Player) => p.admin || p.owner;
+  const show = (p: Player, on: boolean) => {
+    if (!!p.guardian === on) return;
+    if (on) p.guardian = true; else delete p.guardian;
+    p.room.broadcast({ t: 'guardian', id: p.id, on });
+  };
+  const resign = (p: Player, message?: string) => {
+    if (owner !== p) return;
+    owner = undefined;
+    p.owner = false;
+    show(p, false);
+    send(p.ws, { t: 'owner', on: false, look: false, ...(message && { message }) });
+  };
+  const crown = (p: Player) => {
+    if (owner && owner !== p) resign(owner, 'You logged in as the Guardian somewhere else');
+    owner = p;
+    p.owner = true;
+    show(p, grand);
+    // For this visit only, and not remembered: the next one without a login shows a card like everyone else.
+    if (!p.pass) { p.pass = { card: 'college' }; p.room.broadcast({ t: 'gate', id: p.id, e: 'in', pass: p.pass }); }
+    send(p.ws, { t: 'owner', on: true, look: grand, ...(p.key && { pass: makePass(ownerKey!, p.key, realNow()) }) });
+    send(p.ws, { t: 'reports', reports: mod.list(), all: true });
+  };
   const everyone = () => [...rooms.values()].flatMap((r) => [...r.players.values()]);
   /** Tells `p` which of the people here they have muted for themselves. */
   const tellMuted = (p: Player) => send(p.ws, { t: 'muted', ids: [...p.room.players.values()].filter((o) => mod.ignores(p.who, o.who)).map((o) => o.id) });
   /** Everyone still in voice hangs up on whoever is no longer listed. */
   const cutVoice = ({ room, id }: Player) => { if (room.voice?.leave(id)) room.tellCamp(); };
-  const tellAdmins = (report: Report) => { for (const o of everyone()) if (o.admin) send(o.ws, { t: 'reports', reports: [report], all: false }); };
+  const tellAdmins = (report: Report) => { for (const o of everyone()) if (isAdmin(o)) send(o.ws, { t: 'reports', reports: [report], all: false }); };
   const moderate = (p: Player, { act, id }: Extract<Client, { t: 'admin' }>) => {
     const { room } = p, done = (message: string) => send(p.ws, { t: 'info', message });
-    if (!p.admin) return send(p.ws, { t: 'error', code: 'denied', message: 'Only an admin can do that' });
+    if (!isAdmin(p)) return send(p.ws, { t: 'error', code: 'denied', message: 'Only an admin can do that' });
     if (act === 'delete') {
       room.notices = room.notices.filter((n) => n.id !== id);
       if (noticesFile && room.name === MAIN_ROOM) saveNotices(noticesFile, room.notices);
@@ -712,6 +743,8 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         if (m.t !== 'join') return;
         if (!addresses.join(ip)) return send(ws, { t: 'error', code: 'rate', message: 'Too many people are joining from your network. Try again in a minute.' });
         if (isAbusive(m.name, true)) return send(ws, { t: 'error', code: 'name', message: `That name ${NOT_ALLOWED}` });
+        // The badge is free text to a changed client.
+        if (isReserved(m.name) || isReserved(m.badge)) return send(ws, { t: 'error', code: 'name', message: 'Guardian, Owner and Admin cannot be used in a name' });
         const key = m.token && hashToken(m.token), now = Date.now();
         if (key && mod.banned(key, now)) return send(ws, { t: 'error', code: 'banned', message: 'You are banned for now. Bans last 24 hours.' });
         let room = rooms.get(m.room);
@@ -727,7 +760,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
         const id = nextId++, came = back && spot === back; // whoever dropped out of the woods was inside already, even if midnight has passed
         const pass = openGate ? { card: 'college' as const } : came ? back.pass : key ? profiles.passOf(key, now) : undefined;
         player = {
-          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, shared: new Set(), ws, room, seq: 0,
+          id, name: m.name, badge: m.badge, hostel: known.hostel, color: m.color, hair: m.hair, skin: m.skin, level: known.level, look: known.look, key, who: key ?? `#${id}`, admin: false, owner: false, shared: new Set(), ws, room, seq: 0,
           x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw, woods: inWoods(spot.x), lantern: true, anim: 0, riding: false, survivor: known.survivor, ...(pass && { pass }), ...(known.fees && { fees: true as const }), lights: known.lights, gaze: spot.yaw, calm: true, busy: false, speed: 0, wasAt: [spot.x, spot.z], cameAt: performance.now(), nearPitch: false, nearFees: false, playing: false,
           limits: {
             chat: new Limiter(5, 10_000), notice: new Limiter(1, 15_000), emote: new Limiter(4, 2_000), teleport: new Limiter(5, 5_000),
@@ -860,7 +893,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (!maySay(p, m.text)) return;
           room.camp.told(p.id);
           room.recent = [...room.recent, { id: p.id, who: p.who, name: p.name, text: m.text }].slice(-REPORT_LINES);
-          return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text, camp: m.camp }, (o) => (!m.camp || atFire(o)) && !mod.ignores(o.who, p.who));
+          return room.broadcast({ t: 'chat', id: p.id, name: p.name, text: m.text, camp: m.camp, ...(p.guardian && { guardian: true as const }) }, (o) => (!m.camp || atFire(o)) && !mod.ignores(o.who, p.who));
         case 'teleport': {
           const next = m.zoneId === BUS_STOP ? boarding(clock().now) : undefined, bus = next !== undefined && parkedPose(next);
           const zone = bus ? { ...fromBus(bus, 6.6, 3), yaw: bus.yaw - 0.72 } : TRAVEL.find((z) => z.id === m.zoneId);
@@ -897,7 +930,7 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (p.limits.kick.take()) room.futsal.kick(p.id, m.power, performance.now());
           return;
         case 'ride':
-          if (!p.limits.action.take() || (m.on && (!canMount(p.x, p.z) || mustShow()))) return;
+          if (!p.limits.action.take() || (m.on && (!(canMount(p.x, p.z) || (p.guardian && inYard(p.x, p.z))) || mustShow()))) return;
           if (m.on && !p.riding && room.buses.moving) send(ws, { t: 'info', message: RIDE_CARE });
           room.ride(p, m.on);
           return;
@@ -958,6 +991,23 @@ export function startServer({ port = 8787, timings = RUSH_TIMINGS, webDir, siteU
           if (!keyMatches(m.key, adminKey)) return send(ws, { t: 'error', code: 'denied', message: 'That key is not right' });
           p.admin = true;
           return send(ws, { t: 'reports', reports: mod.list(), all: true });
+        case 'owner:login':
+          if (!addresses.adminTry(ip)) return tooFast('Too many tries. Wait a minute.');
+          if (!keyMatches(m.key, ownerKey)) return send(ws, { t: 'error', code: 'denied', message: 'That key is not right' });
+          grand = true;
+          return crown(p);
+        case 'owner:pass':
+          // Only wrong ones count as tries, so coming back often is no trouble.
+          if (passHolds(m.pass, ownerKey, p.key, realNow())) return p.owner ? undefined : crown(p);
+          if (!addresses.adminTry(ip)) return tooFast('Too many tries. Wait a minute.');
+          return send(ws, { t: 'owner', on: false, look: false, message: 'Log in as the owner again on this device' });
+        case 'owner:out':
+          return resign(p);
+        case 'owner:look':
+          if (!p.owner) return send(ws, { t: 'error', code: 'denied', message: 'Only the Guardian can do that' });
+          grand = m.on;
+          show(p, m.on);
+          return send(ws, { t: 'owner', on: true, look: m.on });
         case 'admin':
           return moderate(p, m);
         case 'clock': {
@@ -1033,6 +1083,7 @@ if (import.meta.main) {
     bansFile: process.env.BANS_FILE || fileURLToPath(new URL('../data/bans.json', import.meta.url)),
     reportsFile: process.env.REPORTS_FILE || fileURLToPath(new URL('../data/reports.json', import.meta.url)),
     adminKey: process.env.ADMIN_KEY,
+    ownerKey: process.env.OWNER_KEY,
     turn: process.env.TURN_URLS && process.env.TURN_SECRET ? { urls: process.env.TURN_URLS.split(',').map((u) => u.trim()), secret: process.env.TURN_SECRET } : undefined,
     directVoice: process.argv.includes('--dev'), // only `pnpm dev` passes it
     devClock: process.argv.includes('--dev') && process.env.NODE_ENV !== 'production' && !process.env.RENDER,

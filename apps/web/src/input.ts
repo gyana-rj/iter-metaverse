@@ -1,4 +1,4 @@
-import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, nearFire, nearSpot, atBarrier, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
+import { CHORDS, KICK_CHARGE, REACTIONS, atCamp, freeSeat, WOODPILE, inYard, nearFire, nearSpot, atBarrier, LEADERBOARD, NOTICEBOARD, atStart, canMount, onPitch, type EmoteId } from '@iter/shared';
 import { talk } from './voice.ts';
 import { beside } from './camp/state.ts';
 import { busActions } from './bus/ride.ts';
@@ -126,7 +126,7 @@ export function updateActions() {
   if (me.riding) list.push('dismount');
   else if (pitch && !inMatch()) list.push('futsal');
   else if (Math.min(toBoard, toRanks) < 4.5) list.push(toRanks < toBoard ? 'ranks' : 'board');
-  else if (canMount(me.x, me.z)) list.push('ride');
+  else if (canMount(me.x, me.z) || (s.owner?.look && me.cleared && !s.woods && inYard(me.x, me.z))) list.push('ride');
   if (start && !racing && (s.race.phase === 'idle' || s.race.phase === 'lobby')) list.push('race');
   if (start && me.riding && s.best && s.record) list.push(`ghost-${s.ghost}`);
   const near = s.woods && atCamp(me);

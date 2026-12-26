@@ -79,6 +79,11 @@ export const ClientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('mute'), id: z.int(), on: z.boolean() }),
   z.object({ t: z.literal('report'), id: z.int() }),
   z.object({ t: z.literal('admin:login'), key: z.string().min(1).max(200) }),
+  // The key is only ever sent in this message. The answer holds a pass that logs this browser in again.
+  z.object({ t: z.literal('owner:login'), key: z.string().min(1).max(200) }),
+  z.object({ t: z.literal('owner:pass'), pass: z.string().max(100) }),
+  z.object({ t: z.literal('owner:out') }),
+  z.object({ t: z.literal('owner:look'), on: z.boolean() }), // off: a normal student, without any powers
   // `id` is a notice for 'delete' and a player for everything else.
   z.object({ t: z.literal('admin'), act: z.enum(ADMIN_ACTS), id: z.int() }),
   z.object({ t: z.literal('camp'), act: z.enum(CAMP_ACTS), n: z.int().min(0).max(11).default(0) }),
@@ -96,7 +101,7 @@ export const ClientMessage = z.discriminatedUnion('t', [
 ]);
 export type ClientMessage = z.input<typeof ClientMessage>;
 
-export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean; /** Shown at the gate today. Without one they may not leave the yard. */ pass?: Pass; /** Has a receipt from the Fee Counter for this academic session. */ fees?: true; /** In their hands, from one of the shops. */ goods?: Goods }
+export interface PlayerInfo extends Profile { id: number; x: number; y: number; z: number; yaw: number; anim: number; riding: boolean; level: number; look: Look; /** The day (istDay) on which they lit all five lanterns, for the word beside the name. */ survivor?: number; /** In The Woods. Someone in the other place has no position here: x, y and z are 0. */ woods: boolean; lantern: boolean; /** Shown at the gate today. Without one they may not leave the yard. */ pass?: Pass; /** Has a receipt from the Fee Counter for this academic session. */ fees?: true; /** In their hands, from one of the shops. */ goods?: Goods; /** The owner of the game, in their Guardian look. */ guardian?: true }
 export interface IceServer { urls: string[]; username: string; credential: string }
 export type Signal = Pick<Extract<z.output<typeof ClientMessage>, { t: 'signal' }>, 'sdp' | 'ice'>;
 export interface Notice { id: number; author: string; badge: string; text: string; at: number; /** Printed at GAYATRI. */ poster?: true }
@@ -178,7 +183,7 @@ export type ServerMessage =
   | { t: 'lighting'; ms: number }
   | { t: 'survivor'; id: number; day: number }
   | { t: 'emote'; id: number; emote: EmoteId }
-  | { t: 'chat'; id: number; name: string; text: string; camp: boolean }
+  | { t: 'chat'; id: number; name: string; text: string; camp: boolean; guardian?: true }
   | { t: 'notices'; notices: Notice[] }
   | { t: 'rush'; rush: RushState }
   | { t: 'rush:pickup'; relicId: number; playerId: number; relic: Relic; scores: Score[] }
@@ -203,6 +208,10 @@ export type ServerMessage =
   | { t: 'voice'; servers: IceServer[]; relay: boolean }
   | ({ t: 'signal'; from: number } & Signal)
   | { t: 'info'; message: string }
+  /** Someone put the Guardian look on or took it off. */
+  | { t: 'guardian'; id: number; on: boolean }
+  /** Only to the owner: logged in or out, in which look, and a pass to keep for the next visit. */
+  | { t: 'owner'; on: boolean; look: boolean; pass?: string; message?: string }
   /** Admins only: the whole list after logging in, then new reports one at a time. */
   | { t: 'reports'; reports: Report[]; all: boolean }
   /** The codes in GOODBYE end the visit. */

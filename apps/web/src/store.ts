@@ -4,7 +4,7 @@ import { type BestLap, loadBest } from './laps.ts';
 import { type Channel, type LEVELS, readLevels } from './levels.ts';
 
 /** UI and low-rate state only. Anything that changes every frame lives in `me` and `remotes` (net.ts). */
-export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean }
+export interface ChatLine { key: number; id: number; name: string; text: string; camp: boolean; guardian?: true | undefined }
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'bus-on' | 'bus-off' | 'bus-seat' | 'shop' | 'bite' | 'take' | 'read' | 'away' | 'ice-down' | 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
@@ -86,6 +86,8 @@ interface State {
   muteList: number[];
   /** Null unless you are an admin. */
   reports: Report[] | null;
+  /** Null unless you are the owner. `look` is false while you play as a normal student. */
+  owner: { look: boolean } | null;
   actions: Action[];
   toast: string;
 }
@@ -160,6 +162,7 @@ export const useStore = create<State>(() => ({
   person: null,
   muteList: [],
   reports: null,
+  owner: null,
   actions: [],
   toast: '',
 }));
