@@ -1,9 +1,10 @@
-import { ANIM, CARRY_SPEED, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inFeeHall, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
+import { ANIM, CARRY_SPEED, GUARD, HUT, OPEN_LEAF, fromBackGate, PITCH, SPRINT_SPEED, STEP_HEIGHT, WALK_SPEED, WOODS_SPRINT, WOODS_WALK, YARD, drive, groundAt, hitsCeiling, inFeeHall, inWoods, isBlocked, moveWithCollision, woodsHeight } from '@iter/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { eyeAt, seatPlace } from '../bus/state.ts';
 import { selfWalk } from '../fees/self.ts';
+import { powersOn } from '../guardian/state.ts';
 import { readInput, updateActions } from '../input.ts';
 import { shift } from '../hud/keyboard.ts';
 import { angleDelta, doCamp, interpolateRemotes, me, remotes, send, sendMove } from '../net.ts';
@@ -57,7 +58,7 @@ function useOrbit() {
 
 /** Nobody walks into The Woods before they have said whether they want to be scared. */
 function askAtGate(fromX: number, fromZ: number) {
-  if (get().courage || inWoods(me.x)) return;
+  if (get().courage || get().owner?.look || inWoods(me.x)) return; // nothing hunts the Guardian
   const { out, along } = fromBackGate(me.x, me.z);
   if (Math.abs(out) > 2.2 || Math.abs(along - OPEN_LEAF.s) > 1.9) return;
   Object.assign(me, { x: fromX, z: fromZ });
@@ -84,12 +85,18 @@ function stepLocal(dt: number) {
     me.anim = ANIM.idle;
     return;
   }
+  if (performance.now() < (me.pinnedUntil ?? 0)) { // held on the ground until it is over
+    inp.jump = false;
+    Object.assign(me, { anim: ANIM.idle, vy: 0, y: groundAt(me.x, me.z, me.y) });
+    return;
+  }
+  const strong = !inWoods(me.x) && powersOn();
   const loaded = me.goods?.item === 'block';
   if (loaded) Object.assign(inp, { sprint: false, jump: false }); // both arms are full
   const ground = groundAt(me.x, me.z, me.y);
   let grounded = me.y <= ground + 0.001 && me.vy <= 0;
   if (inp.jump && grounded && !me.riding) {
-    me.vy = JUMP;
+    me.vy = strong ? GUARD.jump : JUMP;
     grounded = false;
   }
   inp.jump = false;
@@ -99,7 +106,7 @@ function stepLocal(dt: number) {
     if (Math.abs(me.speed) > 1) me.camYaw += angleDelta(me.camYaw, me.yaw + Math.PI) * (1 - Math.exp(-3.5 * dt));
   }
   if (mag > 0.1) {
-    const speed = (loaded ? CARRY_SPEED * 0.95 : inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED : WALK_SPEED) * mag;
+    const speed = (loaded ? CARRY_SPEED * 0.95 : inWoods(me.x) ? (inp.sprint ? WOODS_SPRINT : WOODS_WALK) : inp.sprint ? SPRINT_SPEED * (strong ? GUARD.run : 1) : WALK_SPEED) * mag;
     const len = Math.hypot(inp.x, inp.y), s = Math.sin(me.camYaw), c = Math.cos(me.camYaw);
     const dx = (-s * inp.y + c * inp.x) / len, dz = (-c * inp.y - s * inp.x) / len;
     const { x, z } = me;

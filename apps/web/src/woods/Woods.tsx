@@ -28,7 +28,7 @@ const Try = ({ fallback = null, children }: { fallback?: ReactNode; children: Re
 
 /** Someone who arrived without passing the gate is asked here; until they answer, nothing scary happens. */
 function Ask() {
-  useEffect(() => { if (!get().courage && get().modal === 'none') set({ modal: 'gate' }); }, []);
+  useEffect(() => { if (!get().courage && !get().owner?.look && get().modal === 'none') set({ modal: 'gate' }); }, []);
   return null;
 }
 

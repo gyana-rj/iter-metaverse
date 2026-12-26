@@ -13,6 +13,7 @@ import { MainGate } from './gate/MainGate.tsx';
 import { Pointer } from './game/Pointer.tsx';
 import { Racing } from './game/Racing.tsx';
 import { Relics } from './game/Relics.tsx';
+import { Powers } from './guardian/Powers.tsx';
 import { Hud } from './hud/Hud.tsx';
 import { JoinModal } from './hud/JoinModal.tsx';
 import { listenKeyboard } from './input.ts';
@@ -90,6 +91,7 @@ export function App() {
           <Crowd />
         </group>
         <WoodsPlace />
+        <Powers />
         <Pointer />
         <LocalPlayer />
         <RemotePlayers />

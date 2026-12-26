@@ -1,4 +1,4 @@
-import { QUIET, type Seated, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState, type ItemId, type ShopId, type Wallet } from '@iter/shared';
+import { QUIET, type Danger, type Power, type Seated, type LightState, type Board, type CampState, type Counts, type FeeLines, type FutsalState, type LapRecord, type Notice, type PlayerInfo, type Profile, type Progress, type RaceState, type Report, type RushState, type ItemId, type ShopId, type Wallet } from '@iter/shared';
 import { create } from 'zustand';
 import { type BestLap, loadBest } from './laps.ts';
 import { type Channel, type LEVELS, readLevels } from './levels.ts';
@@ -8,7 +8,7 @@ export interface ChatLine { key: number; id: number; name: string; text: string;
 export type Quality = 'high' | 'balanced' | 'low';
 /** Things you can do right here; see ACTIONS in input.ts. */
 export type Action = 'bus-on' | 'bus-off' | 'bus-seat' | 'shop' | 'bite' | 'take' | 'read' | 'away' | 'ice-down' | 'board' | 'ranks' | 'futsal' | 'ride' | 'dismount' | 'race' | 'ghost-mine' | 'ghost-record' | 'lantern' | 'log' | 'feed' | 'sit' | 'camp' | 'agree' | 'over' | 'out' | 'eat' | 'pass' | 'sip' | 'cheers' | 'strum' | 'down' | 'end' | 'gasp' | 'laugh' | 'clap' | 'brand' | 'douse' | 'show-pass' | 'see-card' | 'slip' | 'queue' | 'pay' | 'unqueue';
-export type Modal = 'none' | 'bus' | 'shop' | 'paper' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip';
+export type Modal = 'none' | 'bus' | 'shop' | 'paper' | 'notices' | 'help' | 'ranks' | 'people' | 'person' | 'camp' | 'photo' | 'voice' | 'gate' | 'pass' | 'card' | 'slip' | 'announce';
 
 interface State {
   status: 'offline' | 'connecting' | 'online';
@@ -88,6 +88,13 @@ interface State {
   reports: Report[] | null;
   /** Null unless you are the owner. `look` is false while you play as a normal student. */
   owner: { look: boolean } | null;
+  /** The Guardian's own: when each power is back, by performance.now(), people saved, and whether today's momos are still to give. */
+  powers: { at: Record<Power, number>; saved: number; momos: boolean } | null;
+  /** Who is being hunted. Only ever filled for the Guardian. */
+  danger: Danger[];
+  /** The Guardian's gold message, and their call to come over. */
+  announce: { name: string; text: string } | null;
+  invite: { name: string; woods: boolean; until: number } | null;
   actions: Action[];
   toast: string;
 }
@@ -163,6 +170,10 @@ export const useStore = create<State>(() => ({
   muteList: [],
   reports: null,
   owner: null,
+  powers: null,
+  danger: [],
+  announce: null,
+  invite: null,
   actions: [],
   toast: '',
 }));

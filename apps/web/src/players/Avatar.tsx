@@ -12,7 +12,7 @@ import { Loaded } from '../world/HeroGate.tsx';
 import { makeLabel } from '../world/labels.ts';
 import { scooterGeometry } from '../world/scooter.ts';
 import { type Outfit, dress, scooterModel, useKit } from './model.ts';
-import { fanning, holding, still, step } from './pose.ts';
+import { fanning, guarding, holding, still, step } from './pose.ts';
 import { Rig, cloth, gloss } from './rig.ts';
 import { type Box, stack } from './tags.ts';
 
@@ -137,14 +137,16 @@ function ModelStudent({ outfit, body }: StudentProps) {
   useFrame(({ camera }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), w = wheels.current, x = motion.x, z = motion.z;
     let pose = step(motion, body, id, dt, now);
+    const down = now < (body.pinnedUntil ?? 0);
     // The arm with the lantern bends and swings less.
     const held = inWoods(body.x), card = !!body.card && body.card.to > now;
     if (body.held === 'log' || (body.goods?.item === 'block' && !held)) pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
     else if (body.held === 'brand') pose = { ...pose, armRx: -1.25 + pose.armRx * 0.12, armRz: -0.2, elbowR: 0.95 };
     else if (card && body.anim !== ANIM.jump) pose = { ...pose, armRx: -1.05, armRz: -0.12, elbowR: 0.75 };
-    else if (held && body.seat === undefined && !body.held) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
+    else if (held && body.seat === undefined && !body.held && !down) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     else if (body.goods && !held && !body.riding && body.anim !== ANIM.jump) pose = holding(pose, body, now);
     if (body.bite?.item === 'spicy' && now - body.bite.at < 3200 && !held && !body.riding && body.goods?.item !== 'block') pose = fanning(pose, body, now);
+    pose = guarding(pose, body, now);
     // At the camp heads turn to whoever speaks, or to the camera. Shoulders help when it is far round.
     const here = held && atCamp(body) && body.anim === ANIM.idle, to = here ? focus(id) : undefined;
     if (here) pose = talking(pose, body, id, now);

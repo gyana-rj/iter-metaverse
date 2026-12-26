@@ -9,6 +9,7 @@ import { clap, clink, strum } from './camp/sound.ts';
 import { heardFee, heardLines } from './fees/state.ts';
 import { heardBite, heardCounter, heardGoods, heardIce } from './shops/state.ts';
 import { heardGate } from './gate/state.ts';
+import { heardGuardian } from './guardian/state.ts';
 import { keepOwnerPass, myToken, ownerPass } from './identity.ts';
 import { current, lapGap, lapTime, saveBest } from './laps.ts';
 import { heardSignal, heardVoice, leaveVoice, voiceList, voiceRefused } from './voice.ts';
@@ -18,7 +19,7 @@ import { beasts, heardHush, heardScare, heardWild, still } from './woods/wild.ts
 
 /** What an avatar needs each frame. Mutated in place, never put in React state. */
 export interface Body { x: number; y: number; z: number; yaw: number; anim: number; /** 4 is the spin, which only goal celebrations use. */
-  emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
+  emote: EmoteId | 4 | 0; emoteUntil: number; kickAt: number; levelAt: number; /** The Guardian's staff came down, and a hand was given. */ strikeAt?: number; helpAt?: number; /** Their circle of light burns until then. */ glowUntil?: number; /** Caught and held on the ground until then. */ pinnedUntil?: number; riding: boolean; /** Whether their lantern is lit. Everyone carries one in the woods. */ lantern: boolean;
   /** Where the right hand was last drawn, for the lantern. */ hand?: Vector3; /** Carried at the camp, in place of the lantern. */ held?: CampThing | undefined; /** How far a marshmallow has cooked. */ item?: { cook: number; over: boolean } | undefined;
   /** From one of the shops, in the right hand or both arms. */ goods?: Goods | undefined; /** The last piece they ate. */ bite?: { at: number; item: ItemId };
   /** Their seat in a college bus. */ bus?: { bus: BusNo; seat: number } | undefined; /** Which of SEATS they sit on. */ seat?: number | undefined; /** The last thing they did at the camp. */ deed?: { what: CampDeed; n: number; at: number }; /** Which way the head has turned, from straight ahead. */ gaze?: number; /** While they say something. */ talk?: { from: number; to: number }; /** An ID card in their hand: for a guard, or for friends. */ card?: { from: number; to: number; pass: Pass; check: boolean } }
@@ -81,8 +82,9 @@ function heardOwner(m: Extract<ServerMessage, { t: 'owner' }>) {
     pass = ''; // so that two devices do not keep taking it from each other
     if (!was) keepOwnerPass(''); // refused: too old, or the key has changed
     if (!adminKey) set({ reports: null });
+    set({ powers: null, danger: [] });
   }
-  set({ owner: m.on ? { look: m.look } : null });
+  set({ owner: m.on ? { look: m.look } : null, ...(!m.look && { danger: [] }) });
   if (m.message) toast(m.message, 6000);
 }
 
@@ -141,6 +143,7 @@ function handle(m: ServerMessage) {
       for (const p of m.players) if (p.id === m.id) teleport(p);
         else addRemote(p);
       me.seq = 0;
+      me.pinnedUntil = 0;
       me.riding = false;
       me.goods = m.players.find((p) => p.id === m.id)?.goods;
       me.lantern = true;
@@ -150,7 +153,7 @@ function handle(m: ServerMessage) {
       if (pass) send({ t: 'owner:pass', pass });
       if (s.courage === 'scary') send({ t: 'calm', on: false }); // everyone is calm until they say otherwise
       return set({
-        muteList: [], reports: null, owner: null, slip: 'none', fees: { lines: [], busy: [], token: [] },
+        muteList: [], reports: null, owner: null, powers: null, danger: [], invite: null, slip: 'none', fees: { lines: [], busy: [], token: [] },
         riding: false, lap: null, record: m.record, race: timed(m.race), board: m.board, progress: m.progress, counts: m.counts,
          status: 'online', myId: m.id, players: m.players, notices: m.notices, rush: timed(m.rush),
       });
@@ -335,6 +338,8 @@ function handle(m: ServerMessage) {
       }) });
     case 'owner':
       return heardOwner(m);
+    case 'powers': case 'danger': case 'strike': case 'glow': case 'pinned': case 'saved': case 'announce': case 'invite': case 'fireworks':
+      return heardGuardian(m);
     case 'reports':
       return set(m.all ? { reports: m.reports, toast: '' } : { reports: [...m.reports, ...(s.reports ?? [])] });
     case 'error':

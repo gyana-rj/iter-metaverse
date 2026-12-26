@@ -4,6 +4,7 @@ import { beside } from './camp/state.ts';
 import { busActions } from './bus/ride.ts';
 import { doCamp, emote, kick, me, playChord, remotes, send, tellBusy, toggleLantern } from './net.ts';
 import { askFees, feeActions } from './fees/state.ts';
+import { guardianKey } from './guardian/state.ts';
 import { lookAtCard, shown } from './gate/state.ts';
 import { shopActions, takeOne } from './shops/state.ts';
 import { type Action, get, set } from './store.ts';
@@ -160,12 +161,14 @@ export function listenKeyboard() {
     else if (n <= 3) emote(n as EmoteId);
     if (e.code === 'Space') pressKick();
     act(e.code);
+    guardianKey(e.code, true, get().actions.some((a) => `Key${ACTIONS[a].key}` === e.code));
     if (e.code === 'KeyV') talk(true);
     if (e.code === 'KeyL') set({ modal: 'ranks' });
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);
     if (e.code === 'Space') releaseKick();
+    guardianKey(e.code, false, false);
     if (e.code === 'KeyV') talk(false);
   };
   const clear = () => { keys.clear(); talk(false); }, hidden = () => { if (document.hidden) tellBusy(true); }; // shown again, updateActions says so

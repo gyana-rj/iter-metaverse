@@ -1,3 +1,4 @@
+import { AnnounceBox } from '../guardian/Bar.tsx';
 import { MAX_TEXT, cleanText } from '@iter/shared';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { send } from '../net.ts';
@@ -90,5 +91,5 @@ function Help() {
 
 export function Modals() {
   const modal = useStore((s) => s.modal);
-  return modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : modal === 'people' ? <People /> : modal === 'person' ? <Person /> : modal === 'camp' ? <CampMenu /> : modal === 'photo' ? <PhotoView /> : modal === 'voice' ? <VoiceBox /> : modal === 'gate' ? <GateBox /> : modal === 'pass' ? <ChoosePass /> : modal === 'card' ? <CardView /> : modal === 'slip' ? <FeeSlip /> : null;
+  return modal === 'announce' ? <AnnounceBox /> : modal === 'notices' ? <Notices /> : modal === 'help' ? <Help /> : modal === 'ranks' ? <Ranks /> : modal === 'people' ? <People /> : modal === 'person' ? <Person /> : modal === 'camp' ? <CampMenu /> : modal === 'photo' ? <PhotoView /> : modal === 'voice' ? <VoiceBox /> : modal === 'gate' ? <GateBox /> : modal === 'pass' ? <ChoosePass /> : modal === 'card' ? <CardView /> : modal === 'slip' ? <FeeSlip /> : null;
 }

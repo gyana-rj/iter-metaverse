@@ -81,6 +81,26 @@ export const RIDE: Pose = {
   footLx: 0.092, footLy: 0.327, footLz: 0.215, footRx: -0.092, footRy: 0.327, footRz: 0.215, grip: 1,
 };
 
+/** Caught: sat back on the ground, leaning on both hands. */
+const PINNED: Pose = {
+  ...STAND, hipY: 0.17, hipZ: -0.22, hipPitch: -0.42, bend: 0.12, nod: -0.05, armLx: 0.75, armLz: 0.42, elbowL: 0.12, armRx: 0.75, armRz: -0.42, elbowR: 0.12,
+  footLx: 0.16, footLy: 0.02, footLz: 0.5, pitchL: -0.25, footRx: -0.14, footRy: 0, footRz: 0.36, pitchR: 0,
+};
+export const STRIKE_MS = 1100, HELP_MS = 1500;
+/** The Guardian's staff arm: up and down on the ground, or a hand held out to someone who fell. The legs go on with what they were doing. */
+export function guarding(p: Pose, body: Body, now: number): Pose {
+  const s = (now - (body.strikeAt ?? -Infinity)) / 1000, h = (now - (body.helpAt ?? -Infinity)) / 1000;
+  if (s < STRIKE_MS / 1000) {
+    const w = ease(0, 0.1, s) * (1 - ease(0.75, 1.1, s)), up = 1 - ease(0.14, 0.27, s), m = (a: number, b: number) => a + (b - a) * w;
+    return { ...p, armRx: m(p.armRx, -0.75 - 1.35 * up), armRz: m(p.armRz, -0.22), armRy: m(p.armRy, 0), elbowR: m(p.elbowR, 0.55 + 0.35 * up), bend: m(p.bend, 0.24 - 0.34 * up), nod: m(p.nod, 0.1 - 0.2 * up), hipY: p.hipY - 0.07 * w * (1 - up) };
+  }
+  if (h < HELP_MS / 1000) {
+    const w = ease(0, 0.3, h) * (1 - ease(1.05, 1.5, h)), pull = ease(0.4, 1, h), m = (a: number, b: number) => a + (b - a) * w;
+    return { ...p, armLx: m(p.armLx, -0.75 - 0.5 * pull), armLz: m(p.armLz, 0.1), elbowL: m(p.elbowL, 0.15 + 0.6 * pull), bend: m(p.bend, 0.62 - 0.5 * pull), nod: m(p.nod, 0.12), hipY: p.hipY - 0.06 * w * (1 - pull) };
+  }
+  return p;
+}
+
 function emotePose(emote: Body['emote'], t: number): Pose {
   if (emote > 4) return partyMove(emote as 5 | 6 | 7);
   if (emote === 1) {
@@ -131,19 +151,19 @@ export function mix(a: Pose, b: Pose, k: number): Pose {
 /** Moves on by `dt` seconds and returns what to show. A new pose fades in from whatever was showing; within a pose nothing lags, so planted feet stay planted. */
 export function step(m: Motion, body: Body, id: number, dt: number, now: number): Pose {
   const t = now / 1000, gone = Math.hypot(body.x - m.x, body.z - m.z);
-  if (dt > 0 && gone < 3) m.speed += (min(12, gone / dt) - m.speed) * (1 - Math.exp(-12 * dt)); // further than that is fast travel
+  if (dt > 0 && gone < 3) m.speed += (min(17, gone / dt) - m.speed) * (1 - Math.exp(-12 * dt)); // further than that is fast travel
   m.x = body.x;
   m.z = body.z;
   const moving = body.anim === ANIM.walk || body.anim === ANIM.run, emote = body.emote && now < body.emoteUntil ? body.emote : 0;
   const k = (now - body.kickAt) / KICK_MS, kick = k >= 0 && k < 1 && !body.riding;
   const seat = body.seat === undefined && !body.bus ? '' : stance(body, id, now);
-  const what = seat ? `sit ${seat}` : body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
-  if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : kick ? 0.05 : seat ? 0.45 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
+  const what = now < (body.pinnedUntil ?? 0) ? 'pinned' : seat ? `sit ${seat}` : body.riding ? 'ride' : body.anim === ANIM.jump ? 'jump' : emote ? `emote${emote}` : moving ? 'walk' : 'idle', key = kick ? `kick ${body.kickAt}` : what;
+  if (key !== m.key) Object.assign(m, { from: m.shown, fade: !m.key ? 0 : what === 'pinned' || m.key === 'pinned' ? 0.4 : kick ? 0.05 : seat ? 0.45 : 0.15, key, since: now - dt * 1000 }); // counted from the last frame, so a kick shows on its first
   if (moving) m.phase = (m.phase + dt * cadence(m.speed)) % TAU;
   else m.phase = 0;
   const faster = (moving ? max(0, min(1, (m.speed - 5.5) / 5)) : 0) - m.run, most = dt / RUN_EASE;
   m.run += max(-most, min(most, faster));
-  let p = seat ? sitting(body, id, seat, now, (e) => emotePose(e, t)) : what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, ease(0, 1, m.run)) : idle(t, id);
+  let p = what === 'pinned' ? PINNED : seat ? sitting(body, id, seat, now, (e) => emotePose(e, t)) : what === 'ride' ? RIDE : what === 'jump' ? AIR : emote ? emotePose(emote, t) : moving ? gait(m.phase, m.speed, ease(0, 1, m.run)) : idle(t, id);
   if (kick) p = kicking(p, k, moving);
   const w = m.fade ? ease(0, 1, (now - m.since) / 1000 / m.fade) : 1;
   return (m.shown = w < 1 ? mix(m.from, p, w) : p);

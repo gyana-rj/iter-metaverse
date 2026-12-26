@@ -57,6 +57,7 @@ export const sfx = {
   gate: () => notes([880, 1175], 0.06, 0.18, 'triangle', 0.1),
   level: () => notes([523, 659, 784, 1047, 1319], 0.1, 0.5, 'triangle', 0.12),
   photo: () => notes([880, 880, 880, 880, 880], 1, 0.12, 'sine', 0.08),
+  strike: () => notes([62, 93, 740, 1109], 0.05, 0.8, 'sine', 0.22),
   shutter: () => notes([1900, 900], 0.05, 0.06, 'square', 0.06),
   message: () => notes([660], 0, 0.12, 'sine', 0.05),
 };

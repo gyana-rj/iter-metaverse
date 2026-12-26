@@ -24,7 +24,8 @@ export function GateBox() {
 /** Light the Way: how many burn, for how long, and the bar while you stand at one. */
 export function LightStatus() {
   const light = useStore((s) => s.light), lighting = useStore((s) => s.lighting), woods = useStore((s) => s.woods), atCamp = useStore((s) => s.atCamp), [now, setNow] = useState(0);
-  const shown = woods && light.lanterns.length > 0 && !atCamp;
+  const idle = useStore((s) => !!s.owner?.look && !s.lighting && !s.light.lanterns.some((l) => l.lit)); // the Guardian has come for something else
+  const shown = woods && light.lanterns.length > 0 && !atCamp && !idle;
   useEffect(() => {
     if (!shown) return;
     const tick = () => setNow(performance.now()), t = setInterval(tick, lighting ? 60 : 500);
