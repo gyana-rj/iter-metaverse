@@ -16,11 +16,14 @@ test('the built web app is served, and nothing outside it', async () => {
   writeFileSync(join(webDir, 'assets/app-1a2b.js'), 'let x = 1;');
   writeFileSync(join(root, 'secret.txt'), 'no');
   const s = await startServer({ openGate: true, port: 0, webDir, siteUrl: 'https://campus.example/' });
-  const get = (path: string) => fetch(`http://localhost:${s.port}${path}`);
+  const get = (path: string, headers = {}) => fetch(`http://localhost:${s.port}${path}`, { headers });
   try {
     const page = await get('/?room=friends');
     assert.equal(await page.text(), '<title>ITER</title><meta content="https://campus.example/preview.jpg">', 'link previews get a full address');
     assert.equal(page.headers.get('cache-control'), 'no-cache');
+    const etag = page.headers.get('etag')!, again = await get('/', { 'if-none-match': etag });
+    assert.deepEqual([again.status, await again.text(), again.headers.get('etag')], [304, '', etag], 'an unchanged file is not sent twice');
+    assert.equal((await get('/', { 'if-none-match': 'W/"old"' })).status, 200, 'a changed file is');
     const js = await get('/assets/app-1a2b.js');
     assert.equal(await js.text(), 'let x = 1;');
     assert.match(js.headers.get('content-type')!, /javascript/);
