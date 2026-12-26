@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { angleDelta, me } from '../net.ts';
 import { fogBehind, setFog, softSpot } from './Air.tsx';
-import { addMist, air, picture, prepare, swap } from './air.ts';
+import { addMist, air, picture, swap } from './air.ts';
+import { prepare } from '../world/prepare.ts';
 import { DEER, FOX, type Pose, pose, stride } from './gait.ts';
 import { beasts, dim, place, watcher } from './wild.ts';
 

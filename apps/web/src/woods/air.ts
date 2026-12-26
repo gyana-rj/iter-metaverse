@@ -45,12 +45,6 @@ export function addMist(shader: THREE.WebGLProgramParametersWithUniforms) {
   shader.fragmentShader = `${MIST_PARS}\n${swap(shader.fragmentShader, '#include <fog_fragment>', MIST_FRAGMENT)}`;
 }
 
-/** Builds the shaders of things that are not in sight yet, or the picture would halt the first time each one appears. */
-export function prepare(gl: THREE.WebGLRenderer, group: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene) {
-  void gl.compileAsync(group, camera, scene);
-  group.traverse((o) => { const map = o instanceof THREE.Mesh && (o.material as THREE.MeshBasicMaterial).map; if (map) gl.initTexture(map); });
-}
-
 const cache = new Map<string, Promise<THREE.Texture>>();
 /** The pictures the models use. They follow the glTF rule: the first row of the file is the top. */
 export function picture(file: string, colour = true) {

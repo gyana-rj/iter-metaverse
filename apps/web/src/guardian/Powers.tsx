@@ -6,7 +6,7 @@ import { bodyOf } from '../net.ts';
 import { get, isDark, useStore } from '../store.ts';
 import { shows } from './state.ts';
 
-const GOLD = new THREE.Color('#ffc64a'), SIDES = 72, STRIKE_MS = 1100, /** The staff comes down this long after the call. */ FALL_MS = 260;
+const GOLD = new THREE.Color('#ffc64a'), SIDES = 72, STRIKE_MS = 1100, /** The staff comes down this long after the call. */ FALL_MS = 460;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** A flat shape on uneven ground: rings of points at `radii`, each ring as strong as `strength` says. */

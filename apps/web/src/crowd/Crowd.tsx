@@ -8,6 +8,7 @@ import { type Body, angleDelta, bubble, me, remotes } from '../net.ts';
 import { Bubble } from '../players/Avatar.tsx';
 import { useKit } from '../players/model.ts';
 import { type Pose, mix } from '../players/pose.ts';
+import { prepare } from '../world/prepare.ts';
 import { get, useStore } from '../store.ts';
 import { Troupe } from './figures.ts';
 import { type ClipId, clipFor, clipOf, phaseOf } from './poses.ts';
@@ -36,7 +37,7 @@ export function Crowd() {
   const kit = useKit(), quality = useStore((s) => s.quality), { gl, scene, camera } = useThree();
   const troupe = useMemo(() => new Troupe(kit, NEAR[quality][0], MOST, quality === 'low'), [kit, quality]);
   useEffect(() => () => troupe.dispose(), [troupe]);
-  useEffect(() => { for (const m of [troupe.near.mesh, troupe.far.mesh]) { m.castShadow = true; m.receiveShadow = quality !== 'low'; gl.compile(m, camera, scene); } }, [troupe, quality, gl, camera, scene]);
+  useEffect(() => { for (const m of [troupe.near.mesh, troupe.far.mesh]) { m.castShadow = true; m.receiveShadow = quality !== 'low'; void prepare(gl, m, camera, scene); } }, [troupe, quality, gl, camera, scene]);
   const govern = useMemo(() => governor(get().touch ? 30 : 60), []);
   const all = useRef<Person[]>([]), own = useMemo(() => new Map<number, Own>(), []), chosen = useMemo(() => new Map<number, boolean>(), []);
   const groups = useRef<{ list: Group[]; at: number }>({ list: [], at: -Infinity }), was = useRef<{ quality: string; now: number }>({ quality: '', now: 0 });

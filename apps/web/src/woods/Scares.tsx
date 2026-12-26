@@ -8,7 +8,8 @@ import { useStore } from '../store.ts';
 import { fogBehind, setFog } from './Air.tsx';
 import { BEASTS_URL, coatMaterial } from './Beasts.tsx';
 import { URL, loadSheets } from './Flora.tsx';
-import { picture, prepare } from './air.ts';
+import { picture } from './air.ts';
+import { prepare } from '../world/prepare.ts';
 import { woodsMaterial } from './leaves.ts';
 import { events, since } from './wild.ts';
 
@@ -69,7 +70,7 @@ export function Scares() {
     return { group, birds, tree, passer, pale, prints, shadow };
   }, [woods, wild, sheets, coat]);
   const { gl, camera, scene } = useThree();
-  useEffect(() => prepare(gl, all.group, camera, scene), [all, gl, camera, scene]);
+  useEffect(() => void prepare(gl, all.group, camera, scene), [all, gl, camera, scene]);
   const state = useMemo(() => ({ birdsAt: 0, top: new THREE.Vector3(), to: new THREE.Vector3(), passAt: 0, from: new THREE.Vector3(), way: 0, treeAt: 0, planted: false, shadowAt: 0, side: 1 }), []);
 
   useFrame(({ camera }) => {

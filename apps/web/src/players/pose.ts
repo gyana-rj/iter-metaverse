@@ -86,12 +86,19 @@ const PINNED: Pose = {
   ...STAND, hipY: 0.17, hipZ: -0.22, hipPitch: -0.42, bend: 0.12, nod: -0.05, armLx: 0.75, armLz: 0.42, elbowL: 0.12, armRx: 0.75, armRz: -0.42, elbowR: 0.12,
   footLx: 0.16, footLy: 0.02, footLz: 0.5, pitchL: -0.25, footRx: -0.14, footRy: 0, footRz: 0.36, pitchR: 0,
 };
-export const STRIKE_MS = 1100, HELP_MS = 1500;
+export const STRIKE_MS = 1400, HELP_MS = 1500;
+/** Standing guard: feet apart, one hand at the belt, a slow look from side to side. */
+export function watchful(p: Pose, now: number): Pose {
+  const s = now / 1000, breath = sin(s * 1.3), look = 0.42 * sin(s * 0.33) * ease(0.2, 0.9, abs(sin(s * 0.165)));
+  return { ...p, hipX: 0, hipRoll: 0, tilt: 0, bend: 0.005 + 0.012 * breath, twist: look * 0.2, look, nod: -0.03, footLx: 0.135, footRx: -0.135, footLz: 0.12, footRz: 0.08, armLx: 0.06, armLz: 0.27 + 0.01 * breath, elbowL: 0.2, armRx: 0.06, armRz: -0.27 - 0.01 * breath, elbowR: 0.2 };
+}
+/** The right hand round a staff that stands beside them. */
+export const staffed = (p: Pose): Pose => ({ ...p, armRx: p.armRx * 0.15 - 0.52, armRz: -0.3, armRy: 0, elbowR: 0.9 });
 /** The Guardian's staff arm: up and down on the ground, or a hand held out to someone who fell. The legs go on with what they were doing. */
 export function guarding(p: Pose, body: Body, now: number): Pose {
   const s = (now - (body.strikeAt ?? -Infinity)) / 1000, h = (now - (body.helpAt ?? -Infinity)) / 1000;
   if (s < STRIKE_MS / 1000) {
-    const w = ease(0, 0.1, s) * (1 - ease(0.75, 1.1, s)), up = 1 - ease(0.14, 0.27, s), m = (a: number, b: number) => a + (b - a) * w;
+    const w = ease(0, 0.2, s) * (1 - ease(1, 1.4, s)), up = 1 - ease(0.34, 0.46, s), m = (a: number, b: number) => a + (b - a) * w;
     return { ...p, armRx: m(p.armRx, -0.75 - 1.35 * up), armRz: m(p.armRz, -0.22), armRy: m(p.armRy, 0), elbowR: m(p.elbowR, 0.55 + 0.35 * up), bend: m(p.bend, 0.24 - 0.34 * up), nod: m(p.nod, 0.1 - 0.2 * up), hipY: p.hipY - 0.07 * w * (1 - up) };
   }
   if (h < HELP_MS / 1000) {

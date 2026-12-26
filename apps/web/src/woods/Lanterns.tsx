@@ -54,10 +54,12 @@ export function Lanterns() {
       if (body.held || body.seat !== undefined) continue; // hands full, or the lantern is put away
       const c = Math.cos(body.yaw), s = Math.sin(body.yaw), h = body.hand;
       // Until the student model has drawn a hand, beside the right hip.
-      if (h && Math.hypot(h.x - body.x, h.z - body.z) < 1.2) at.copy(h);
+      if (body.staff) at.copy(body.staff);
+      else if (h && Math.hypot(h.x - body.x, h.z - body.z) < 1.2) at.copy(h);
       else at.set(body.x - c * 0.32 + s * 0.2, body.y + 0.95, body.z + s * 0.32 + c * 0.2);
       const color = cosmetic(people.find((p) => p.id === id)?.look ?? {}, 'lantern')?.value, power = body === me ? dim() : 1;
       o.position.copy(at);
+      o.scale.setScalar(body.staff ? 0 : 1); // the Guardian's hangs in the head of the staff
       o.rotation.set(Math.sin(t * 2.1 + n) * 0.05, body.yaw, Math.cos(t * 1.7 + n) * 0.05);
       o.updateMatrix();
       frame.current!.setMatrixAt(n, o.matrix);
@@ -65,9 +67,10 @@ export function Lanterns() {
       glass.current!.setColorAt(n, tint.set(body.lantern ? color ?? '#ffb866' : '#3a3630').multiplyScalar(body.lantern ? (1 + 2.4 * air.night.value) * power : 0.5));
       n++;
       if (!body.lantern) continue;
-      dot(at.x, at.y - 0.22, at.z, power, color);
+      dot(at.x, at.y - (body.staff ? 0 : 0.22), at.z, power, color);
       // The light itself hangs a little ahead of the player, or it would burn out their own clothes.
-      held.push({ x: at.x + s * 0.55, y: at.y + 0.25, z: at.z + c * 0.55, body, near: body === me ? -1 : Math.hypot(at.x - me.x, at.z - me.z), color, power });
+      const ahead = body.staff ? 2.2 : 0.55;
+      held.push({ x: at.x + s * ahead, y: body.staff ? body.y + 1.3 : at.y + 0.25, z: at.z + c * ahead, body, near: body === me ? -1 : Math.hypot(at.x - me.x, at.z - me.z), color, power: body.staff ? power * 0.8 : power });
     }
     if (evening) for (const l of lamps) dot(l.x, l.y, l.z, lampLit(LAMPS[l.i]!.x, LAMPS[l.i]!.z));
     // An old one that is out still glimmers a little, or nobody would find it.

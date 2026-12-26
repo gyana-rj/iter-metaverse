@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { CAMP, GUARD, LOOP, SPRINT_SPEED, START, type ClientMessage, istDay, woodsHeight } from '@iter/shared';
+import { CAMP, GUARD, LOOP, SPRINT_SPEED, START, WOODS_GATE, type ClientMessage, istDay, woodsHeight } from '@iter/shared';
 import { spotBeside } from '../src/guardian.ts';
 import { DEN, HunterDirector, type Hunter, type Prey } from '../src/hunter.ts';
 import { startServer } from '../src/index.ts';
@@ -317,4 +317,11 @@ test('a hunter never picks the Guardian, and still hunts the friend beside them'
   const all = [prey(1, true), prey(2, false)], hunted = new Set<number>();
   for (let now = 0; now < 1_200_000; now += 50) { d.tick(now, 0.05, all, [], false); if (d.danger) hunted.add(d.danger.id); }
   assert.deepEqual([...hunted], [2]);
+});
+
+test('nobody is taken into the fog at the gate of the woods, where the screen is covered', () => {
+  for (let x = WOODS_GATE.x + 3; x < WOODS_GATE.x + 16; x += 1.5) for (let z = -40; z < 60; z += 5) for (const hunter of [undefined, { x: x + 7, z }]) {
+    const spot = spotBeside({ x, z }, hunter);
+    assert.ok(!spot || spot.x > WOODS_GATE.x + 3, `${x}, ${z}`);
+  }
 });

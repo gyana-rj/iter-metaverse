@@ -1,18 +1,20 @@
 import { ANIM, REACTIONS, atCamp, cosmetic, inFeeHall, inWoods, istDay, type Look, type PlayerInfo } from '@iter/shared';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { focus } from '../camp/state.ts';
 import { campusNow } from '../clock.ts';
 import { talking } from '../camp/sit.ts';
-import { useStore } from '../store.ts';
+import { get, isDark, useStore } from '../store.ts';
+import { prepare } from '../world/prepare.ts';
 import { type Body, angleDelta, me } from '../net.ts';
 import { box, merge, tint } from '../world/geo.ts';
 import { Loaded } from '../world/HeroGate.tsx';
 import { makeLabel } from '../world/labels.ts';
 import { scooterGeometry } from '../world/scooter.ts';
-import { type Outfit, dress, scooterModel, useKit } from './model.ts';
-import { fanning, guarding, holding, still, step } from './pose.ts';
+import { Drape, gilt, glow, wool } from '../guardian/drape.ts';
+import { type Kit, type Outfit, dress, dressWarden, scooterModel, useKit, useWarden } from './model.ts';
+import { fanning, guarding, holding, staffed, still, step, watchful } from './pose.ts';
 import { Rig, cloth, gloss } from './rig.ts';
 import { type Box, stack } from './tags.ts';
 
@@ -60,7 +62,7 @@ export function bodyParts(color: string, id: number, look: Look = {}) {
 
 const RING = new THREE.RingGeometry(0.55, 0.75, 32);
 
-interface StudentProps { outfit: Outfit; body: Body; children?: ReactNode }
+interface StudentProps { outfit: Outfit; body: Body; children?: ReactNode; /** Wears the Guardian's costume. */ warden?: boolean }
 
 /** The simple figure shown until the model has loaded, or if it cannot: five meshes with their joints at the origin. */
 function PlainStudent({ outfit: { color, id, look }, body }: StudentProps) {
@@ -119,30 +121,50 @@ function PlainStudent({ outfit: { color, id, look }, body }: StudentProps) {
   );
 }
 
-const FAR = 25, WHEEL = 0.225;
+const FAR = 25, /** The Guardian on Low graphics. */ NEAR_LOW = 10, WHEEL = 0.225;
 const spot = new THREE.Vector3();
 
+const ModelStudent = (p: StudentProps) => <Figure {...p} kit={useKit()} />;
+/** In the Guardian's costume, which is only fetched when somebody wears it. */
+const ModelWarden = (p: StudentProps) => <Figure {...p} kit={useWarden()} warden />;
+const DIM = 0.22, NIGHT = 0.8;
+
 /** The Blender student: one mesh nearby, a simpler one far away, and a scooter while riding. */
-function ModelStudent({ outfit, body }: StudentProps) {
-  const kit = useKit(), { color, hair, skin, id, look } = outfit, paint = cosmetic(look, 'scooter')?.value;
-  const [near, far] = useMemo(() => [false, true].map((f) => dress(kit, { color, hair, skin, id, look }, f)) as [THREE.BufferGeometry, THREE.BufferGeometry], [kit, color, hair, skin, id, look]);
-  useEffect(() => () => { near.dispose(); far.dispose(); }, [near, far]);
+function Figure({ outfit, body, kit, warden = false }: StudentProps & { kit: Kit; warden?: boolean }) {
+  const hood = useStore((s) => s.woods) && warden, { color, hair, skin, id, look } = outfit, paint = cosmetic(look, 'scooter')?.value;
+  const [near, far, gold, goldFar] = useMemo(() => {
+    const outfit = { color, hair, skin, id, look };
+    if (!warden) return [dress(kit, outfit, false), dress(kit, outfit, true)] as const;
+    const [n, f] = [false, true].map((x) => dressWarden(kit, outfit, x, hood)) as [ReturnType<typeof dressWarden>, ReturnType<typeof dressWarden>];
+    return [n.cloth, f.cloth, n.gold, f.gold] as const;
+  }, [kit, color, hair, skin, id, look, warden, hood]);
+  useEffect(() => () => { for (const g of [near, far, gold, goldFar]) g?.dispose(); }, [near, far, gold, goldFar]);
   const rig = useMemo(() => new Rig(kit), [kit]);
-  const mesh = useMemo(() => ({ near: rig.mesh(near, cloth), far: rig.mesh(far, cloth), bike: rig.mesh(scooterModel(kit, paint), gloss) }), [rig]);
+  const mesh = useMemo(() => ({ near: rig.mesh(near, warden ? wool : cloth), far: rig.mesh(far, warden ? wool : cloth), bike: rig.mesh(scooterModel(kit, paint), gloss), gold: gold && rig.mesh(gold, gilt) }), [rig]);
+  const drape = useMemo(() => (warden ? new Drape() : null), [rig]), fell = useRef({ y: body.y, rise: 0 });
   mesh.near.geometry = near;
   mesh.far.geometry = far;
   mesh.bike.geometry = scooterModel(kit, paint);
   useEffect(() => () => rig.skeleton.dispose(), [rig]);
   const motion = useMemo(() => still(body), [body]), wheels = useRef({ roll: 0, steer: 0, yaw: body.yaw });
+  const three = useThree((s) => s.get), ready = useRef(!warden);
+  // Built ahead and shown when done, or everyone's picture would halt the moment a Guardian comes into view.
+  useEffect(() => {
+    if (ready.current) return;
+    const { gl, camera, scene } = three(), show = () => { ready.current = true; };
+    prepare(gl, rig.root, camera, scene).then(show, show);
+  }, [rig, three]);
   useFrame(({ camera }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), now = performance.now(), w = wheels.current, x = motion.x, z = motion.z;
     let pose = step(motion, body, id, dt, now);
     const down = now < (body.pinnedUntil ?? 0);
     // The arm with the lantern bends and swings less.
-    const held = inWoods(body.x), card = !!body.card && body.card.to > now;
+    const held = inWoods(body.x), staff = warden && held && !body.held && body.seat === undefined, card = !!body.card && body.card.to > now;
     if (body.held === 'log' || (body.goods?.item === 'block' && !held)) pose = { ...pose, armLx: -0.62, armRx: -0.62, armLz: 0.12, armRz: -0.12, elbowL: 1.15, elbowR: 1.15 };
     else if (body.held === 'brand') pose = { ...pose, armRx: -1.25 + pose.armRx * 0.12, armRz: -0.2, elbowR: 0.95 };
     else if (card && body.anim !== ANIM.jump) pose = { ...pose, armRx: -1.05, armRz: -0.12, elbowR: 0.75 };
+    else if (warden && body.anim === ANIM.idle && !body.riding && !body.goods && !body.emote && !down && body.seat === undefined && !body.held) pose = staff ? staffed(watchful(pose, now)) : watchful(pose, now);
+    else if (staff) pose = staffed(pose);
     else if (held && body.seat === undefined && !body.held && !down) pose = { ...pose, armRx: pose.armRx * 0.3 - 0.35, armRz: -0.24, elbowR: 0.8 };
     else if (body.goods && !held && !body.riding && body.anim !== ANIM.jump) pose = holding(pose, body, now);
     if (body.bite?.item === 'spicy' && now - body.bite.at < 3200 && !held && !body.riding && body.goods?.item !== 'block') pose = fanning(pose, body, now);
@@ -161,21 +183,32 @@ function ModelStudent({ outfit, body }: StudentProps) {
     const turn = dt > 0 ? Math.max(-0.45, Math.min(0.45, (angleDelta(w.yaw, body.yaw) / dt) * 0.25)) : 0;
     w.steer += (turn - w.steer) * (1 - Math.exp(-8 * dt));
     w.yaw = body.yaw;
-    const away = rig.root.getWorldPosition(spot).distanceTo(camera.position), simple = away > (mesh.far.visible ? FAR - 1 : FAR);
+    const away = rig.root.getWorldPosition(spot).distanceTo(camera.position), reach = warden && get().quality === 'low' ? NEAR_LOW : FAR, simple = away > (mesh.far.visible ? reach - 1 : reach);
     // In the fee hall the camera may be pressed against someone, me included: better no body than the inside of a head.
     const inside = inFeeHall(body.x, body.z) && Math.hypot(camera.position.x - spot.x, camera.position.z - spot.z) < 0.75;
+    rig.root.visible = ready.current;
     mesh.far.visible = simple;
     mesh.near.visible = !simple && !inside;
     mesh.bike.visible = body.riding && !simple;
     rig.pose(pose, body.riding, w.steer, w.roll, (now / 1000 + id * 1.3) % (3.4 + (Math.abs(id) % 4) * 0.5) < 0.13);
+    if (drape) {
+      const f = fell.current;
+      if (dt > 0) f.rise += (Math.max(-9, Math.min(9, (body.y - f.y) / dt)) - f.rise) * (1 - Math.exp(-14 * dt));
+      f.y = body.y;
+      drape.step(rig, dt, { speed: dt > 0 && Math.abs(moved) < 3 ? Math.abs(moved) / dt : 0, rise: held ? 0 : f.rise, turning: dt > 0 ? turn / 0.25 : 0, riding: body.riding, inHand: staff });
+      Object.assign(mesh.gold!, { geometry: simple ? goldFar : gold, visible: !inside });
+      body.staff = staff ? drape.lamp(rig, body.staff ?? new THREE.Vector3()) : undefined;
+      const struck = Math.max(0, 1 - (now - (body.strikeAt ?? -Infinity)) / 1500);
+      glow.value += ((isDark(get()) ? NIGHT : DIM) * (staff && !body.lantern ? 0.45 : 1) + 1.2 * struck - glow.value) * (1 - Math.exp(-8 * dt));
+    }
     if (held || card || body.goods) rig.hand((body.hand ??= new THREE.Vector3()));
   });
   return <primitive object={rig.root} />;
 }
 
 /** A student where `body` says, facing and leaning the right way. Used by players, bots and the join screen. */
-export function Student({ outfit, body, children }: StudentProps) {
-  const root = useRef<THREE.Group>(null);
+export function Student({ outfit, body, children, warden }: StudentProps) {
+  const root = useRef<THREE.Group>(null), student = <Loaded plain={<PlainStudent outfit={outfit} body={body} />}><ModelStudent outfit={outfit} body={body} /></Loaded>;
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), r = root.current!;
     r.position.set(body.x, body.y, body.z);
@@ -187,7 +220,7 @@ export function Student({ outfit, body, children }: StudentProps) {
   });
   return (
     <group ref={root}>
-      <Loaded plain={<PlainStudent outfit={outfit} body={body} />}><ModelStudent outfit={outfit} body={body} /></Loaded>
+      {warden ? <Loaded plain={student}><ModelWarden outfit={outfit} body={body} /></Loaded> : student}
       {children}
     </group>
   );
@@ -208,7 +241,7 @@ export function Avatar({ info: { id, color, hair, skin, name, badge, hostel, lev
     (ring.material as THREE.MeshBasicMaterial).opacity = 1 - up;
   });
   return (
-    <Student outfit={outfit} body={body}>
+    <Student outfit={outfit} body={body} warden={!!guardian}>
       <mesh ref={burst} geometry={RING} rotation-x={-Math.PI / 2} visible={false}><meshBasicMaterial color="#ffd23f" transparent side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
       <Nameplate name={survivor === istDay(campusNow() ?? Date.now()) ? `${name} · Survivor` : name} tag={`Lv ${level} · ${badge} · ${hostel}`} color={cosmetic(look, 'name')?.value} guardian={!!guardian} mine={body === me} body={body} speaks={speaks} />
       <Bubble id={id} body={body} />

@@ -45,6 +45,7 @@ export class Rig {
     return m;
   }
 
+  get(name: string) { return this.bone[name]!; }
   /** Where the right hand is in the world. */
   hand(out: THREE.Vector3) { return this.bone.hand_r!.getWorldPosition(out); }
 

@@ -81,6 +81,20 @@ export const useGuards = () => useWorn(useKit(), 'guard');
 /** With the uniforms and the clothes from assets/blender/keepers.py. */
 export const useKeepers = () => useWorn(useGuards(), 'keepers');
 
+let warden: Kit | undefined;
+/** With the costume from assets/blender/guardian.py, and the bones that move it. */
+export function useWarden(): Kit {
+  const base = useKit(), { scene } = useGLTF(url('guardian'), false, false) as unknown as { scene: THREE.Object3D };
+  if (warden) return warden;
+  trinkets(base);
+  scene.updateMatrixWorld(true);
+  const bones = [...base.bones], pieces = { ...base.pieces }, known = new Set(bones.map((b) => b.name));
+  scene.traverse((o) => { if ((o as THREE.Bone).isBone && !known.has(o.name)) bones.push({ name: o.name, parent: (o.parent as THREE.Bone).isBone ? o.parent!.name : null, rest: new THREE.Matrix4().setPosition(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld)) }); });
+  worn(scene, new Map(bones.map((b, i) => [b.name, i])), pieces);
+  made.set(pieces, true);
+  return (warden = { ...base, bones, pieces });
+}
+
 /** Merges pieces into one geometry with its colours baked in, so a whole player is one draw call. */
 export function assemble(k: Kit, names: readonly string[], tints: Tints) {
   const parts = names.flatMap((n) => { if (!k.pieces[n]) throw new Error(`No ${n} in the model`); return k.pieces[n]; });
@@ -169,6 +183,16 @@ export function dress(k: Kit, { color, hair, skin, look, id }: Outfit, far: bool
   const hairs = `hair_${hair}${cap ? '_cap' : ''}`;
   const names = ['student', ...(look.shades ? ['shades'] : []), ...(look.bindi ? ['bindi'] : []), ...(look.clip ? [`clip ${hairs}`] : []), ...(pattern ? [pattern.id] : []), hairs, ...(cap ? ['cap'] : []), ...(far ? ['scooter'] : [])];
   return assemble(k, far ? names.map((n) => `${n}_far`) : names, { cloth: color, skin, ...face(skin), jeans: JEANS[Math.abs(id) % JEANS.length]!, ...(cap && { cap: cap.value }), ...(pattern && { pattern: pattern.value }), ...(paint && { paint: paint.value }) });
+}
+
+/** The Guardian: cloth and skin, and the gold that glows. With the hood up, only what shows under it. */
+export function dressWarden(k: Kit, { hair, skin, look }: Outfit, far: boolean, hood: boolean) {
+  const paint = cosmetic(look, 'scooter'), tail = (names: string[]) => (far ? names.map((n) => `${n}_far`) : names);
+  const head = hood ? ['hair_short_cap', 'hood_up'] : [`hair_${hair}`, 'cowl', ...(look.clip ? [`clip hair_${hair}`] : [])];
+  return {
+    cloth: assemble(k, tail(['warden', 'rod', ...head, ...(look.shades ? ['shades'] : []), ...(look.bindi ? ['bindi'] : []), ...(far ? ['scooter'] : [])]), { skin, ...face(skin), ...(paint && { paint: paint.value }) }),
+    gold: assemble(k, tail(['warden_gold', 'rod_gold', ...(hood ? ['hood_up_gold'] : [])]), {}),
+  };
 }
 
 const scooters = new Map<string, THREE.BufferGeometry>();
