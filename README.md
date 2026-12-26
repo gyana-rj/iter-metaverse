@@ -49,6 +49,28 @@ There are no logins. Each browser keeps a random secret that identifies the play
 | Chat | Enter | Chat |
 | Look, zoom | Drag, scroll | Drag, pinch |
 
+## Camp manual
+
+The same steps are in the game under **Controls** (Help on a phone). On a phone, tap the button that appears instead of pressing E.
+
+**Light the fire**
+
+1. Stand up, with empty hands.
+2. At the pile of firewood, press E: Take a log.
+3. Beside the fire, press E: Add the log.
+
+A full fire sinks to red embers in 10 minutes and never goes out completely. Each log adds 3 minutes; four bring it back from embers. Everyone sees the same fire.
+
+**Talk**
+
+1. At the camp, click **Join voice** and allow the microphone.
+2. Hold V (phone: hold Talk) while you speak. "Mic is off" turns green: "Mic is live".
+3. To keep it on, click "Mic is off" and tick **Microphone always on**.
+
+If nobody hears you: click the scene first, since V in the chat box only types a letter, and check that Sound is on in Controls, because turning it off also closes the microphone. How it works is under [Voice chat](#voice-chat).
+
+**Try it alone with two players:** use a normal and a private window side by side. Two normal tabs are the same person, so the second replaces the first.
+
 ## Tuning
 
 | What | Constant | Where |
@@ -118,6 +140,8 @@ Tap a name in chat, or "N online" at the top left and then a name. Everyone can 
 ## Voice chat
 
 Within 12 m of the camp fire, up to 8 people can talk. Browsers connect to each other with WebRTC; the game server only passes on the messages that set up a call, and only between two people who are both at the camp and in voice. No sound reaches the game server, and nothing is recorded or stored.
+
+Each voice comes from where its speaker stands and gets softer with distance. Leaving the camp ends the call for you. Camp music and the fire get quieter while someone speaks.
 
 In a direct call browsers can see each other's internet address. So on a real server voice works **only through a TURN server**, which passes the sound on and hides the addresses. Without one, voice stays off and the button is not shown. `pnpm dev` allows direct calls, for development only.
 

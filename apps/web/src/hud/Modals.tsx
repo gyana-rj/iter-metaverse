@@ -64,6 +64,22 @@ function Help() {
       <p className="mt-3 text-sm opacity-90">On a phone, push the stick to its edge to sprint.</p>
       <p className="mt-3 text-sm opacity-90">Relic Rush: collect as many glowing items as you can in 60 seconds. They show as yellow dots on the map.</p>
       <p className="mt-3 text-sm opacity-90">Time trial: ride out of the start gate, through every glowing arch, and back. Scooters are quick on roads and slow on grass.</p>
+      <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Camp: light the fire</summary>
+        <ol className="mt-1.5 list-decimal space-y-1 pl-5 opacity-90">
+          <li>Go to the camp in The Woods, stand up and have empty hands.</li>
+          <li>At the pile of firewood, {touch ? 'tap' : 'press E for'} Take a log.</li>
+          <li>Beside the fire, {touch ? 'tap' : 'press E for'} Add the log.</li>
+        </ol>
+        <p className="mt-1.5 opacity-90">A full fire sinks to embers in 10 minutes. Each log adds 3 minutes, and four bring it back from embers. Everyone shares the same fire.</p>
+      </details>
+      <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Camp: talk with your microphone</summary>
+        <ol className="mt-1.5 list-decimal space-y-1 pl-5 opacity-90">
+          <li>At the camp, {touch ? 'tap' : 'click'} Join voice and allow the microphone.</li>
+          <li>{touch ? 'Hold the Talk button' : 'Hold V'} while you speak. The label turns green: Mic is live.</li>
+          <li>To keep it on, {touch ? 'tap' : 'click'} Mic is off and tick Microphone always on.</li>
+        </ol>
+        <p className="mt-1.5 opacity-90">Up to 8 people at the camp can talk. Walk away and you leave voice. Turning Sound off also turns your microphone off. Nothing is recorded or stored. Use headphones to avoid an echo.</p>
+      </details>
       <div className="mt-4 space-y-2 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" checked={touch} onChange={(e) => set({ touch: e.target.checked })} />Show touch controls</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={!muted} onChange={(e) => set({ muted: !e.target.checked })} />Sound</label>
